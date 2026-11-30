@@ -907,7 +907,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                     continue;
                 }
                 // KIP-9. A partial fill delivers on `deliveryCarrier` and keeps the continuation
-                // `v - spend - deliveryCarrier`. The fill of everything left delivers `v - spend`.
+                // `v - spend - deliveryCarrier`. The fill of everything left delivers `v - spend`, or its
+                // carrier and a refund of 1 KAS or more ([`closing_mass`]).
                 // A merge pays the entry instead, and the builder's rules apply to it. A mode-1 bid
                 // holding its bought-custody moves no carrier: the custody's KAS rides on D.
                 let bought_in = s.mode == MODE_ACCUMULATE && s.bought > 0;
@@ -928,7 +929,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                         cov_mass(on_d),
                         |_| 0,
                         |n| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_sub(carrier))),
-                        |n| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_add(if bought_in { on_d } else { 0 }))),
+                        // the ending fill's refund split, as a plain bid's (R9C2a-I2)
+                        |n| left(n).map_or(MASS_NONE, |l| closing_mass(on_d, l.saturating_sub(carrier))),
                     ))
                 };
                 let mk = |leg: u8, quote: i64| {
@@ -1362,6 +1364,21 @@ pub fn operator_mass() -> u128 {
     plain_mass(100_000_000) + cov_mass(1_000_000_000)
 }
 
+/// The storage mass of the outputs a bid's ending fill makes for the maker (`KobBid`, `KobCondBid` and their KRON forms),
+/// by the contracts' refund split as the builder applies it (`kob_protocol::build` `delivery_value`, R9C2a-1): the
+/// delivery holds its own KAS `on_d` (the delivery carrier, or a bought-custody's KAS), and what the escrow keeps beyond
+/// the carrier, `rem`, goes back to the maker as a plain output of its own when it is at least `REFUND_MIN` (1 KAS);
+/// a smaller `rem` rides on the delivery.
+pub fn closing_mass(on_d: i64, rem: i64) -> u128 {
+    if rem < 0 {
+        MASS_NONE
+    } else if rem >= kob_protocol::tx::REFUND_MIN as i64 {
+        cov_mass(on_d).saturating_add(plain_mass(rem))
+    } else {
+        cov_mass(on_d.saturating_add(rem))
+    }
+}
+
 /// The smallest payout to the maker that a partial fill of a `KobCurveAsk` with order UTXO value `v` and custody KAS
 /// `cust` may have under [`kip9_limits`] (its curve arm: the continuation and the custody fixed, the payout growing with
 /// the fill). `None` when the two fixed outputs alone leave no room, so every fill must end the curve. Both values stay
@@ -1502,7 +1519,9 @@ fn first_true(lo: i64, hi: i64, f: &impl Fn(i64) -> bool) -> i64 {
 ///   The fill of everything left pays all three.
 /// - A bid's fill delivers the tokens on `deliveryCarrier + used(n) − spend(n)`. A GTC bid keeps
 ///   the continuation `v − used(n) − deliveryCarrier` while it can continue. A fill that ends it,
-///   and any IOC or FOK fill, delivers `v − spend(n)`. A mode-1 bid holding its bought-custody
+///   and any IOC or FOK fill, delivers `v − spend(n)`, unless what the escrow keeps beyond the
+///   carrier is at least 1 KAS: that goes back to the maker as a refund of its own and D keeps only
+///   its carrier (the refund split, [`closing_mass`]). A mode-1 bid holding its bought-custody
 ///   moves no carrier, and its D carries the custody's KAS `cust` instead.
 pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> Option<QtyRules> {
     match s {
@@ -1524,9 +1543,10 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let on_d = if carrier == 0 { cust } else { carrier };
             let spend = |n: i64| b.spend_at(n, quote);
             let used = |n: i64| b.used(n);
-            // An ending fill puts what the escrow keeps on D, next to the bought-custody's KAS.
-            let held = if carrier == 0 { cust } else { 0 };
-            let closing = |n: i64| spend(n).map_or(MASS_NONE, |sp| cov_mass(v.saturating_sub(sp).saturating_add(held)));
+            // An ending fill: what the escrow keeps beyond the carrier goes back to the maker as a refund of its own when
+            // it is at least `REFUND_MIN`, and D keeps only its own KAS; else it rides on D (R9C2a-1).
+            let closing =
+                |n: i64| spend(n).map_or(MASS_NONE, |sp| closing_mass(on_d, v.saturating_sub(sp).saturating_sub(carrier)));
             if b.tif != TIF_GTC {
                 // An IOC or FOK bid never continues. Every fill delivers what its escrow keeps.
                 return kip9_limits(r, 0, |_| 0, closing, closing);

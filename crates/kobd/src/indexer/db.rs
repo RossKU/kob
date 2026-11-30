@@ -528,7 +528,9 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
 /// `docs/spec/indexer-lanes.md`). The rows are decided again so that no live row reflects a user-lane continuation.
 /// 9: what one fill can take is bounded by KIP-9 over the WHOLE fill (the builder's own `output_storage_mass` of every
 /// output it builds, with the operator's outputs), not by each output alone; a curve's later steps use its least partial
-/// payout (`book_live.pay_floor`). A store decided under 8 gains the column and decides every row again at its first open.
+/// payout (`book_live.pay_floor`); a bid's ending fill follows the refund split (a remainder of 1 KAS or more goes back to
+/// its maker and the delivery keeps only its carrier, R9C2a-1). A store decided under 8 gains the column and decides every
+/// row again at its first open.
 pub const BOOK_RULES_VERSION: u32 = 9;
 
 /// The columns of `book_live` and `pair_live` that a store an earlier build of schema 14 created lacks

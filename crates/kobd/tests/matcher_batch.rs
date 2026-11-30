@@ -730,3 +730,37 @@ fn the_kip9_bound_of_a_continuation_shapes_the_fills() {
     // 10 KAS carriers leave room: 9 units (2,249,100 sompi) still fit, 8 never could
     assert!(k.min_fill == 9 && a.proceeds_at(8, a.price).unwrap() < KAS_OUTPUT_MIN);
 }
+
+/// R9C2a-1: a bid whose fill that ends it leaves 1 KAS or more of its escrow returns that to its maker as a refund of its own,
+/// and its delivery then holds only its carrier (the contracts' refund split, `kob_protocol::build` `delivery_value`). The
+/// matcher's rule follows the split (`candidate::closing_mass`): a bid with a 0.01 KAS delivery carrier and a 2 KAS reserve
+/// has no fill the builder can make (the delivery's storage mass alone is over the block limit), so it is never planned or
+/// listed as fillable; with a 0.5 KAS carrier the same bid is filled. Before, the rule put the whole remainder on the delivery
+/// and offered the phantom bid at any price.
+#[test]
+fn a_bid_whose_ending_fill_refunds_its_remainder_is_judged_by_its_carrier() {
+    use kobd::matcher::candidate::{bid_rest_from, plain_kip9, QtyRules};
+    let p2 = TemplateId::Kcc20P2;
+    let phantom = |dc: i64| BidState { tip: 0, min_fill: 1, delivery_carrier: dc, reserve: 200_000_000, ..bid(2, 300_000_000, p2) };
+    let v = 550_000_000i64;
+    let rules = |b: &BidState| {
+        let cap = b.buying_power(v);
+        let r = QtyRules { cap, min_fill: 1, rest_from: bid_rest_from(b, v, cap), part_cap: i64::MAX };
+        plain_kip9(&AnyState::KobBid(b.clone()), v, 0, b.price, r)
+    };
+    assert_eq!(rules(&phantom(1_000_000)), None, "no fill of a 0.01 KAS delivery can be built");
+    assert!(rules(&phantom(50_000_000)).is_some_and(|r| r.cap > 0), "a 0.5 KAS delivery can be");
+    for (dc, filled) in [(1_000_000i64, false), (50_000_000, true)] {
+        let a = AskState { min_fill: 1, ..ask(1, 250_000_000, 10_000, p2) };
+        let ask_o = listed(cid(3), AnyState::KobAsk(a), CARRIER, 1_000);
+        let bid_o = listed(cid(15), AnyState::KobBid(phantom(dc)), v as u64, 1_000);
+        let inp = view(vec![ask_o, bid_o]);
+        let r = tick(&inp, &EngineConfig { token_carrier: OP_TOKEN_CARRIER, ..cfg() }, &Families::default(), &signer());
+        assert!(r.anomalies.is_empty(), "carrier {dc}: no builder refusal is planned: {:?}", r.anomalies);
+        assert!(r.quarantined.is_empty(), "carrier {dc}: {:?}", r.quarantined);
+        assert_eq!(r.prepared.iter().any(|p| p.plan.amount_of(&cid(15)) > 0), filled, "carrier {dc}");
+        for p in &r.prepared {
+            check_batch(p, &inp);
+        }
+    }
+}
