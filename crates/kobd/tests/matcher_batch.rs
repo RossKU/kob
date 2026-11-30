@@ -696,7 +696,9 @@ fn a_plain_fill_that_would_leave_a_dust_payout_is_not_planned() {
 /// at the largest partial fill. An ask whose continuation carrier is itself below the bound is matched only in full.
 #[test]
 fn the_kip9_bound_of_a_continuation_shapes_the_fills() {
-    use kobd::matcher::candidate::{cov_mass, operator_mass, plain_kip9, plain_mass, QtyRules, COV_OUTPUT_MIN, KAS_OUTPUT_MIN, MASS_LIMIT};
+    use kobd::matcher::candidate::{
+        cov_mass, operator_mass, plain_kip9, plain_mass, QtyRules, COV_OUTPUT_MIN, KAS_OUTPUT_MIN, MASS_LIMIT,
+    };
     let p2 = TemplateId::Kcc20P2;
     assert_eq!(COV_OUTPUT_MIN, 8_000_000);
     assert_eq!(KAS_OUTPUT_MIN, 2_000_000);

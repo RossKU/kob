@@ -1486,8 +1486,17 @@ fn book_side_orders(
         // A taker in flight or a TWAP order between its slices is not in the book. The aggregated
         // levels leave it out the same way. The state is decoded once.
         let state = tip_state(&contract, raw_state);
-        let mut levels =
-            resting_levels_of(state.as_ref(), utxo_daa.unwrap_or(last_daa), price, remaining, r.get(18)?, r.get(20)?, r.get(21)?, depth, now);
+        let mut levels = resting_levels_of(
+            state.as_ref(),
+            utxo_daa.unwrap_or(last_daa),
+            price,
+            remaining,
+            r.get(18)?,
+            r.get(20)?,
+            r.get(21)?,
+            depth,
+            now,
+        );
         if levels.is_empty() {
             return Ok(None);
         }
@@ -1969,8 +1978,7 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
         levels: match &state {
             // every table level the shown sequence covers (a bundle covers several): the counts of the statistics
             Some(AnyState::KobCurveAsk(c)) => {
-                let covered: i64 =
-                    curve_shown(c, Some(offer.take_min), pay_floor, usize::MAX).iter().map(|l| l.2.unwrap_or(0)).sum();
+                let covered: i64 = curve_shown(c, Some(offer.take_min), pay_floor, usize::MAX).iter().map(|l| l.2.unwrap_or(0)).sum();
                 curve_levels_covered(c, covered)
             }
             _ => 1,

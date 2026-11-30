@@ -1545,8 +1545,7 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let used = |n: i64| b.used(n);
             // An ending fill: what the escrow keeps beyond the carrier goes back to the maker as a refund of its own when
             // it is at least `REFUND_MIN`, and D keeps only its own KAS; else it rides on D (R9C2a-1).
-            let closing =
-                |n: i64| spend(n).map_or(MASS_NONE, |sp| closing_mass(on_d, v.saturating_sub(sp).saturating_sub(carrier)));
+            let closing = |n: i64| spend(n).map_or(MASS_NONE, |sp| closing_mass(on_d, v.saturating_sub(sp).saturating_sub(carrier)));
             if b.tif != TIF_GTC {
                 // An IOC or FOK bid never continues. Every fill delivers what its escrow keeps.
                 return kip9_limits(r, 0, |_| 0, closing, closing);

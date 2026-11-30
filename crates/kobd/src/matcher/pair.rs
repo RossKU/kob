@@ -771,9 +771,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
             let fits = |n: i64| {
                 s.fill(n, p, v).is_ok_and(|f| {
                     let mass = if f.rest {
-                        cov_mass(v - s.delivery_carrier - f.tip_kas)
-                            .saturating_add(cov_mass(d_rest))
-                            .saturating_add(cov_mass(cv))
+                        cov_mass(v - s.delivery_carrier - f.tip_kas).saturating_add(cov_mass(d_rest)).saturating_add(cov_mass(cv))
                     } else if f.out_amount > 0 {
                         cov_mass(v - f.tip_kas).saturating_add(cov_mass(cv))
                     } else {
@@ -854,9 +852,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                             // The custody releases n, and a partial fill keeps its rest.
                             let out = s.custody - n;
                             let mass = if left > 0 {
-                                cov_mass(v - s.delivery_carrier - tp)
-                                    .saturating_add(cov_mass(d_rest))
-                                    .saturating_add(cov_mass(cv))
+                                cov_mass(v - s.delivery_carrier - tp).saturating_add(cov_mass(d_rest)).saturating_add(cov_mass(cv))
                             } else {
                                 0
                             };
@@ -866,9 +862,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                         let out = if left > 0 { s.custody - pr - back } else { 0 };
                         let d_out = if left > 0 { pr - so } else { s.custody - back - so };
                         let mass = if left > 0 {
-                            cov_mass(v - s.delivery_carrier - tp)
-                                .saturating_add(cov_mass(d_rest))
-                                .saturating_add(cov_mass(cv))
+                            cov_mass(v - s.delivery_carrier - tp).saturating_add(cov_mass(d_rest)).saturating_add(cov_mass(cv))
                         } else {
                             0
                         };
