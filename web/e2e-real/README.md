@@ -15,7 +15,8 @@ on any machine. It proves nothing about the real extensions, their popups or a r
 inline status line, the My orders flows without a confirmation screen, the compact header wallet chip) and run offline with `--mock` ("Verified offline" below) and on TN10 with the real KasWare and Kaspire ("TN10 run of
 2026-10-20" below: every scenario PASS; "TN10 run of 2026-11-14": KasWare 0.11.5 and Kaspire 0.5.31, issue, limit, amend, cells, merge PASS; "TN10 run of
 2026-11-19": the same builds, lock, curve, claim, chromatic, unlock PASS with both, issue and limit again; "TN10 run of 2026-11-20": KasWare
-0.11.6 and Kaspire 0.5.32, every scenario PASS with both, the new `direct` included); Kastle 2.61.0 cannot connect to the app (its provider script throws under the app's Trusted Types).
+0.11.6 and Kaspire 0.5.32, every scenario PASS with both, the new `direct` included; "TN10 run of 2026-11-30": KasWare 0.11.8 and Kaspire 0.5.34 on the
+order templates of 2026-11-26, every scenario PASS with both, the new `autolock` and `autorelease` included); Kastle 2.61.0 cannot connect to the app (its provider script throws under the app's Trusted Types).
 
 ## Run
 
@@ -34,7 +35,7 @@ node e2e-real/run.mjs --mock                          # node-only, like the TN10
 node e2e-real/run.mjs --mock --indexer                # with the mock indexer: market scenario and position cards
 ```
 
-Flags: `--wallet kasware,kaspire,kastle|all` (default all), `--only <ids>` (default all, in this order: `lock,limit,ladder,amend,ioc,stop,oco,ifd,pair,market,fill,direct,curve,claim,chromatic,cells,merge,balances,unlock`;
+Flags: `--wallet kasware,kaspire,kastle|all` (default all), `--only <ids>` (default all, in this order: `lock,autolock,limit,ladder,amend,ioc,stop,oco,ifd,pair,market,fill,direct,curve,claim,chromatic,cells,merge,balances,unlock,autorelease`;
 the issuance always runs first), `--indexer [url]` (TN10: that indexer, or `INDEXER_URL` of `.env`; `--mock`: the mock's), `--skip-issue` (TN10:
 reuse the tokens of the previous run of that wallet from `out/token-<wallet>.json`, with its tracker entries and placement records), `--headless`
 (Chromium `--headless=new`: works for Kaspire, KasWare needs a headed browser; `--mock` is always headless), `--keep-open`, `--rebuild` (rebuild
@@ -84,11 +85,13 @@ row does not have is empty at once, never a 30 s locator wait). A failed scenari
 | cells | Three limit sells of 1 token (@ 50, 51, 52 KAS) are placed and cancelled one by one: every cancel releases a separate token UTXO, so the wallet holds three cells for the merge scenario that follows. |
 | merge | My orders > Balances: `orders-merge-token-<A>` ("Merge all", its tooltip "Merge your n UTXOs of this token into one: about +x KAS back. ...") -> `merge-all-dialog`, whose `merge-all-summary` must say "Merge n TICKER UTXOs into 1. T transactions · T approvals" with T = ceil((n - 1) / 2) -> `merge-all-confirm` -> one flow of T transactions, one wallet approval each; the last merge's single token output is unspent on the node and holds the whole supply, and the button is gone. |
 | balances | Balances panel: for A and B free = 1,000,000, nothing in orders, no strays; no order left live. |
-| lock | Runs first (its time runs during the rest). Create token, keep all, "Lock my share until" a date: the lock UI offers whole days or a date (the start of that day in the viewer's zone), so the app page gets a time zone (`GMT+hh:mm`, DevTools `Emulation.setTimezoneOverride`) whose next midnight is about 6 minutes away while the creation is planned and signed. Checks: the confirmation names the lock, the KCC-23 declaration has `lock` and its script pushes the lock time, the result panel shows the locked holder, Portfolio > Balances shows "locked until" and NO Unlock before the lock time. TN10 only, in a second page of the same wallet with the test hook (`features.test`) and its clock moved past the lock time: Unlock shows, the press asks the node's past median time and is refused (nothing sent); with that check taken out (`window.__kob.services.node.getPastMedianTime` replaced by the harness) the lock coin (1 KAS to the lock's P2SH) is signed and accepted, the unlock (lock time = the lock's time) is signed by the wallet and must be refused by the node; the locked genesis output stays unspent. |
+| lock | Runs first (its time runs during the rest). Create token, keep all, "Lock my share until" a date, of the manual kind (the run switches on Settings' "Manual unlock", localStorage `kob.lock.manual`, for this creation only; the lock field must not say "opens automatically"): the lock UI offers whole days or a date (the start of that day in the viewer's zone), so the app page gets a time zone (`GMT+hh:mm`, DevTools `Emulation.setTimezoneOverride`) whose next midnight is about 6 minutes away while the creation is planned and signed. Checks: the confirmation names the lock, the KCC-23 declaration has `lock` and its script pushes the lock time, the result panel shows the locked holder, Portfolio > Balances shows "locked until" and NO Unlock before the lock time. TN10 only, in a second page of the same wallet with the test hook (`features.test`) and its clock moved past the lock time: Unlock shows, the press asks the node's past median time and is refused (nothing sent); with that check taken out (`window.__kob.services.node.getPastMedianTime` replaced by the harness) the lock coin (1 KAS to the lock's P2SH) is signed and accepted, the unlock (lock time = the lock's time) is signed by the wallet and must be refused by the node; the locked genesis output stays unspent. |
 | curve | Create token, "Sell on a curve", Linear (10% kept, 10 levels, 40 KAS if sold out, last level 5x): the curve is made unbound in the genesis; Open orders shows one Curve row "Level 1 / 10", Balances 900,000 in orders. The app refuses a buy into the wallet's own curve ("would trade against your own order"), so the counterparty (DEV key, in-page signer, as `market`) creates the same curve and the wallet places a crossing Collected limit buy of two levels at 1.15x the first level's price ("Plain limit" crossing, minimum fill one level): an executor on the network fills one level of the curve into it (`--mock`: the mock fills both). Then `claim`, then the buy, the counterparty's curve and the wallet's own curve are cancelled (the own one against its genesis, its 900,000 back as tracked tokens). Needs an indexer with an executor. |
 | claim | Inside `curve`: Balances' Claim of the tokens the buy collected, the claim dialog (amount, network fee, carrier), one approval; the claim's covenant outputs unspent on the node, one level of tokens tracked as the wallet's from the claim, the buy still open with nothing bought. |
 | chromatic | Create token, "Sell on a curve", Chromatic (10% kept, 1 octave: 13 levels, top 2x the first, 20 KAS if sold out): the form says "13, top 2x first", the last level is 2x the first, Open orders "Level 1 / 13"; cancelled against the genesis, 900,000 back. |
 | unlock | Runs last: waits for the lock time + 95 s (the app shows Unlock 90 s after it), Unlock on Balances, one flow (the lock coin of the early check, or a new one first), the locked genesis output spent, the whole supply tracked as the wallet's from the unlock, "locked until" gone. A press the app refuses because the node's past median time is still before the lock time is tried again every 20 s (up to 10 minutes). `--mock` moves the page clock instead of waiting. |
+| autolock | After `lock`. Create token, keep all, "Lock my share until" a date of the automatic kind (the default): the lock field says "opens automatically", the confirmation names the lock, the result panel shows the locked holder, Portfolio > Balances says "opens automatically after" and offers neither Unlock nor Release now before the lock time. |
+| autorelease | Runs after `unlock`: after the lock time + 95 s the tokens of `autolock` must come back with no wallet signature. An executor on the network may send the release (waited for 4 minutes; `by: keeper` in the report); else the app's "Release now" is pressed and must not open a wallet window (`by: app`; always so with `--mock`). The whole supply ends free and the lock line is gone. |
 
 Covenant-signing gate: a wallet the app does not know to sign covenant inputs (Kastle) is asked once for a test signature before its first order
 (`order-covenant-check`); the run approves it. A wallet the app then refuses (`order-covenant-unsupported`) fails the order scenarios with the
@@ -407,6 +410,53 @@ Harness changes: `fill` passes `--token <A>` to `kob take` (required with `--yes
 looks for Amend once the row is live (the app offers it on a verified row only); `merge` reads the dialog's current wording ("Merge 4 A
 UTXOs into 1. 2 transactions · 2 approvals ..."); the ticket's notification cards are closed before it is filled; a failed scenario keeps
 the page's failed requests, console errors and banners.
+
+## TN10 run of 2026-11-30 (KasWare 0.11.8, Kaspire 0.5.34, master 5bace28c1, order templates of 2026-11-26)
+
+The first run on the order templates of 2026-11-26 (template generation c4539e787bb33105), with the newest wallet releases the daily
+wallet-drift check had reported (`--ext latest`; the pins then moved to them: KasWare 0.11.8, CRX sha256 bdeee508622e3c89..., and Kaspire
+0.5.34, zip sha256 e083a5c7c0d0ebb0...). App and kob-wasm bindings built from master 5bace28c1, `kob` (the `fill` taker) from 537160fdc (same
+templates), the indexer of a live soak on the same TN10 (`--indexer http://127.0.0.1:8093`, index-a, `min_order_value_sompi` 100000000) with
+two executors filling on it. Fresh profiles and tokens, the same throw-away wallets, the DEV key as counterparty and taker; each wallet was
+topped up with 100 KAS. Both wallets ran headed, every scenario in one session: KasWare 17:23 to 17:59Z, Kaspire 17:59 to 18:34Z.
+
+| Scenario | KasWare 0.11.8 | Kaspire 0.5.34 |
+|---|---|---|
+| issue (A / B) | PASS c8f13b8092678226 2c22648b63018f35 | PASS bb326ce58a48bbe0 f6c3eb74a87fab71 |
+| lock (manual kind: genesis; early unlock refused by the app and by the node, "input #0 is not finalized") | PASS 66ff81fc8c56e278 | PASS ae081e9201033ce8 |
+| autolock (automatic kind, the default: genesis) | PASS c7d29f776055651d | PASS 5bae1fba2860dc42 |
+| limit (sell, cancel, buy, cancel) | PASS a1a76286c63bd1d7 b508f00353f86e0f d2782b3a321fb7d2 c619212eb0d14113 | PASS b14d2715d414503d 00da525a86f95eec 290ead3e233e9163 17ce4babb73d5755 |
+| ladder (3 levels) | PASS 206a2bc06c8a4718 d1c7c96159a36b09 66ec139ddafb266b | PASS 45d928029b4f185c 50594d02c87ca19a ae0706dc01ccaa36 |
+| amend (place, amend 50 -> 55, cancel) | PASS 26823bc348d62915 5e4380d801499f32 3b0c53f9b6054f4f | PASS 1a4926449bc7401b 82743777a03502aa 245b80f70cf6df34 |
+| ioc | PASS 759d6b5128084e1c b70071e24d4f4e74 | PASS 117c1ab38084ef7d 4b641fecdc31a76d |
+| stop | PASS eddfbc72c2aa03df 890aeecbad33f545 | PASS 8c469c45133adebd 56dfa84e3dd529d4 |
+| oco | PASS 14c4ec39ebb0dbc6 b91a5f46a336c6e5 | PASS 948d08913a56e559 cb90c21e393b15bc |
+| ifd | PASS 344fdf43350f5c35 61e6d4402e67733e | PASS 555d48a66ede934c 40340c30f05d3b8c |
+| pair (sell, cancel, buy, cancel) | PASS 7d8cd084dc30c0a5 dbe1ff65746f3e6f cf914bbd19642123 b4bad94c0216b7f2 | PASS 68a0a7e2120a4c31 5ee2cc93f6f9ef4a ffa7cea75fb587fe 836d6ab8efa7c212 |
+| market (DEV bid, market sell, its cancel, the bid's cancel) | PASS ae08b7ebc72698c6 a50a95238ab6f970 5a7dc44351d16a15 856928fba1b2e969 | PASS 1fd7a45f0ff3ef69 31fbbd2765392611 2b0dad5fe18931ef 0cb8c12c1a393bec |
+| fill (wallet sell, `kob take --token` fill; wallet buy, take) | PASS a465366e1661b2fb 18da79e433375c00 a2383e0731a3bbe9 c35a1fb85af38268 | PASS dae9dda8432404cf 8cb1698070a5e772 09470300197f50d1 40d898fb52a07f10 |
+| direct (DEV bid, the wallet's limit sell takes it; DEV ask, the wallet's FOK buy takes it) | PASS 2b0b4eaf3469017e 7b4532aeaf8ec56d ce1a9b809b86c159 6fc3a77fdfca51c3 | PASS a5a5175ee7f49243 e18b80cfb0a7e71c 030d1c0550a9c34e 930a02fb4df24960 |
+| curve (own curve, DEV curve, Collected buy filled one level by an executor, cancels) | PASS 926296b251b33dd3 aa07fb3c7b07717f 734bd5df8ce5050c 4e9b2cbdf17b2874 4b92a2927d012aee 57b15f00f6499bce | PASS 84c914366bbd82d7 619be4ec145fd36b ac9f41f96720908a 3ec3272cd537a3d1 217e12f9d5443170 8819cc6e04c96faa |
+| claim | PASS e12f4ee20770829d | PASS 8f56e28674a63d6e |
+| chromatic (genesis, cancel) | PASS a9af87f2ee12dd34 3f8af9678c5b8928 | PASS 6273c3206f2a7308 f9901280669d094b |
+| cells (3 sells, 3 cancels) | PASS 1fdfd984708576d7 186eb5cbcd0980a8 8aafd41bb1432b88 6399e31821121af2 7c2d12702f2a494d fa16affea55c7fab | PASS 4f44dc34ede189b8 a3dd4dada4a5c950 48df7c27d92b6ad9 2b107e6654a2bb4d 54385ed133bda023 1cffa081df7f0c8c |
+| merge (4 UTXOs, 2 transactions) | PASS 8ca55394c562f8e2 e51f622f297a9cda | PASS ae8e8e3f4638b542 7871979d9c2e4e94 |
+| balances | PASS | PASS |
+| unlock (manual kind, signed by the wallet) | PASS 217e99edf9307dd8 | PASS ac4e5992e02cf6e4 |
+| autorelease (sent by an executor on the network; no wallet signature) | PASS | PASS |
+
+New in this run: `autolock` and `autorelease` (the automatic creator lock, the default kind since 2026-11-23). The automatic locks of both
+wallets were released by an executor on the network, with no wallet window; `lock` / `unlock` now make the manual kind on purpose, since
+that is the lock a wallet has to sign open. `--mock --indexer --only lock,autolock,unlock,autorelease` passed first (there the app's own
+"Release now" sends the release).
+
+The wallets of the new builds: KasWare 0.11.8's onboarding, Testnet 10 switch and Sign windows work as with 0.11.6 (its two new provider
+methods, `getRemainingTTL` and `view`, are not used by the app); no Sign window showed a "Critical Signing Warning". Kaspire 0.5.34's
+approval is unchanged for the app (provider methods unchanged). No scenario needed a second try.
+
+Findings: none in web/src. The harness's `lock` scenario had not followed the lock-kind default (it expected "locked until" and an Unlock
+button on a lock that now opens by itself): fixed as described above. The first try stopped before the first scenario because the DEV key
+held 4.3 KAS (it was topped up); a second one was ended by the machine for memory after `pair` (limit to pair had passed).
 
 ## What still needs a live run (TN10, the owner's machine)
 

@@ -32,11 +32,11 @@ import { startAppServer, DIST_REAL, REGISTRY_PATH } from './server.mjs';
 import { KAS, NodeChecker, WALLET_LABELS, connectWallet, kasBalance, openApp, retryOnce, walletDriver, writeJson } from './driver.mjs';
 import { MOCK_KEY_OF, MockNodeChecker, startMock } from './mock.mjs';
 import { SCENARIOS as ORDER_SCENARIOS, buildTestRegistry, issueTokens, snapshotTracker, sweepOpenOrders } from './scenarios.mjs';
-import { claimResult, runChromatic, runCurve, runLock, runUnlock } from './create.mjs';
+import { claimResult, runAutoLock, runAutoRelease, runChromatic, runCurve, runLock, runUnlock } from './create.mjs';
 
 // the order scenarios, with the Create token ones around them: the lock first (its time runs while
 // the rest runs), its unlock last
-const SCENARIOS = [['lock', runLock], ...ORDER_SCENARIOS.filter(([id]) => !['cells', 'merge', 'balances'].includes(id)), ['curve', runCurve], ['claim', claimResult], ['chromatic', runChromatic], ...ORDER_SCENARIOS.filter(([id]) => ['cells', 'merge', 'balances'].includes(id)), ['unlock', runUnlock]];
+const SCENARIOS = [['lock', runLock], ['autolock', runAutoLock], ...ORDER_SCENARIOS.filter(([id]) => !['cells', 'merge', 'balances'].includes(id)), ['curve', runCurve], ['claim', claimResult], ['chromatic', runChromatic], ...ORDER_SCENARIOS.filter(([id]) => ['cells', 'merge', 'balances'].includes(id)), ['unlock', runUnlock], ['autorelease', runAutoRelease]];
 
 export const SKIP = 77;
 const argv = process.argv.slice(2);

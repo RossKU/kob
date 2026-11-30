@@ -112,6 +112,18 @@ async function createToken(rc, r, label, { sale = null, lock = null, expectConfi
   const t0 = Date.now();
   const ticker = `R${label[0].toUpperCase()}${{ kasware: 'KW', kaspire: 'KP', kastle: 'KS' }[rc.name] ?? 'XX'}${Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[OIL0-9]/g, 'X')}`.slice(0, 8);
   const recordsBefore = new Set(Object.keys(await readRecords(h)));
+  // The kind of a new lock is the viewer's Settings choice "Manual unlock" (app/lock-pref.ts,
+  // localStorage `kob.lock.manual`); the default is the automatic lock. The form reads it when it
+  // mounts, so it is set from another route.
+  await goto(h, '#/portfolio/open');
+  await h.page.evaluate((manual) => {
+    try {
+      if (manual) localStorage.setItem('kob.lock.manual', '1');
+      else localStorage.removeItem('kob.lock.manual');
+    } catch {
+      // without storage the app makes the automatic kind: the check on the lock field below says so
+    }
+  }, !!lock?.manual);
   await goto(h, '#/create');
   if (await tid(h, 'issue-another').count()) await tid(h, 'issue-another').click();
   await tid(h, 'issue-form').waitFor({ timeout: 60_000 });
@@ -159,6 +171,8 @@ async function createToken(rc, r, label, { sale = null, lock = null, expectConfi
     form.lockUntilShown = collapse(await tid(h, 'issue-lock-until').innerText());
     form.lockUntilPage = await h.page.evaluate((d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).getTime(); }, lock.date);
     if (form.lockUntilPage !== lock.until) throw new Error(`the page reads the lock date ${lock.date} in ${lock.zone} as ${form.lockUntilPage}, the harness as ${lock.until}`);
+    const autoShown = /automatically/i.test(form.lockUntilShown);
+    if (autoShown === !!lock.manual) throw new Error(`the lock field shows the ${autoShown ? 'automatic' : 'manual'} kind ("${form.lockUntilShown}"), the scenario wants the ${lock.manual ? 'manual' : 'automatic'} one`);
     const err = await tid(h, 'issue-lock-error').innerText().catch(() => '');
     if (err) throw new Error(`the lock field says: ${err}`);
   }
@@ -264,7 +278,8 @@ async function listToken(rc, token) {
 
 /**
  * Create token with "Lock my share until" a date a few minutes ahead (keep all: the wallet's whole
- * share is locked). Checks the declaration's `lock` script carries the lock time, the Portfolio's
+ * share is locked), of the MANUAL kind (Settings' "Manual unlock"; the creator's key signs it open:
+ * the kind a wallet has to sign). Checks the declaration's `lock` script carries the lock time, the Portfolio's
  * "locked until" line, that Unlock is not offered before the lock time (plus the margin), and on
  * TN10 that an early unlock is not accepted: the app refuses it on the node's past median time,
  * and, with that check taken out in a second page of the same wallet (features.test, the test
@@ -277,7 +292,7 @@ export async function runLock(rc) {
     if (!pick) throw new Error('no time zone has a midnight in reach');
     r.steps.push({ name: 'lock time', zone: pick.zone, date: pick.date, until: pick.until, untilIso: new Date(pick.until).toISOString(), minutesAhead: Math.round(pick.msToMidnight / 600) / 100 });
     log(`[${rc.name}] lock: ${pick.date} in ${pick.zone} = ${new Date(pick.until).toISOString()} (${Math.round(pick.msToMidnight / 1000)} s ahead)`);
-    const c = await createToken(rc, r, 'lock', { lock: pick, expectConfirm: [/lock/i] });
+    const c = await createToken(rc, r, 'lock', { lock: { ...pick, manual: true }, expectConfirm: [/lock/i] });
     const lockScript = (() => {
       try {
         return JSON.parse(c.declaration).lock ?? null;
@@ -493,6 +508,96 @@ export async function runUnlock(rc) {
     if (step.lockedAfter.locked) throw new Error(`the Portfolio still shows a lock after the unlock: ${JSON.stringify(step.lockedAfter)}`);
     if (mock) await shiftClock(h.page, 0);
     log(`[${rc.name}] unlock: ${step.transactions.map(short).join(' ')} ${Math.round(step.msAfterUntil / 1000)} s after the lock time`);
+  });
+}
+
+// ------------------------------------------------------------------------------------------------
+// automatic lock
+
+/**
+ * Create token with "Lock my share until" of the default, AUTOMATIC kind: the wallet signs only the
+ * creation; after the date anyone may send the release (it pays only the creator, no signature).
+ * Checks the confirmation names the lock, the result panel shows the locked holder, and the
+ * Portfolio says "opens automatically" with neither Unlock nor Release before the lock time.
+ */
+export async function runAutoLock(rc) {
+  return scenario(rc, 'autolock', async (r) => {
+    const { h } = rc;
+    const pick = pickLockZone();
+    if (!pick) throw new Error('no time zone has a midnight in reach');
+    r.steps.push({ name: 'lock time', zone: pick.zone, date: pick.date, until: pick.until, untilIso: new Date(pick.until).toISOString() });
+    log(`[${rc.name}] autolock: ${pick.date} in ${pick.zone} = ${new Date(pick.until).toISOString()} (${Math.round(pick.msToMidnight / 1000)} s ahead)`);
+    const c = await createToken(rc, r, 'autolock', { lock: { ...pick, manual: false }, expectConfirm: [/lock/i] });
+    try {
+      c.step.declaredLock = JSON.parse(c.declaration).lock ?? null;
+    } catch {
+      c.step.declaredLock = null;
+    }
+    if (!/locked/i.test(c.step.result.holders)) throw new Error(`the result panel does not show the locked holder: ${c.step.result.holders}`);
+    rc.autoLockRun = { token: c.token, until: pick.until, genesisTxid: c.genesisTxid };
+    await listToken(rc, c.token);
+    const tokenId = c.token.tokenId;
+    const view = await pollBalances(rc, () => autoLockedView(h, tokenId), (v) => !!v.locked, 180_000);
+    r.steps.push({ name: 'Portfolio before the lock time', view, msBeforeUntil: pick.until - Date.now(), screenshot: await shot(h.page, rc.name, 'autolock-portfolio-locked') });
+    if (!view.locked) throw new Error(`the Portfolio shows no lock line for ${short(tokenId)} after 180 s: ${JSON.stringify(view)}`);
+    if (Date.now() < pick.until) {
+      if (!/opens automatically/i.test(view.locked)) throw new Error(`the locked line says "${view.locked}"`);
+      if (view.unlock || view.release) throw new Error(`${view.unlock ? 'Unlock' : 'Release now'} is offered ${Math.round((pick.until - Date.now()) / 1000)} s before the lock time`);
+    }
+  });
+}
+
+/** `lockedView` plus the "Release now" button of an open automatic lock. */
+const autoLockedView = async (h, token) => ({
+  ...(await lockedView(h, token)),
+  release: (await tid(h, `balance-release-${token}`).count()) > 0,
+});
+
+/**
+ * After the lock time of `autolock`: the tokens come back with no signature of the wallet. A keeper
+ * on the network may send the release (TN10 with an executor); when none did within 4 minutes, the
+ * app's own "Release now" is pressed (no wallet approval). Either way the whole supply ends free and
+ * the lock line is gone.
+ */
+export async function runAutoRelease(rc) {
+  return scenario(rc, 'autorelease', async (r) => {
+    const { h } = rc;
+    const L = rc.autoLockRun;
+    if (!L) throw new Skip('needs the autolock scenario (--only autolock,...,autorelease)');
+    const tokenId = L.token.tokenId;
+    const mock = rc.result.mode === 'mock';
+    const openAt = L.until + UNLOCK_MARGIN_MS + 5_000;
+    if (mock) await shiftClock(h.page, Math.max(0, openAt - Date.now()));
+    else if (Date.now() < openAt) {
+      log(`[${rc.name}] autorelease: waiting ${Math.round((openAt - Date.now()) / 1000)} s for the lock time + margin`);
+      await sleep(openAt - Date.now());
+    }
+    const released = (v) => v.listed && !v.locked;
+    let by = 'keeper';
+    let v = await pollBalances(rc, () => autoLockedView(h, tokenId), released, mock ? 10_000 : 240_000);
+    const step = { name: 'release', before: v, msAfterUntil: Date.now() - L.until, transactions: [], screenshots: [await shot(h.page, rc.name, 'autorelease-before')] };
+    r.steps.push(step);
+    if (!released(v)) {
+      v = await pollBalances(rc, () => autoLockedView(h, tokenId), (x) => x.release || released(x), 180_000);
+      if (!released(v)) {
+        by = 'app';
+        if (!v.release) throw new Error(`no Release now on the Portfolio ${Math.round((Date.now() - L.until) / 1000)} s after the lock time: ${JSON.stringify(v)}`);
+        await tid(h, `balance-release-${tokenId}`).click();
+        const { steps, done } = await runFlow(h, rc.ctx, rc.drv, 'release', rc.name);
+        step.done = done;
+        step.transactions = steps.map((x) => x.txid);
+        step.popups = steps.flatMap((x) => x.popups ?? []).length;
+        if (step.popups) throw new Error(`the release asked the wallet ${step.popups} time(s): it needs no signature`);
+      }
+    }
+    step.by = by;
+    await openOrders(rc, [], { tab: 'balances' });
+    step.balancesAfter = await waitBalance(rc, tokenId, (b) => num(b.free) === Number(SUPPLY), `${L.token.ticker}: the whole supply free`, 240_000);
+    step.lockedAfter = await autoLockedView(h, tokenId);
+    step.screenshots.push(await shot(h.page, rc.name, 'autorelease-after'));
+    if (step.lockedAfter.locked) throw new Error(`the Portfolio still shows a lock after the release: ${JSON.stringify(step.lockedAfter)}`);
+    if (mock) await shiftClock(h.page, 0);
+    log(`[${rc.name}] autorelease: by ${by} ${step.transactions.map(short).join(' ')} ${Math.round(step.msAfterUntil / 1000)} s after the lock time`);
   });
 }
 
