@@ -167,7 +167,7 @@ fn seed(conn: &Connection, s: &Seed, from: i64, to: i64) {
         tx.execute(
             &format!(
                 "{n} INSERT INTO token_utxos (txid, idx, token_id, order_id, amount, value, role, created_block, created_daa) \
-                 SELECT {utxo}, 1, ?4, o.id, ?5, 10000000, 'custody', 1, 1 {join}"
+                 SELECT {utxo}, 1, ?4, o.id, ?5, 100000000, 'custody', 1, 1 {join}"
             ),
             params![from, to, s.prefix, token, s.remaining],
         )
@@ -466,11 +466,14 @@ fn an_if_done_bid_without_its_escrow_takes_no_place() {
     assert_eq!(open, 0);
 
     // one entry funded for three whole tokens: it is a bid of three, not of 1,000
-    // three whole tokens, the carriers of one fill and a continuation KIP-9 accepts
-    let three = entry.spend(3 * WHOLE, entry.price).unwrap()
-        + entry.delivery_carrier
-        + entry.exit_carrier
-        + crate::matcher::candidate::COV_OUTPUT_MIN;
+    // three whole tokens, the carriers of one fill and a continuation KIP-9 accepts next to them (the whole fill's
+    // storage mass, `candidate::kip9_limits`)
+    let cont = {
+        use crate::matcher::candidate::{cov_mass, operator_mass, MASS_LIMIT};
+        let room = MASS_LIMIT - operator_mass() - cov_mass(entry.delivery_carrier) - cov_mass(entry.exit_carrier);
+        (cov_mass(1) / room) as i64 + 1
+    };
+    let three = entry.spend(3 * WHOLE, entry.price).unwrap() + entry.delivery_carrier + entry.exit_carrier + cont;
     let funded = kob_protocol::state::IfdBidState { min_fill: WHOLE, ..entry.clone() };
     let s = Seed { prefix: "g", state: Some(AnyState::KobIfdBid(funded.clone()).encode()), ..s };
     seed(&conn, &s, 0, 1);
@@ -1323,8 +1326,9 @@ fn worst_case_book_reads_over_1000_level_curves() {
     let token = Hash32(TOKEN_COV);
     let grow = |from: i64, to: i64, m_from: i64, m_to: i64| {
         seed(&conn, &seedc("k", WHOLE, 0), from, to);
-        // each level worth 0.005 KAS: the 8 levels one fill can walk are worth less than half the listing minimum
-        seed(&conn, &seedc("l", WHOLE / 100, 0), m_from, m_to);
+        // each level worth 0.01 KAS: the 8 levels one fill can walk are worth less than half the listing minimum (and pay
+        // more than the least payout KIP-9 leaves a partial fill of these curves)
+        seed(&conn, &seedc("l", WHOLE / 50, 0), m_from, m_to);
         seed(&conn, &seedc("m", WHOLE, 1_500), m_from, m_to);
         conn.execute("UPDATE orders SET active_from = 1500 WHERE substr(covenant_id, 1, 1) = CAST('m' AS BLOB)", []).unwrap();
         conn.execute("UPDATE book_live SET ok = NULL", []).unwrap();

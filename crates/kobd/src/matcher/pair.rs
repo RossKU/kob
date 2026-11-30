@@ -66,14 +66,25 @@ use super::book::{BookKey, CovId, ListedOrder, Market};
 use super::candidate::*;
 use super::family::token_limits;
 
-/// Least KAS an output of a fill can hold, such as a continuation, an exit UTXO or a delivery's
-/// carrier.
-///
-/// Each such output carries a covenant id. Below 0.08 KAS its storage mass alone exceeds the block
-/// limit, and the transaction could never be mined. This is
-/// [`kob_protocol::tx::COVENANT_OUTPUT_MIN`], the bound the builders and `seal` apply. A fill that
-/// would leave less is not planned. An order whose partial fills all would is matched only in full.
-const DUST: i64 = COV_OUTPUT_MIN;
+/// Whether a pair fill whose own covenant outputs take `mass` (KIP-9, [`cov_mass`]) fits the block's storage-mass
+/// limit with the operator's outputs ([`operator_mass`]), as `candidate::kip9_limits` judges a KAS-book fill. Each
+/// output's own bound (0.08 KAS, `COV_OUTPUT_MIN`) is implied: an output below it takes the whole limit by itself.
+fn mass_ok(mass: u128) -> bool {
+    mass.saturating_add(operator_mass()) <= MASS_LIMIT
+}
+
+/// The KAS on the maker's delivery of a `KobPair` / `KobCondPair` fill that keeps a rest, as the builder makes it
+/// (`kob_protocol::build::pair` `PairDelivery::rest_value`, `haveKas + onD`): a mode-1 order holding its bought-custody
+/// continues it with its own KAS and puts no carrier; a top-up (mode 2, form 2) continues the maker's receive UTXO; any
+/// other delivery is a new output on `deliveryCarrier`. With a receive UTXO the lowering may take either form, so the
+/// smaller of the two counts.
+fn rest_delivery_kas(o: &ListedOrder, delivery_carrier: i64) -> i64 {
+    let kas = |u: &kob_protocol::tx::TokenUtxo| u.utxo.amount.min(i64::MAX as u64) as i64;
+    if let Some(b) = &o.bought_custody {
+        return kas(b);
+    }
+    o.receive.iter().map(kas).fold(delivery_carrier, i64::min)
+}
 
 /// How a pair order's fill of n base units of its base token A maps to the token amounts it
 /// releases and receives.
@@ -747,16 +758,22 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
             // carrier and tip. The KAS outputs the fill leaves are not dust. They are the
             // continuation of a rest, else the maker's delivery.
             let cv = o.custody.as_ref().map(|c| c.utxo.amount.min(i64::MAX as u64) as i64).unwrap_or(0);
+            let d_rest = rest_delivery_kas(o, s.delivery_carrier);
+            // KIP-9 over the whole fill (R8 book-rule property): a rest keeps the continuation, the custody's rest and
+            // the delivery's carrier; an end with tokens left in the custody delivers and returns the custody; else
+            // the delivery carries everything.
             let fits = |n: i64| {
                 s.fill(n, p, v).is_ok_and(|f| {
-                    let kas = if f.rest {
-                        v - s.delivery_carrier - f.tip_kas
+                    let mass = if f.rest {
+                        cov_mass(v - s.delivery_carrier - f.tip_kas)
+                            .saturating_add(cov_mass(d_rest))
+                            .saturating_add(cov_mass(cv))
                     } else if f.out_amount > 0 {
-                        v - f.tip_kas
+                        cov_mass(v - f.tip_kas).saturating_add(cov_mass(cv))
                     } else {
-                        v.saturating_add(cv) - f.tip_kas
+                        cov_mass(v.saturating_add(cv) - f.tip_kas)
                     };
-                    kas >= DUST
+                    mass_ok(mass)
                 }) && (s.max_fill == 0 || n <= s.max_fill)
             };
             (x.cap, x.part_cap) = cap_of(s.amount_left, s.min_fill, fits);
@@ -792,6 +809,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
             let shape = if s.is_ask() { PairShape::AskMin } else { PairShape::Bid };
             let tk = s.tokens();
             let cv = o.custody.as_ref().map(|c| c.utxo.amount.min(i64::MAX as u64) as i64).unwrap_or(0);
+            let d_rest = rest_delivery_kas(o, s.delivery_carrier);
             let mk = |leg: u8, lp: i64, merge: Option<MergeOf>| -> Option<PairInfo> {
                 if lp <= 0 {
                     return None;
@@ -825,28 +843,39 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                         if s.is_ask() {
                             // The custody releases n, and a partial fill keeps its rest.
                             let out = s.custody - n;
-                            return out >= 0 && (left == 0 || out > 0) && tq > 0 && (left == 0 || v - s.delivery_carrier - tp >= DUST);
+                            let mass = if left > 0 {
+                                cov_mass(v - s.delivery_carrier - tp)
+                                    .saturating_add(cov_mass(d_rest))
+                                    .saturating_add(cov_mass(cv))
+                            } else {
+                                0
+                            };
+                            return out >= 0 && (left == 0 || out > 0) && tq > 0 && mass_ok(mass);
                         }
                         let (Some(pr), Some(back)) = (s.rpt_proceeds(n), s.rpt_back(n)) else { return false };
                         let out = if left > 0 { s.custody - pr - back } else { 0 };
                         let d_out = if left > 0 { pr - so } else { s.custody - back - so };
-                        return so >= 0
-                            && out >= 0
-                            && (left == 0 || out > 0)
-                            && d_out > 0
-                            && (left == 0 || v - s.delivery_carrier - tp >= DUST);
+                        let mass = if left > 0 {
+                            cov_mass(v - s.delivery_carrier - tp)
+                                .saturating_add(cov_mass(d_rest))
+                                .saturating_add(cov_mass(cv))
+                        } else {
+                            0
+                        };
+                        return so >= 0 && out >= 0 && (left == 0 || out > 0) && d_out > 0 && mass_ok(mass);
                     }
                     let out = s.custody - if s.is_ask() { n } else { so };
                     // The continuation of a partial fill is not dust. Else the maker's delivery is
                     // not, with the custody's KAS when the custody closes.
-                    let kas = if left > 0 {
-                        v - s.delivery_carrier - tp
+                    // KIP-9 over the whole fill, as for a plain pair order.
+                    let mass = if left > 0 {
+                        cov_mass(v - s.delivery_carrier - tp).saturating_add(cov_mass(d_rest)).saturating_add(cov_mass(cv))
                     } else if out > 0 {
-                        v - tp
+                        cov_mass(v - tp).saturating_add(cov_mass(cv))
                     } else {
-                        v.saturating_add(cv) - tp
+                        cov_mass(v.saturating_add(cv) - tp)
                     };
-                    out >= 0 && (left == 0 || out > 0) && kas >= DUST
+                    out >= 0 && (left == 0 || out > 0) && mass_ok(mass)
                 };
                 (x.cap, x.part_cap) = cap_of(x.cap, s.min_fill, ok);
                 (x.cap > 0).then_some(x)
@@ -991,13 +1020,26 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                     if s.custody > 0 && b_new == 0 {
                         keep += b_car;
                     }
-                    keep >= DUST
+                    // KIP-9 over the whole fill: the continuation, the delivery's and the exit's carriers and the
+                    // custodies that keep tokens.
+                    let mut mass =
+                        cov_mass(keep).saturating_add(cov_mass(s.delivery_carrier)).saturating_add(cov_mass(s.exit_carrier));
+                    if !buy && a_new > 0 {
+                        mass = mass.saturating_add(cov_mass(a_car));
+                    }
+                    if s.custody > 0 && b_new > 0 {
+                        mass = mass.saturating_add(cov_mass(b_car));
+                    }
+                    mass_ok(mass)
                 } else {
                     let mut left = v + a_car - s.delivery_carrier - tip;
+                    let mut mass = cov_mass(s.delivery_carrier);
                     if b_new == 0 {
                         left += b_car;
+                    } else {
+                        mass = mass.saturating_add(cov_mass(b_car));
                     }
-                    left >= DUST
+                    mass_ok(mass.saturating_add(cov_mass(left)))
                 }
             };
             let mut cap = s.amount_left;

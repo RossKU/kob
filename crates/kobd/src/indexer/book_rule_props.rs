@@ -48,8 +48,9 @@ fn mass_refusal(e: &str, what: &str) -> bool {
 }
 
 /// Builds a fill of `leg` as an executor would (one batch, the operator's funding and change), signs it, and runs it
-/// through the script engine against the order's contract script. `Err` when the builder refuses or the engine rejects.
-fn engine_fill(leg: kob_protocol::build::Leg, lock_time: i64, need: i128) -> Result<(), String> {
+/// through the script engine against the order's contract script. `Err` when the builder refuses or the engine rejects;
+/// else the transaction's storage mass.
+fn engine_fill(leg: kob_protocol::build::Leg, lock_time: i64, need: i128) -> Result<u64, String> {
     use kob_protocol::build::{Action, Batch};
     use kob_protocol::tx::{finalize, sign_locally, FinalizeOptions, KeyUtxo, Utxo};
     let fund = need.saturating_add(100 * 100_000_000);
@@ -76,7 +77,7 @@ fn engine_fill(leg: kob_protocol::build::Leg, lock_time: i64, need: i128) -> Res
     let built = kob_protocol::build::build(&Action::Batch(b)).map_err(|e| format!("builder: {e}"))?;
     let sigs = sign_locally(&built, &crate::testkit::keys()).map_err(|e| format!("sign: {e}"))?;
     let signed = finalize(&built, &sigs, FinalizeOptions::default()).map_err(|e| format!("finalize: {e}"))?;
-    kob_protocol::verify::validate_signed(&signed).map(|_| ()).map_err(|e| format!("engine: {e}"))
+    kob_protocol::verify::validate_signed(&signed).map(|_| built.fee.mass.storage).map_err(|e| format!("engine: {e}"))
 }
 
 /// A curve leg taking `n` from `o` (the order as the matcher lists it at state `st`).
@@ -470,8 +471,10 @@ fn draw_ifd_pair(r: &mut Rng) -> Drawn {
         armed: if stop > 0 && r.chance(2) { r.range(1, 1_500) } else { 0 },
         amount_left: amount,
         prefund: if buy { 0 } else { r.log(0, 1_000_000_000_000) },
-        delivery_carrier: r.log(0, 1_000_000_000),
-        exit_carrier: r.log(0, 1_000_000_000),
+        // mostly a carrier an honest builder sets (a token program floor or more), sometimes any: a fill keeps both
+        // carriers as outputs, so KIP-9 over the whole fill leaves no fill of most small ones
+        delivery_carrier: if r.chance(4) { r.log(0, 1_000_000_000) } else { r.log(50_000_000, 1_000_000_000) },
+        exit_carrier: if r.chance(4) { r.log(0, 1_000_000_000) } else { r.log(50_000_000, 1_000_000_000) },
         ..base
     };
     // the exit it commits to: an OCO of the other side, of the same two tokens
@@ -567,7 +570,7 @@ fn check_curve_sequence(
         if engine {
             let need = i128::from(st.proceeds(m).unwrap_or(0));
             match curve_leg(&o, &st, m).map(|l| engine_fill(l, cx.t, need)) {
-                Some(Ok(())) => built += 1,
+                Some(Ok(_)) => built += 1,
                 Some(Err(e)) if e != "unfundable" && !mass_refusal(&e, &format!("curve fill of {m} after {taken}")) => {
                     fail(&format!("curve level {k}: its smallest fill {m} after {taken} taken fails: {e}"));
                     return built;
@@ -575,9 +578,20 @@ fn check_curve_sequence(
                 _ => {}
             }
             if m > 1 && m <= st.amount_left {
-                if let Some(Ok(())) = curve_leg(&o, &st, m - 1).map(|l| engine_fill(l, cx.t, need)) {
-                    fail(&format!("curve level {k}: a fill of {} after {taken} taken passes the engine, smaller than {m}", m - 1));
-                    return built;
+                // One unit less must not build, unless only the rule's reserve refused it: the matcher bounds a fill's storage
+                // mass with the operator's outputs at their largest (`candidate::operator_mass`) and no input credit, so a
+                // fill just inside the limit may build here. It must then sit within twice that reserve of the limit.
+                let reserve = crate::matcher::candidate::operator_mass();
+                let edge = crate::matcher::candidate::MASS_LIMIT.saturating_sub(2 * reserve);
+                if let Some(Ok(mass)) = curve_leg(&o, &st, m - 1).map(|l| engine_fill(l, cx.t, need)) {
+                    if u128::from(mass) <= edge {
+                        fail(&format!(
+                            "curve level {k}: a fill of {} after {taken} taken passes the engine at storage mass {mass}, smaller \
+                             than {m}",
+                            m - 1
+                        ));
+                        return built;
+                    }
                 }
             }
         }
@@ -775,7 +789,7 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
                         let need = i128::from(n) * i128::from(a.price.saturating_add(a.tip)) / i128::from(a.scale.max(1));
                         let leg = kob_protocol::build::Leg::Ask { order, custody: custody.clone(), amount: n, t: None };
                         match engine_fill(leg, t, need.saturating_add(i128::from(off.value.max(0) as i64))) {
-                            Ok(()) => engine_fills += 1,
+                            Ok(_) => engine_fills += 1,
                             Err(e) if e == "unfundable" || mass_refusal(&e, &format!("ask fill of {n}")) => {}
                             Err(e) => failures.push(at(&format!("a fill of {n} (shown: {:?}) fails: {e}", first.2))),
                         }

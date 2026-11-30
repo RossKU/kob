@@ -236,11 +236,18 @@ receives at least `⌈n·p/scale(A)⌉` of B, a `KobPair` bid pays exactly `⌊n
   `tx::COVENANT_OUTPUT_MIN`; the stored UTXO takes two 100-byte storage units, rusty-kaspa `utxo_plurality`). A GTC ask's
   partial fill pays its proceeds alone, so it needs `⌈n·(p − tip)/scale⌉ ≥ 0.02 KAS`; a bid's partial fill keeps the
   continuation `escrow − ⌈n·(pMax + tip)/scale⌉ − deliveryCarrier ≥ 0.08 KAS`; an order whose continuation or remaining
-  custody carrier is itself below the bound has no partial fill. The reference planner keeps these bounds per order
-  (`candidate::kip9_limits`: the minimum fill raised to the smallest payout that clears its bound, `part_cap` the largest
-  partial fill whose continuation does, the fills that end the order kept), so it never plans a fill the builders refuse
-  for dust: an order whose partial fills all would leave dust is matched only in full, and a bid whose largest crossing
-  fill would leave a dust continuation fills at its largest partial fill instead (an IOC against it takes that fill);
+  custody carrier is itself below the bound has no partial fill. These are each output's own bounds; KIP-9 bounds the
+  transaction, the SUM over its outputs of `C·plurality²/value` (less a credit for the inputs), so the reference planner
+  bounds that sum for a fill built for one order alone (`candidate::kip9_limits`, since book rules 9): every output the
+  builder makes for the fill (payout, continuation, custody, delivery, exit, refund) at the builder's own
+  `tx::output_storage_mass`, which no redeem-script size changes (P2SH and P2PK script public keys), plus the operator's
+  outputs at their largest (`candidate::operator_mass`: a change of at least 1 KAS and a token receipt on the default
+  10 KAS carrier) and no input credit, within the block limit. The minimum fill is raised to the smallest payout that
+  fits, `part_cap` is the largest partial fill whose continuation does, the fills that end the order are kept, so it never
+  plans a fill the builders refuse for storage mass: an order whose partial fills all would pass the limit is matched only
+  in full, and a bid whose largest crossing fill would leave too small a continuation fills at its largest partial fill
+  instead (an IOC against it takes that fill). The bound errs toward refusing: a fill within the operator reserve of the
+  limit may be buildable and is not planned;
 - FOK: the fill consumes the whole order (ask: `n = amountLeft`; bid: less than one minimum fill of buying power left);
 - the order's UTXO appears at most once per transaction (one covenant input per id);
 - the transaction carries at most **8 token inputs** of the order's token, KRON 4 (`MAX_TOK_IN` of the family;

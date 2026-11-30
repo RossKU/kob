@@ -1161,10 +1161,11 @@ pub(crate) fn resting_levels(
     remaining: Option<i64>,
     value: Option<i64>,
     take_min: Option<i64>,
+    pay_floor: Option<i64>,
     limit: usize,
     now: i64,
 ) -> Vec<(Option<usize>, i64, Option<i64>)> {
-    resting_levels_of(tip_state(contract, state).as_ref(), udaa, price, remaining, value, take_min, limit, now)
+    resting_levels_of(tip_state(contract, state).as_ref(), udaa, price, remaining, value, take_min, pay_floor, limit, now)
 }
 
 /// The levels a book read shows of a row the writer decided (`w`), at DAA `now`: what the property test of the book rule
@@ -1178,7 +1179,7 @@ pub(crate) fn shown_levels(
     w: &LiveWindow,
     now: i64,
 ) -> Vec<(Option<usize>, i64, Option<i64>)> {
-    resting_levels_of(Some(s), udaa, price, remaining, Some(w.offer), w.take_min, usize::MAX, now)
+    resting_levels_of(Some(s), udaa, price, remaining, Some(w.offer), w.take_min, w.pay_floor, usize::MAX, now)
 }
 
 /// [`resting_levels`] of a decoded tip state (`None`: unknown).
@@ -1189,12 +1190,13 @@ fn resting_levels_of(
     remaining: Option<i64>,
     value: Option<i64>,
     take_min: Option<i64>,
+    pay_floor: Option<i64>,
     limit: usize,
     now: i64,
 ) -> Vec<(Option<usize>, i64, Option<i64>)> {
     // a curve expands only the levels the read needs (`limit`: its depth)
     if let Some(AnyState::KobCurveAsk(c)) = s {
-        return curve_shown(c, take_min, limit);
+        return curve_shown(c, take_min, pay_floor, limit);
     }
     resting_level_of(s, udaa, price, remaining, value, now).map(|(q, a)| (None, q, a)).into_iter().collect()
 }
@@ -1206,10 +1208,13 @@ fn resting_levels_of(
 /// distinct prices. The steps of one level at its price are one level. An ordinary curve (a minimum fill no larger than a level)
 /// shows every remaining level at its own price; a minimum fill that bundles levels shows the bundle at its mean price,
 /// so no depth shows at a price nobody can trade at. A shown price never falls below one before it (a later level is
-/// reached through the earlier ones). A row the writer has not set (no `take_min`) shows every remaining level.
+/// reached through the earlier ones). A row the writer has not set (no `take_min`) shows every remaining level. `pay_floor` is the
+/// least payout of a partial fill of the curve (`matcher::candidate::curve_pay_floor`: KIP-9 over the whole fill, which the
+/// curve's carrier and custody bound); `None`: every fill ends the curve.
 pub(crate) fn curve_shown(
     c: &kob_protocol::state::CurveAskState,
     take_min: Option<i64>,
+    pay_floor: Option<i64>,
     limit: usize,
 ) -> Vec<(Option<usize>, i64, Option<i64>)> {
     let Some(first) = take_min else {
@@ -1225,11 +1230,14 @@ pub(crate) fn curve_shown(
         // gate admits the window never meets a missing level or one below the tip, so this is the matcher's KIP-9 rule)
         let m = match next.take() {
             Some(m) => Some(m),
-            None if window_pays(&st) => {
+            None if window_pays(&st, pay_floor) => {
                 let hi = st.max_fill().min(st.amount_left - 1);
-                in_level_min(&st, price).filter(|m| *m <= in_level && *m <= hi).or_else(|| curve_step_min(&st))
+                pay_floor
+                    .and_then(|f| in_level_min(&st, price, f))
+                    .filter(|m| *m <= in_level && *m <= hi)
+                    .or_else(|| curve_step_min(&st, pay_floor))
             }
-            None => curve_step_min(&st),
+            None => curve_step_min(&st, pay_floor),
         };
         let Some(m) = m.filter(|m| *m > 0).map(|m| m.min(st.amount_left)) else { break };
         // fills of at least `m` take the whole level at its price (the last of them takes the rest of it); a level that
@@ -1271,12 +1279,12 @@ fn curve_levels_covered(c: &kob_protocol::state::CurveAskState, units: i64) -> i
     to - from + 1
 }
 
-/// The smallest fill of curve `s` inside its current level (at `price`): its minimum fill, raised to a payout KIP-9
-/// accepts at that price (`proceeds` of `n` units of one level is `ceil(n x (price - tip) / scale)`). `None` when the
+/// The smallest fill of curve `s` inside its current level (at `price`): its minimum fill, raised to a payout of at least
+/// `pay_floor` at that price (`proceeds` of `n` units of one level is `ceil(n x (price - tip) / scale)`). `None` when the
 /// level pays nothing (a price at the tip).
-fn in_level_min(s: &kob_protocol::state::CurveAskState, price: i64) -> Option<i64> {
+fn in_level_min(s: &kob_protocol::state::CurveAskState, price: i64, pay_floor: i64) -> Option<i64> {
     let rate = price.checked_sub(s.tip).filter(|r| *r > 0)? as i128;
-    let floor = crate::matcher::candidate::KAS_OUTPUT_MIN as i128;
+    let floor = pay_floor as i128;
     let n = (floor - 1).max(0) * s.scale.max(1) as i128 / rate + 1;
     let m = i64::try_from(n).ok()?.max(s.min_fill.max(1));
     // the whole rest is a fill too (it closes the order)
@@ -1285,18 +1293,18 @@ fn in_level_min(s: &kob_protocol::state::CurveAskState, price: i64) -> Option<i6
 
 /// The smallest fill a taker can make of curve `s` as it stands, by the matcher's rule for a curve
 /// (`matcher::candidate::kip9_limits`): at least its minimum fill (or the whole rest when less is left), a walk the
-/// covenant accepts (at most 8 levels, no level below the tip), and a payout to the maker KIP-9 accepts. `None` when no
+/// covenant accepts (at most 8 levels, no level below the tip), and a payout to the maker of at least `pay_floor` (KIP-9 over
+/// the whole fill, [`curve_shown`]; `None`: no partial fill). `None` when no
 /// fill can be made.
-pub(crate) fn curve_step_min(s: &kob_protocol::state::CurveAskState) -> Option<i64> {
-    let floor = crate::matcher::candidate::KAS_OUTPUT_MIN;
+pub(crate) fn curve_step_min(s: &kob_protocol::state::CurveAskState, pay_floor: Option<i64>) -> Option<i64> {
     let left = s.amount_left;
     if left <= 0 {
         return None;
     }
     // as `matcher::candidate::kip9_limits` for the curve arm: a partial fill exists when the window's largest partial fill
-    // (`max_fill`, at most 8 levels, short of the rest) walks and pays KIP-9's minimum; its smallest is the first `n` that
+    // (`max_fill`, at most 8 levels, short of the rest) walks and pays the floor; its smallest is the first `n` that
     // pays, at least the minimum fill
-    let pays = |n: i64| s.proceeds(n).is_some_and(|p| p >= floor);
+    let pays = |n: i64| pay_floor.is_some_and(|f| s.proceeds(n).is_some_and(|p| p >= f));
     let hi = s.max_fill().min(left - 1);
     if hi >= 1 && pays(hi) {
         let (mut a, mut b) = (0i64, hi);
@@ -1318,10 +1326,10 @@ pub(crate) fn curve_step_min(s: &kob_protocol::state::CurveAskState) -> Option<i
 }
 
 /// Whether curve `s` has a partial fill at all by the matcher's rule: its window's largest partial fill walks and pays
-/// KIP-9's minimum ([`curve_step_min`]).
-fn window_pays(s: &kob_protocol::state::CurveAskState) -> bool {
+/// `pay_floor` ([`curve_step_min`]).
+fn window_pays(s: &kob_protocol::state::CurveAskState, pay_floor: Option<i64>) -> bool {
     let hi = s.max_fill().min(s.amount_left - 1);
-    hi >= 1 && s.proceeds(hi).is_some_and(|p| p >= crate::matcher::candidate::KAS_OUTPUT_MIN)
+    hi >= 1 && pay_floor.is_some_and(|f| s.proceeds(hi).is_some_and(|p| p >= f))
 }
 
 /// Most orders with a fixed quote one read of a book side takes: those a taker can fill now, best
@@ -1362,7 +1370,7 @@ pub(crate) const CLASS_DUST: i64 = 2;
 fn book_rows(now: i64, unix: Option<u64>, dust: bool) -> String {
     book_arms(now, unix, dust)
         .iter()
-        .map(|(arm, cap, code)| format!("SELECT order_id, CASE WHEN ok IS NULL THEN {ARM_PENDING} ELSE {code} END AS arm, key, levels, offer, auction AS class, take_min FROM ({arm} LIMIT {cap})"))
+        .map(|(arm, cap, code)| format!("SELECT order_id, CASE WHEN ok IS NULL THEN {ARM_PENDING} ELSE {code} END AS arm, key, levels, offer, auction AS class, take_min, pay_floor FROM ({arm} LIMIT {cap})"))
         .collect::<Vec<_>>()
         .join(" UNION ALL ")
 }
@@ -1381,7 +1389,7 @@ fn book_arms(now: i64, unix: Option<u64>, dust: bool) -> Vec<(String, usize, i64
     let side = "bl.token_id = (SELECT id FROM ids WHERE h = ?1) AND bl.side = ?2";
     let ranked = |auction: i64| {
         format!(
-            "SELECT bl.order_id, bl.key, bl.ok, bl.levels, bl.offer, bl.auction, bl.take_min FROM book_live bl INDEXED BY book_live_key WHERE {side} AND bl.open = 1 AND bl.auction = {auction} \
+            "SELECT bl.order_id, bl.key, bl.ok, bl.levels, bl.offer, bl.auction, bl.take_min, bl.pay_floor FROM book_live bl INDEXED BY book_live_key WHERE {side} AND bl.open = 1 AND bl.auction = {auction} \
              AND {window} ORDER BY bl.key, bl.genesis_block, bl.covenant_id"
         )
     };
@@ -1392,7 +1400,7 @@ fn book_arms(now: i64, unix: Option<u64>, dust: bool) -> Vec<(String, usize, i64
     }
     arms.push((
         format!(
-            "SELECT bl.order_id, bl.key, bl.ok, bl.levels, bl.offer, bl.auction, bl.take_min FROM book_live bl INDEXED BY book_live_pending WHERE {side} AND bl.open = 0 AND bl.open_from <= {now} AND {window}{pending_dust}"
+            "SELECT bl.order_id, bl.key, bl.ok, bl.levels, bl.offer, bl.auction, bl.take_min, bl.pay_floor FROM book_live bl INDEXED BY book_live_pending WHERE {side} AND bl.open = 0 AND bl.open_from <= {now} AND {window}{pending_dust}"
         ),
         BOOK_MOVING_MAX,
         ARM_PENDING,
@@ -1447,7 +1455,7 @@ fn book_side_orders(
     let sql = format!(
         "SELECT o.covenant_id, o.contract, o_mk.h, o.price, o.tip, o.min_fill, o.scale, o.expiry_daa, o.genesis_daa, \
                 s.amount_exact, s.status, s.remaining_amount, s.cur_value, o.deadline, kob_ustate(u.state, {GENESIS_O}), u.created_daa, s.last_daa, \
-                b.arm, b.offer, b.class, b.take_min \
+                b.arm, b.offer, b.class, b.take_min, b.pay_floor \
          {from} \
          LEFT JOIN order_utxos u ON u.txid = s.cur_txid AND u.idx = s.cur_idx{ORDER_IDS_O} \
          WHERE {BOOK_WHERE} AND {CUSTODY_OK} AND {live} AND {pinned} AND {RESTING_TIF}"
@@ -1479,7 +1487,7 @@ fn book_side_orders(
         // levels leave it out the same way. The state is decoded once.
         let state = tip_state(&contract, raw_state);
         let mut levels =
-            resting_levels_of(state.as_ref(), utxo_daa.unwrap_or(last_daa), price, remaining, r.get(18)?, r.get(20)?, depth, now);
+            resting_levels_of(state.as_ref(), utxo_daa.unwrap_or(last_daa), price, remaining, r.get(18)?, r.get(20)?, r.get(21)?, depth, now);
         if levels.is_empty() {
             return Ok(None);
         }
@@ -1716,7 +1724,7 @@ pub(crate) fn for_each_resting(
     let from = book_from(now, ctx.now_unix, dust);
     let sql = format!(
         "SELECT o.price, COALESCE(o.scale, 1), s.remaining_amount, s.amount_exact, o.contract, kob_ustate(u.state, {GENESIS_O}), \
-                COALESCE(u.created_daa, s.last_daa), b.offer, b.arm, b.key, b.levels, b.class, b.take_min \
+                COALESCE(u.created_daa, s.last_daa), b.offer, b.arm, b.key, b.levels, b.class, b.take_min, b.pay_floor \
                 {from} \
                 LEFT JOIN order_utxos u ON u.txid = s.cur_txid AND u.idx = s.cur_idx{ORDER_IDS_O} \
                 WHERE {BOOK_WHERE} AND {CUSTODY_OK} AND {live} AND {pinned} AND {RESTING_TIF}"
@@ -1737,7 +1745,7 @@ pub(crate) fn for_each_resting(
         }
         let (price, remaining): (i64, Option<i64>) = (r.get(0)?, r.get(2)?);
         let contract: String = r.get(4)?;
-        let level = resting_levels(&contract, r.get(5)?, r.get(6)?, price, remaining, r.get(7)?, r.get(12)?, limit, now);
+        let level = resting_levels(&contract, r.get(5)?, r.get(6)?, price, remaining, r.get(7)?, r.get(12)?, r.get(13)?, limit, now);
         // a curve read to `limit` levels counts the levels the writer stored for it (the whole sequence)
         counted += match r.get::<_, Option<i64>>(10)? {
             Some(n) if contract == TemplateId::KobCurveAsk.name() => n.max(level.len() as i64),
@@ -1770,6 +1778,9 @@ pub(crate) struct LiveWindow {
     pub offer: i64,
     /// A curve's smallest valid fill ([`super::takeable::Offer::take_min`]); `None` for any other kind.
     pub take_min: Option<i64>,
+    /// A curve's least payout of a partial fill (`matcher::candidate::curve_pay_floor`, from its carrier and custody);
+    /// `None` for any other kind, or a curve whose every fill must end it.
+    pub pay_floor: Option<i64>,
     /// The key of a curve: its current level's price per base unit (negated for a bid). `None`:
     /// the limit, as the trigger wrote it.
     pub key: Option<f64>,
@@ -1911,9 +1922,10 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
     // at its last DAA, and the window, not the offer, says it closed.
     let last = closed_from.saturating_sub(1).max(udaa);
     let first = open_from.max(daa).max(udaa).min(last);
-    let offer = match guarded_order(conn, order_id) {
+    let listed = guarded_order(conn, order_id);
+    let offer = match &listed {
         Some(o) => crate::indexer::processor::guarded(|| {
-            let (a, b) = (super::takeable::kas_offer(&o, first), super::takeable::kas_offer(&o, last));
+            let (a, b) = (super::takeable::kas_offer(o, first), super::takeable::kas_offer(o, last));
             super::takeable::Offer {
                 amount: a.amount.min(b.amount),
                 value: a.value.min(b.value),
@@ -1922,6 +1934,14 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
         })
         .unwrap_or_default(),
         None => super::takeable::Offer::default(),
+    };
+    // a curve's least partial payout: its carrier and custody stay over its life, so the reads apply it to every step
+    let pay_floor = match (&state, &listed) {
+        (Some(AnyState::KobCurveAsk(_)), Some(o)) => {
+            let kas = |v: u64| v.min(i64::MAX as u64) as i64;
+            crate::matcher::candidate::curve_pay_floor(kas(o.order.utxo.amount), o.custody.as_ref().map_or(0, |c| kas(c.utxo.amount)))
+        }
+        _ => None,
     };
     // A curve is ranked by its smallest valid fill, at the mean price a taker pays for it (R7C2a-2): one cheap unit
     // bundled by its minimum fill with dear ones does not take the place of its cheap level.
@@ -1944,11 +1964,13 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
         dust,
         offer: offer.amount,
         take_min: matches!(state, Some(AnyState::KobCurveAsk(_))).then_some(offer.take_min),
+        pay_floor,
         key,
         levels: match &state {
             // every table level the shown sequence covers (a bundle covers several): the counts of the statistics
             Some(AnyState::KobCurveAsk(c)) => {
-                let covered: i64 = curve_shown(c, Some(offer.take_min), usize::MAX).iter().map(|l| l.2.unwrap_or(0)).sum();
+                let covered: i64 =
+                    curve_shown(c, Some(offer.take_min), pay_floor, usize::MAX).iter().map(|l| l.2.unwrap_or(0)).sum();
                 curve_levels_covered(c, covered)
             }
             _ => 1,

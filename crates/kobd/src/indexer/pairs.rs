@@ -541,6 +541,7 @@ pub(crate) fn pair_window_of(conn: &Connection, order_id: i64, daa: i64) -> DbRe
         dust: false,
         offer: pair.map_or(0, |p| p.amount),
         take_min: None,
+        pay_floor: None,
         key: None,
         levels: 1,
         pair,

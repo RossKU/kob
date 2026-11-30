@@ -717,10 +717,10 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 let all = QtyRules { cap: s.max_fill(), min_fill: s.min_fill.max(1), rest_from: s.amount_left, part_cap: i64::MAX };
                 let Some(rules) = kip9_limits(
                     all,
-                    cust >= COV_OUTPUT_MIN && v >= COV_OUTPUT_MIN,
-                    |n| pay(n).is_some_and(|p| p >= KAS_OUTPUT_MIN),
-                    |_| true,
-                    |n| pay(n).is_some_and(|p| p.saturating_add(v).saturating_add(cust) >= KAS_OUTPUT_MIN),
+                    cov_mass(cust).saturating_add(cov_mass(v)),
+                    |n| pay(n).map_or(MASS_NONE, plain_mass),
+                    |_| 0,
+                    |n| pay(n).map_or(MASS_NONE, |p| plain_mass(p.saturating_add(v).saturating_add(cust))),
                 ) else {
                     continue;
                 };
@@ -817,10 +817,10 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                     let carriers = if cv.merge.is_some() { 0 } else { v.saturating_add(cust) };
                     c.set_rules(kip9_limits(
                         cv.rules(),
-                        v >= COV_OUTPUT_MIN && cust >= COV_OUTPUT_MIN,
-                        |n| pay(n).is_some_and(|p| p >= KAS_OUTPUT_MIN),
-                        |_| true,
-                        |n| pay(n).is_some_and(|p| p.saturating_add(carriers) >= KAS_OUTPUT_MIN),
+                        cov_mass(v).saturating_add(cov_mass(cust)),
+                        |n| pay(n).map_or(MASS_NONE, plain_mass),
+                        |_| 0,
+                        |n| pay(n).map_or(MASS_NONE, |p| plain_mass(p.saturating_add(carriers))),
                     ))
                 };
                 let mk = |leg: u8| {
@@ -925,10 +925,10 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                     let left = |n: i64| s.spend(n, cv.quote).and_then(|sp| v.checked_sub(sp));
                     c.set_rules(kip9_limits(
                         cv.rules(),
-                        on_d >= COV_OUTPUT_MIN,
-                        |_| true,
-                        |n| left(n).is_some_and(|l| l.saturating_sub(carrier) >= COV_OUTPUT_MIN),
-                        |n| left(n).is_some_and(|l| l.saturating_add(if bought_in { on_d } else { 0 }) >= COV_OUTPUT_MIN),
+                        cov_mass(on_d),
+                        |_| 0,
+                        |n| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_sub(carrier))),
+                        |n| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_add(if bought_in { on_d } else { 0 }))),
                     ))
                 };
                 let mk = |leg: u8, quote: i64| {
@@ -1107,18 +1107,18 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 // of a non-repeating entry puts `v - spend - deliveryCarrier` on its exit.
                 let (dc, ec, rpt) = (s.delivery_carrier, s.exit_carrier, s.rpt_amount > 0);
                 let left = |n: i64| s.spend(n, quote).and_then(|sp| v.checked_sub(sp)).map(|l| l.saturating_sub(dc));
-                let cont_ok = |n: i64| left(n).is_some_and(|l| l.saturating_sub(ec) >= COV_OUTPUT_MIN);
-                let fixed = dc >= COV_OUTPUT_MIN && ec >= COV_OUTPUT_MIN;
+                let cont = |n: i64| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_sub(ec)));
+                let fixed = cov_mass(dc).saturating_add(cov_mass(ec));
                 let r = kip9_limits(
                     c.rules(),
                     fixed,
-                    |_| true,
-                    cont_ok,
+                    |_| 0,
+                    cont,
                     |n| {
                         if rpt {
-                            fixed && cont_ok(n)
+                            fixed.saturating_add(cont(n))
                         } else {
-                            dc >= COV_OUTPUT_MIN && left(n).is_some_and(|l| l >= COV_OUTPUT_MIN)
+                            cov_mass(dc).saturating_add(left(n).map_or(MASS_NONE, cov_mass))
                         }
                     },
                 );
@@ -1207,23 +1207,23 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 // and the exit carrier. The last fill of a non-repeating entry puts everything on
                 // its exit.
                 let (ec, rpt, quote) = (s.exit_carrier, s.rpt_amount > 0, c.quote);
-                let exit_ok = |n: i64| match (s.proceeds(n, quote), s.prefund_of(n)) {
-                    (Some(p), Some(pre)) => p.saturating_add(pre).saturating_add(ec) >= COV_OUTPUT_MIN,
-                    _ => false,
+                let exit = |n: i64| match (s.proceeds(n, quote), s.prefund_of(n)) {
+                    (Some(p), Some(pre)) => cov_mass(p.saturating_add(pre).saturating_add(ec)),
+                    _ => MASS_NONE,
                 };
                 let keep = |n: i64, extra: i64| {
-                    s.prefund_of(n).is_some_and(|pre| v.saturating_sub(pre).saturating_sub(ec).saturating_add(extra) >= COV_OUTPUT_MIN)
+                    s.prefund_of(n).map_or(MASS_NONE, |pre| cov_mass(v.saturating_sub(pre).saturating_sub(ec).saturating_add(extra)))
                 };
                 let r = kip9_limits(
                     c.rules(),
-                    cust >= COV_OUTPUT_MIN,
-                    exit_ok,
+                    cov_mass(cust),
+                    exit,
                     |n| keep(n, 0),
                     |n| {
                         if rpt {
-                            keep(n, cust) && exit_ok(n)
+                            keep(n, cust).saturating_add(exit(n))
                         } else {
-                            s.proceeds(n, quote).is_some_and(|p| p.saturating_add(v).saturating_add(cust) >= COV_OUTPUT_MIN)
+                            s.proceeds(n, quote).map_or(MASS_NONE, |p| cov_mass(p.saturating_add(v).saturating_add(cust)))
                         }
                     },
                 );
@@ -1308,42 +1308,134 @@ pub struct QtyRules {
     pub part_cap: i64,
 }
 
-/// Quantity rules under which the outputs of an order's fills clear their KIP-9 dust bounds.
+/// The storage mass that stands for an output that cannot exist (no value, or one that does not compute).
+pub const MASS_NONE: u128 = u128::MAX / 16;
+
+/// The block's storage-mass limit, which one transaction may use at most (KIP-9, 500,000 grams).
+pub const MASS_LIMIT: u128 = kob_protocol::tx::BLOCK_STORAGE_LIMIT as u128;
+
+/// The storage mass the builder computes for an output of `v` sompi, a plain P2PK one or a P2SH one with a covenant id
+/// (`kob_protocol::tx::output_storage_mass`: KIP-9's `C × plurality² / v`, the plurality from consensus's own
+/// `utxo_plurality` of the script public key). The builder's function is evaluated once per shape at 1 sompi
+/// (`C × plurality²`), and divided by `v` here exactly as it divides. A P2SH or P2PK script public key does not grow
+/// with a redeem script, so a template generation with larger scripts leaves these masses as they are.
+fn builder_mass(v: i64, covenant: bool) -> u128 {
+    static UNIT: std::sync::OnceLock<[u128; 2]> = std::sync::OnceLock::new();
+    if v <= 0 {
+        return MASS_NONE;
+    }
+    let unit = UNIT.get_or_init(|| {
+        let at_one = |spk: kaspa_consensus_core::tx::ScriptPublicKey, covenant: bool| {
+            let o = kaspa_consensus_core::tx::TransactionOutput {
+                value: 1,
+                script_public_key: spk,
+                covenant: covenant
+                    .then(|| kaspa_consensus_core::tx::CovenantBinding { authorizing_input: 0, covenant_id: Default::default() }),
+            };
+            u128::from(kob_protocol::tx::output_storage_mass(&o))
+        };
+        [at_one(kob_protocol::script::p2pk_spk(&[2; 32]), false), at_one(kaspa_txscript::pay_to_script_hash_script(&[0x51]), true)]
+    });
+    unit[usize::from(covenant)] / v as u128
+}
+
+/// The storage mass of a plain output of `v` sompi (a P2PK payout or refund): `C / v` today, 0.02 KAS takes the whole
+/// limit.
+pub fn plain_mass(v: i64) -> u128 {
+    builder_mass(v, false)
+}
+
+/// The storage mass of an output with a covenant id of `v` sompi (an order's continuation, a custody, a token
+/// delivery: a P2SH script public key with the covenant): `4 C / v` today, 0.08 KAS takes the whole limit.
+pub fn cov_mass(v: i64) -> u128 {
+    builder_mass(v, true)
+}
+
+/// The storage mass the operator's own outputs take in a fill built for one order alone, as the executor builds it:
+/// its change, at least 1 KAS (`C / 10^8` = 10,000), and its token receipt on the default taker carrier of 10 KAS
+/// (`EngineConfig::token_carrier`, `4 C / 10^9` = 4,000).
 ///
-/// See `docs/spec/matcher.md` §2.2. Consensus refuses a transaction with an output below its
-/// bound, which is 0.02 KAS for a plain output and 0.08 KAS for one with a covenant id. So the
-/// builder refuses the fill, and a planner that ignored the bound would plan that fill again every
-/// tick.
+/// The assumption: the executor funds a fill so that its change is at least 1 KAS, and keeps the default taker token
+/// carrier. The inputs' credit in KIP-9's formula (`|I|² C / Σ inputs`, a few thousand grams for a funding coin of tens
+/// of KAS) is left out, so the bound errs toward refusing: a fill this rule allows is within the limit.
+pub fn operator_mass() -> u128 {
+    plain_mass(100_000_000) + cov_mass(1_000_000_000)
+}
+
+/// The smallest payout to the maker that a partial fill of a `KobCurveAsk` with order UTXO value `v` and custody KAS
+/// `cust` may have under [`kip9_limits`] (its curve arm: the continuation and the custody fixed, the payout growing with
+/// the fill). `None` when the two fixed outputs alone leave no room, so every fill must end the curve. Both values stay
+/// the same over a curve's life, so a book read applies it to every later step of the curve (`indexer::reads`).
+pub fn curve_pay_floor(v: i64, cust: i64) -> Option<i64> {
+    let room = MASS_LIMIT.saturating_sub(operator_mass()).checked_sub(cov_mass(v).saturating_add(cov_mass(cust)))?;
+    // plain_mass is non-increasing in the payout: the first payout within the room
+    let (mut a, mut b) = (0i64, i64::MAX / 2); // !ok(a) (0 is no output), ok(b)
+    while b - a > 1 {
+        let m = a + (b - a) / 2;
+        if plain_mass(m) <= room {
+            b = m;
+        } else {
+            a = m;
+        }
+    }
+    Some(b)
+}
+
+/// Quantity rules under which a fill of an order, built for that order alone, is within the block's storage-mass limit.
 ///
-/// The tests are:
-/// - `part_fixed`: the outputs that a partial fill leaves at a value independent of the fill clear
-///   their bounds. A partial fill does not end the order. These outputs are the order UTXO's
-///   carrier on a continuation, a remaining custody and a delivery carrier.
-/// - `part_up(n)`: the outputs of a partial fill of `n` that grow with `n`, such as the maker's
-///   payout, clear theirs. It is false below a threshold and true above it.
-/// - `part_down(n)`: the outputs that shrink with `n`, such as a bid's or an entry's continuation,
-///   clear theirs. It is true up to a threshold.
-/// - `end_ok(n)`: the outputs of a fill of `n` that ends the order clear theirs. It is true up to
-///   a threshold.
+/// See `docs/spec/matcher.md` §2.2. KIP-9 bounds the transaction as a whole: the sum over its outputs of `C p² / value`,
+/// less a credit for its inputs ([`plain_mass`], [`cov_mass`]). A single 0.02 KAS payout takes the whole limit by itself,
+/// so checking each output against its own minimum admits fills the builder refuses (R8 book-rule property). The sum is
+/// taken here, with the operator's own outputs ([`operator_mass`]) and no input credit: a fill this allows is within the
+/// limit, one it refuses may be just inside it.
 ///
-/// The partial fills become `[max(minFill, threshold of part_up), threshold of part_down]`, and
-/// `part_cap` is 0 when there are none. The fills that end the order become
-/// `[rest_from, threshold of end_ok]`. When there are none, `rest_from` is `i64::MAX` and the cap
-/// falls to `part_cap`. Returns `None` when no fill is left.
+/// The masses are:
+/// - `fixed`: the outputs a partial fill leaves at a value independent of the fill: the order UTXO's carrier on a
+///   continuation, a remaining custody, a delivery carrier.
+/// - `part_up(n)`: the outputs of a partial fill of `n` that grow with `n`, such as the maker's payout. Non-increasing.
+/// - `part_down(n)`: the outputs that shrink with `n`, such as a bid's or an entry's continuation. Non-decreasing.
+/// - `end(n)`: every output of a fill of `n` that ends the order. Allowed up to a threshold.
+///
+/// A partial fill `n` is allowed when `operator_mass() + fixed + part_up(n) + part_down(n)` is within the limit. With both
+/// a growing and a shrinking output the allowed fills are taken as `[lo, hi]` with `part_up(lo) + part_down(hi)` within
+/// it, so every fill between is too. The partial fills become `[max(minFill, lo), hi]`, and `part_cap` is 0 when there
+/// are none. The fills that end the order become `[rest_from, threshold of end]`. When there are none, `rest_from` is
+/// `i64::MAX` and the cap falls to `part_cap`. Returns `None` when no fill is left.
 pub fn kip9_limits(
     r: QtyRules,
-    part_fixed: bool,
-    part_up: impl Fn(i64) -> bool,
-    part_down: impl Fn(i64) -> bool,
-    end_ok: impl Fn(i64) -> bool,
+    fixed: u128,
+    part_up: impl Fn(i64) -> u128,
+    part_down: impl Fn(i64) -> u128,
+    end: impl Fn(i64) -> u128,
 ) -> Option<QtyRules> {
     let mut r = r;
+    let budget = MASS_LIMIT.saturating_sub(operator_mass());
     let hi = r.cap.min(r.rest_from.saturating_sub(1)).min(r.part_cap);
     let mut part_cap = 0;
-    if part_fixed && hi >= 1 {
-        let top = last_true(1, hi, &part_down);
-        if top >= 1 && part_up(top) {
-            let lo = first_true(1, top, &part_up);
+    if hi >= 1 && fixed <= budget {
+        let room = budget - fixed;
+        let f = |n: i64| part_up(n).saturating_add(part_down(n));
+        // The fill that leaves the most room (the two parts are convex in n), then the widest range around it whose
+        // ends bound every fill between. On a tie the search moves to the side where the larger part falls: a payout too
+        // small to exist (`MASS_NONE` on both points) is left behind toward larger fills. Soundness does not rest on the
+        // search: the range is checked at its ends below.
+        let (mut a, mut b) = (1i64, hi);
+        while b - a > 2 {
+            let m1 = a + (b - a) / 3;
+            let m2 = b - (b - a) / 3;
+            let (f1, f2) = (f(m1), f(m2));
+            if f1 < f2 || (f1 == f2 && part_up(m2) < part_down(m1)) {
+                b = m2;
+            } else {
+                a = m1;
+            }
+        }
+        let best = (a..=b).min_by_key(|&n| f(n)).unwrap_or(a);
+        if f(best) <= room {
+            let down_best = part_down(best);
+            let lo = first_true(1, best, &|n: i64| part_up(n).saturating_add(down_best) <= room);
+            let up_lo = part_up(lo);
+            let top = last_true(best, hi, &|n: i64| up_lo.saturating_add(part_down(n)) <= room);
             if r.min_fill.max(lo) <= top {
                 r.min_fill = r.min_fill.max(lo);
                 part_cap = top;
@@ -1352,6 +1444,7 @@ pub fn kip9_limits(
     }
     r.part_cap = part_cap;
     if r.rest_from <= r.cap {
+        let end_ok = |n: i64| end(n) <= budget;
         let e = last_true(r.rest_from, r.cap, &end_ok);
         if e >= r.rest_from {
             r.cap = e;
@@ -1418,10 +1511,10 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let gtc = a.tif == TIF_GTC;
             kip9_limits(
                 r,
-                cust >= COV_OUTPUT_MIN && (!gtc || v >= COV_OUTPUT_MIN),
-                |n| pay(n).is_some_and(|p| p.saturating_add(if gtc { 0 } else { v }) >= KAS_OUTPUT_MIN),
-                |_| true,
-                |n| pay(n).is_some_and(|p| p.saturating_add(v).saturating_add(cust) >= KAS_OUTPUT_MIN),
+                cov_mass(cust).saturating_add(if gtc { cov_mass(v) } else { 0 }),
+                |n| pay(n).map_or(MASS_NONE, |p| plain_mass(p.saturating_add(if gtc { 0 } else { v }))),
+                |_| 0,
+                |n| pay(n).map_or(MASS_NONE, |p| plain_mass(p.saturating_add(v).saturating_add(cust))),
             )
         }
         AnyState::KobBid(b) | AnyState::KobBidKron(b) => {
@@ -1433,19 +1526,19 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let used = |n: i64| b.used(n);
             // An ending fill puts what the escrow keeps on D, next to the bought-custody's KAS.
             let held = if carrier == 0 { cust } else { 0 };
-            let closing = |n: i64| spend(n).is_some_and(|sp| v.saturating_sub(sp).saturating_add(held) >= COV_OUTPUT_MIN);
+            let closing = |n: i64| spend(n).map_or(MASS_NONE, |sp| cov_mass(v.saturating_sub(sp).saturating_add(held)));
             if b.tif != TIF_GTC {
                 // An IOC or FOK bid never continues. Every fill delivers what its escrow keeps.
-                return kip9_limits(r, true, |_| true, closing, closing);
+                return kip9_limits(r, 0, |_| 0, closing, closing);
             }
             kip9_limits(
                 r,
-                true,
+                0,
                 |n| match (used(n), spend(n)) {
-                    (Some(u), Some(sp)) => on_d.saturating_add(u - sp) >= COV_OUTPUT_MIN,
-                    _ => false,
+                    (Some(u), Some(sp)) => cov_mass(on_d.saturating_add(u - sp)),
+                    _ => MASS_NONE,
                 },
-                |n| used(n).is_some_and(|u| v.saturating_sub(u).saturating_sub(carrier) >= COV_OUTPUT_MIN),
+                |n| used(n).map_or(MASS_NONE, |u| cov_mass(v.saturating_sub(u).saturating_sub(carrier))),
                 closing,
             )
         }

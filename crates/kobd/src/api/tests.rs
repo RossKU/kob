@@ -140,7 +140,7 @@ fn seed_order(
         intern(c, &cid(TOKEN)).unwrap();
         c.execute(
             "INSERT INTO token_utxos (txid, idx, token_id, order_id, amount, value, role, created_block, created_daa) \
-             VALUES (?1, 1, (SELECT id FROM ids WHERE h = ?2), (SELECT id FROM orders WHERE covenant_id = ?3), ?4, 1000, 'custody', ?5, ?6)",
+             VALUES (?1, 1, (SELECT id FROM ids WHERE h = ?2), (SELECT id FROM orders WHERE covenant_id = ?3), ?4, 100000000, 'custody', ?5, ?6)",
             params![cid(id + 100), cid(TOKEN), cid(id), remaining.unwrap(), block, block * 100],
         )
         .unwrap();
@@ -1692,7 +1692,7 @@ fn seed_live(c: &Connection, id: u8, state: &kob_protocol::state::AnyState, bloc
         intern(c, &token).unwrap();
         c.execute(
             "INSERT INTO token_utxos (txid, idx, token_id, order_id, amount, value, role, created_block, created_daa) \
-             VALUES (?1, ?2, (SELECT id FROM ids WHERE h = ?3), (SELECT id FROM orders WHERE covenant_id = ?4), ?5, 1000, 'custody', ?6, ?7)",
+             VALUES (?1, ?2, (SELECT id FROM ids WHERE h = ?3), (SELECT id FROM orders WHERE covenant_id = ?4), ?5, 100000000, 'custody', ?6, ?7)",
             params![cid(id + 100), k as i64 + 1, token.to_vec(), cid(id), amount, block, block * 100],
         )
         .unwrap();

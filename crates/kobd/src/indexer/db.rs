@@ -443,7 +443,7 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
             };
             // What the reads take of the row without decoding its state (R5C2-6).
             let extra = if table == "book_live" {
-                ", auction = ?8, key = COALESCE(?9, key), levels = ?10, offer = ?11, take_min = ?12"
+                ", auction = ?8, key = COALESCE(?9, key), levels = ?10, offer = ?11, take_min = ?12, pay_floor = ?13"
             } else {
                 ", ask = ?8, entry = ?9, scale = ?10, amount = ?11, q_kind = ?12, quote = ?13, q_end = ?14, q_slope = ?15, q_step = ?16, q_origin = ?17"
             };
@@ -466,7 +466,8 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
                     w.key,
                     w.levels,
                     w.offer,
-                    w.take_min
+                    w.take_min,
+                    w.pay_floor
                 ])?;
             } else {
                 let p = w.pair;
@@ -525,14 +526,17 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
 /// R8C2a-1).
 /// 8: KOB state is created only by native-lane transactions; an order spent on a user lane is closed (R9-K,
 /// `docs/spec/indexer-lanes.md`). The rows are decided again so that no live row reflects a user-lane continuation.
-pub const BOOK_RULES_VERSION: u32 = 8;
+/// 9: what one fill can take is bounded by KIP-9 over the WHOLE fill (the builder's own `output_storage_mass` of every
+/// output it builds, with the operator's outputs), not by each output alone; a curve's later steps use its least partial
+/// payout (`book_live.pay_floor`). A store decided under 8 gains the column and decides every row again at its first open.
+pub const BOOK_RULES_VERSION: u32 = 9;
 
 /// The columns of `book_live` and `pair_live` that a store an earlier build of schema 14 created lacks
 /// (`CREATE TABLE IF NOT EXISTS` keeps an existing table as it is). They are derived: added empty, they
 /// are set by the reset [`BOOK_RULES_VERSION`] triggers.
 fn ensure_live_columns(conn: &Connection) -> DbResult<()> {
     let want: [(&str, &[&str]); 2] = [
-        ("book_live", &["levels", "offer", "take_min"]),
+        ("book_live", &["levels", "offer", "take_min", "pay_floor"]),
         ("pair_live", &["ask", "entry", "scale", "amount", "q_kind", "quote", "q_end", "q_slope", "q_step", "q_origin"]),
     ];
     for (table, cols) in want {

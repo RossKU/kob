@@ -911,7 +911,11 @@ CREATE TABLE IF NOT EXISTS book_live (
     offer         INTEGER,
     -- A curve's smallest valid fill (its minimum fill as KIP-9 raises it), set by the writer: a read shows and ranks the
     -- curve by it (R7C2a-2).
-    take_min      INTEGER
+    take_min      INTEGER,
+    -- A curve's least payout to its maker of a partial fill (`matcher::candidate::curve_pay_floor`: KIP-9 over the whole
+    -- fill, bounded by its carrier and custody), set by the writer; NULL: every fill ends the curve (or not a curve). The
+    -- reads apply it to the curve's later steps. An older store gains the column at open (`db::ensure_live_columns`).
+    pay_floor     INTEGER
 );
 CREATE INDEX IF NOT EXISTS book_live_key ON book_live (token_id, side, open, auction, key, genesis_block, covenant_id);
 CREATE INDEX IF NOT EXISTS book_live_pending ON book_live (token_id, side, open, open_from);

@@ -651,8 +651,9 @@ fn the_book_view_sizes_nothing_but_the_physical_limit() {
 /// IOC (3,670) would leave the bid a continuation of 7,650,000 sompi: an output with a covenant id takes two KIP-9 storage
 /// units, so its storage mass alone (4 × 10^12 / 7,650,000 = 522,875) exceeds the block limit, consensus refuses the
 /// transaction and the builder refused it ("dust payout: small outputs"), every tick (an anomaly). The planner now models
-/// the bound (`candidate::kip9_limits`): the bid's partial fills stop where its continuation would fall below 0.08 KAS, so
-/// the IOC takes the largest fill the bid can make (3,668) and the rest of it returns to its maker.
+/// the bound (`candidate::kip9_limits`): the bid's partial fills stop where the fill's storage mass (its continuation, its
+/// delivery and the operator's outputs) would pass the block limit, so the IOC takes the largest fill the bid can make and
+/// the rest of it returns to its maker.
 #[test]
 fn a_plain_fill_that_would_leave_a_dust_payout_is_not_planned() {
     let p2 = TemplateId::Kcc20P2;
@@ -670,6 +671,13 @@ fn a_plain_fill_that_would_leave_a_dust_payout_is_not_planned() {
     let mut ask_o = listed(cid(3), AnyState::KobAsk(a), CARRIER, 999_950);
     ask_o.order.utxo.block_daa_score = 999_950;
     let b = BidState { tip: 0, min_fill: 1, ..bid(2, 255_000_000, p2) };
+    let largest = {
+        use kobd::matcher::candidate::{bid_rest_from, plain_kip9, QtyRules};
+        let cap = b.buying_power(1_943_500_000);
+        let r = QtyRules { cap, min_fill: 1, rest_from: bid_rest_from(&b, 1_943_500_000, cap), part_cap: i64::MAX };
+        plain_kip9(&AnyState::KobBid(b.clone()), 1_943_500_000, 0, b.price, r).expect("fillable").part_cap
+    };
+    assert!((3_000..3_668).contains(&largest), "{largest}");
     let bid_o = listed(cid(15), AnyState::KobBid(b), 1_943_500_000, 1_000);
     let inp = view(vec![ask_o, bid_o]);
     let r = tick(&inp, &EngineConfig { token_carrier: OP_TOKEN_CARRIER, ..cfg() }, &Families::default(), &signer());
@@ -677,17 +685,18 @@ fn a_plain_fill_that_would_leave_a_dust_payout_is_not_planned() {
     assert_eq!(r.prepared.len(), 1, "the crossing is still filled");
     let p = &r.prepared[0];
     let filled: BTreeMap<[u8; 32], i64> = p.plan.fills.iter().map(|f| (f.cand.id, f.amount)).collect();
-    assert_eq!(filled.get(&cid(3)), Some(&3_668), "the IOC takes the largest fill the bid's continuation allows");
-    assert_eq!(filled.get(&cid(15)), Some(&3_668));
+    assert_eq!(filled.get(&cid(3)), Some(&largest), "the IOC takes the largest fill the bid's continuation allows");
+    assert_eq!(filled.get(&cid(15)), Some(&largest));
     check_batch(p, &inp);
 }
 
-/// The KIP-9 quantity rules of a plain bid (`candidate::plain_kip9`): its partial fills stop where its continuation (an output
-/// with a covenant id) would fall below 0.08 KAS, the fills that end it stay; a fill the walk takes into that gap comes back
+/// The KIP-9 quantity rules of a plain bid (`candidate::plain_kip9`): its partial fills stop where the fill's storage mass (its
+/// continuation and delivery, outputs with a covenant id, and the operator's outputs) would pass the block limit, the fills
+/// that end it stay; a fill the walk takes into that gap comes back
 /// at the largest partial fill. An ask whose continuation carrier is itself below the bound is matched only in full.
 #[test]
 fn the_kip9_bound_of_a_continuation_shapes_the_fills() {
-    use kobd::matcher::candidate::{plain_kip9, QtyRules, COV_OUTPUT_MIN, KAS_OUTPUT_MIN};
+    use kobd::matcher::candidate::{cov_mass, operator_mass, plain_kip9, plain_mass, QtyRules, COV_OUTPUT_MIN, KAS_OUTPUT_MIN, MASS_LIMIT};
     let p2 = TemplateId::Kcc20P2;
     assert_eq!(COV_OUTPUT_MIN, 8_000_000);
     assert_eq!(KAS_OUTPUT_MIN, 2_000_000);
@@ -698,17 +707,26 @@ fn the_kip9_bound_of_a_continuation_shapes_the_fills() {
     let rest_from = kobd::matcher::candidate::bid_rest_from(&b, v, cap);
     let r = QtyRules { cap, min_fill: 1, rest_from, part_cap: i64::MAX };
     let k = plain_kip9(&AnyState::KobBid(b.clone()), v, 0, b.price, r).expect("fillable");
-    assert_eq!(k.part_cap, 3_668, "{k:?}");
+    // one output alone below its bound takes the whole limit: the old per-output rule stopped at 3,668
+    assert!(k.part_cap < 3_668, "{k:?}");
     assert_eq!((k.cap, k.rest_from), (cap, rest_from), "the fills that end the bid stay");
     let cont = |n: i64| v - b.used(n).unwrap() - b.delivery_carrier;
-    assert!(cont(3_668) >= COV_OUTPUT_MIN && cont(3_669) < COV_OUTPUT_MIN);
+    let delivery = |n: i64| b.delivery_carrier + b.used(n).unwrap() - b.spend_at(n, b.price).unwrap();
+    let mass = |n: i64| cov_mass(cont(n)) + cov_mass(delivery(n)) + operator_mass();
+    assert!(mass(k.part_cap) <= MASS_LIMIT && mass(k.part_cap + 1) > MASS_LIMIT, "{k:?}");
+    assert!(cont(3_668) >= COV_OUTPUT_MIN);
     // an ask whose order UTXO carries less than the bound cannot leave a continuation: only its full fill
     let a = AskState { min_fill: 1, ..ask(1, 250_000_000, 5_000, p2) };
     let r = QtyRules { cap: 5_000, min_fill: 1, rest_from: 5_000, part_cap: i64::MAX };
     let k = plain_kip9(&AnyState::KobAsk(a.clone()), COV_OUTPUT_MIN - 1, CARRIER as i64, a.price, r).expect("whole");
     assert_eq!((k.part_cap, k.cap, k.rest_from), (0, 5_000, 5_000));
-    // a GTC ask's partial payout (a plain output) must reach 0.02 KAS: 8 units pay 1,999,200 sompi, 9 units 2,249,100
+    // a GTC ask's partial payout (a plain output) must leave the fill's storage mass within the limit, next to the
+    // continuation and the custody: at least the 0.02 KAS one payout alone needs (8 units pay 1,999,200 sompi), more with
+    // smaller carriers
     let k = plain_kip9(&AnyState::KobAsk(a.clone()), CARRIER as i64, CARRIER as i64, a.price, r).expect("fillable");
-    assert_eq!((k.min_fill, k.part_cap, k.cap), (9, 4_999, 5_000), "{k:?}");
-    assert!(a.proceeds_at(9, a.price).unwrap() >= KAS_OUTPUT_MIN && a.proceeds_at(8, a.price).unwrap() < KAS_OUTPUT_MIN);
+    assert_eq!((k.part_cap, k.cap), (4_999, 5_000), "{k:?}");
+    let mass = |n: i64| plain_mass(a.proceeds_at(n, a.price).unwrap()) + 2 * cov_mass(CARRIER as i64) + operator_mass();
+    assert!(mass(k.min_fill) <= MASS_LIMIT && mass(k.min_fill - 1) > MASS_LIMIT, "{k:?}");
+    // 10 KAS carriers leave room: 9 units (2,249,100 sompi) still fit, 8 never could
+    assert!(k.min_fill == 9 && a.proceeds_at(8, a.price).unwrap() < KAS_OUTPUT_MIN);
 }
