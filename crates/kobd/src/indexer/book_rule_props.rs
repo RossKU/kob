@@ -10,10 +10,12 @@
 //!
 //! The oracle is independent of the reader under test (R8C2a-1). For every kind it is the matcher's candidate code (what
 //! an executor builds from); a curve's smallest valid fill is the smallest `n` its `CurveLeg::fill_ok` accepts, and each
-//! shown step must be one. For a sample of the placed curves and plain asks of each run (the first
-//! [`ENGINE_SAMPLE`] of each kind), the fill is also built with the protocol builder as an executor builds it and run
-//! through the script engine against the order's real contract script: a curve's every shown step at the state after the
-//! steps before it (and one unit less must fail: the step is the smallest), an ask's smallest and largest fill.
+//! shown step must be one. For a sample of the placed curves, plain asks, mode-0 bids and if-done sell entries of each run
+//! (the first [`ENGINE_SAMPLE`] of each kind), the fill is also built with the protocol builder as an executor builds it and
+//! run through the script engine against the order's real contract script: a curve's every shown step at the state after
+//! the steps before it (and one unit less must fail, unless only the matcher's operator reserve refused it), the others'
+//! shown amount and smallest and largest fill. No builder or engine refusal of a fill the matcher admits is forgiven, and
+//! each sampled kind must get [`ENGINE_MIN_FILLS`] fills built (R9C2a-3).
 //!
 //! `KOB_BOOK_PROPS_CASES` sets the cases per kind (default 1,500) and `KOB_BOOK_PROPS_SEED` the seed; a failure prints
 //! both, the kind, the case and the time.
@@ -26,12 +28,15 @@ use crate::testkit::{ask, bid, ifd_ask, ifd_bid, kron, pk, tok_fields, EXT, T3, 
 use kob_protocol::state::{CurveAskState, IfdPairState, PairState, SIDE_ASK, SIDE_BID};
 
 const DUST_BELOW: i64 = 50_000_000; // half the default listing minimum (1 KAS)
-/// Placed rows per kind whose fills are also built and run through the script engine (curves and plain asks).
+/// Placed rows per kind whose fills are also built and run through the script engine (curves, plain asks, mode-0 bids and
+/// if-done sell entries).
 const ENGINE_SAMPLE: usize = 60;
+/// Fills of each engine-checked kind that must really be built and accepted by the script engine in a run (R9C2a-3).
+const ENGINE_MIN_FILLS: usize = 20;
 
-/// Fills the builder refuses for KIP-9's storage mass (or a dust payout) that the matcher's per-output rule admits: an
-/// open finding of the matcher's quantity rules (`candidate::kip9_limits` bounds each output alone, the block limit binds
-/// their sum), counted and reported, not failed here. The first one, for the report.
+/// Fills the builder refuses for KIP-9's storage mass (or a dust payout) that the matcher's rule admits. The matcher bounds
+/// the storage mass of the whole fill (`candidate::kip9_limits`), so there must be none: counted, the first one kept for the
+/// report, and the test fails on any.
 static MASS_REFUSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static MASS_EXAMPLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -51,33 +56,96 @@ fn mass_refusal(e: &str, what: &str) -> bool {
 /// through the script engine against the order's contract script. `Err` when the builder refuses or the engine rejects;
 /// else the transaction's storage mass.
 fn engine_fill(leg: kob_protocol::build::Leg, lock_time: i64, need: i128) -> Result<u64, String> {
+    engine_fill_with(leg, lock_time, need, vec![])
+}
+
+/// [`engine_fill`] with the operator's token UTXOs that a bid's fill sells to it (`taker_tokens`).
+fn engine_fill_with(
+    leg: kob_protocol::build::Leg,
+    lock_time: i64,
+    need: i128,
+    taker_tokens: Vec<kob_protocol::tx::TokenUtxo>,
+) -> Result<u64, String> {
     use kob_protocol::build::{Action, Batch};
     use kob_protocol::tx::{finalize, sign_locally, FinalizeOptions, KeyUtxo, Utxo};
     let fund = need.saturating_add(100 * 100_000_000);
-    let fund = u64::try_from(fund).map_err(|_| "unfundable".to_string())?;
-    let b = Batch {
-        lock_time: lock_time.max(0) as u64,
-        legs: vec![leg],
-        updates: vec![],
-        taker_tokens: vec![],
-        taker: None,
-        taker_token_carrier: crate::matcher::engine::EngineConfig::default().token_carrier,
-        keep_surplus: vec![],
-        keep_carrier: None,
-        receivers: vec![],
-        payments: vec![],
-        funding: vec![KeyUtxo {
-            utxo: Utxo { transaction_id: [0x5f; 32], index: 0, amount: fund, block_daa_score: 1, covenant_id: None },
-            pubkey: pk(5),
-        }],
-        change: Some(pk(5)),
-        records: vec![],
-        fee: Default::default(),
+    let mut fund = u64::try_from(fund).map_err(|_| "unfundable".to_string())?;
+    // the KAS a fill takes from its taker is the builder's to say (a sell-first entry's prefund, a bid's carriers): one
+    // more try with what it asks for, never more than all the money there is
+    let built = loop {
+        let b = Batch {
+            lock_time: lock_time.max(0) as u64,
+            legs: vec![leg.clone()],
+            updates: vec![],
+            taker_tokens: taker_tokens.clone(),
+            taker: None,
+            taker_token_carrier: crate::matcher::engine::EngineConfig::default().token_carrier,
+            keep_surplus: vec![],
+            keep_carrier: None,
+            receivers: vec![],
+            payments: vec![],
+            funding: vec![KeyUtxo {
+                utxo: Utxo { transaction_id: [0x5f; 32], index: 0, amount: fund, block_daa_score: 1, covenant_id: None },
+                pubkey: pk(5),
+            }],
+            change: Some(pk(5)),
+            records: vec![],
+            fee: Default::default(),
+        };
+        match kob_protocol::build::build(&Action::Batch(b)) {
+            Err(kob_protocol::Error::InsufficientFunds { need, .. }) if need > fund => {
+                if need > kaspa_consensus_core::constants::MAX_SOMPI {
+                    return Err("unfundable".into());
+                }
+                fund = need.saturating_add(100 * 100_000_000);
+            }
+            r => break r.map_err(|e| format!("builder: {e}"))?,
+        }
     };
-    let built = kob_protocol::build::build(&Action::Batch(b)).map_err(|e| format!("builder: {e}"))?;
     let sigs = sign_locally(&built, &crate::testkit::keys()).map_err(|e| format!("sign: {e}"))?;
     let signed = finalize(&built, &sigs, FinalizeOptions::default()).map_err(|e| format!("finalize: {e}"))?;
     kob_protocol::verify::validate_signed(&signed).map(|_| built.fee.mass.storage).map_err(|e| format!("engine: {e}"))
+}
+
+/// The leg of a fill of `n` of `o` as an executor builds it, the KAS the operator pays into it, and the token UTXOs it
+/// sells to it: plain asks, if-done sell entries (armed, or with no stop: an unarmed one fills only next to its
+/// evidence) and mode-0 KCC-20 bids. `None` for the other kinds.
+fn engine_leg(
+    o: &crate::matcher::book::ListedOrder,
+    st: &AnyState,
+    n: i64,
+) -> Option<(kob_protocol::build::Leg, i128, Vec<kob_protocol::tx::TokenUtxo>)> {
+    use kob_protocol::build::Leg;
+    use kob_protocol::tx::{OrderUtxo, TokenUtxo, Utxo};
+    let cost = |price: i64, tip: i64, scale: i64| i128::from(n) * i128::from(price.saturating_add(tip)) / i128::from(scale.max(1));
+    match st {
+        AnyState::KobAsk(a) => {
+            let order = OrderUtxo { utxo: o.order.utxo.clone(), state: a.clone() };
+            Some((Leg::Ask { order, custody: o.custody.clone()?, amount: n, t: None }, cost(a.price, a.tip, a.scale), vec![]))
+        }
+        AnyState::KobIfdAsk(a) if a.entry_stop == 0 || a.armed > 0 => {
+            let order = OrderUtxo { utxo: o.order.utxo.clone(), state: a.clone() };
+            let leg = Leg::IfdAsk { order, custody: o.custody.clone()?, amount: n, evidence: None, t: None };
+            Some((leg, cost(a.price, a.tip, a.scale), vec![]))
+        }
+        AnyState::KobBid(b) if b.mode == 0 => {
+            let order = OrderUtxo { utxo: o.order.utxo.clone(), state: b.clone() };
+            // the operator's tokens: exactly n, on a carrier of its own (the default taker carrier)
+            let carrier = crate::matcher::engine::EngineConfig::default().token_carrier;
+            let tokens = TokenUtxo {
+                utxo: Utxo {
+                    transaction_id: [0x6a; 32],
+                    index: 1,
+                    amount: carrier,
+                    block_daa_score: 1,
+                    covenant_id: Some(b.token_cov_id),
+                },
+                state: kob_protocol::state::Kcc20State::p2pk(n, pk(5), b.extension_commitment).into(),
+            };
+            Some((Leg::Bid { order, amount: n, t: None, delivery: None }, 0, vec![tokens]))
+        }
+        _ => None,
+    }
 }
 
 /// A curve leg taking `n` from `o` (the order as the matcher lists it at state `st`).
@@ -571,7 +639,9 @@ fn check_curve_sequence(
             let need = i128::from(st.proceeds(m).unwrap_or(0));
             match curve_leg(&o, &st, m).map(|l| engine_fill(l, cx.t, need)) {
                 Some(Ok(_)) => built += 1,
-                Some(Err(e)) if e != "unfundable" && !mass_refusal(&e, &format!("curve fill of {m} after {taken}")) => {
+                Some(Err(e)) if e != "unfundable" => {
+                    // no refusal is forgiven (R9C2a-3): a storage-mass one is counted too
+                    mass_refusal(&e, &format!("curve fill of {m} after {taken}"));
                     fail(&format!("curve level {k}: its smallest fill {m} after {taken} taken fails: {e}"));
                     return built;
                 }
@@ -706,7 +776,8 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
             };
             let last = w.closed_from.saturating_sub(1).min(commit.saturating_add(100_000_000));
             // the sample run through the script engine: the first placed curves and plain (KCC-20) asks, at their first time
-            let engine_kind = matches!(d.state, AnyState::KobCurveAsk(_) | AnyState::KobAsk(_));
+            let engine_kind = matches!(d.state, AnyState::KobCurveAsk(_) | AnyState::KobAsk(_) | AnyState::KobIfdAsk(_))
+                || matches!(&d.state, AnyState::KobBid(b) if b.mode == 0);
             let mut engine = engine_kind && engine_rows < ENGINE_SAMPLE;
             if engine {
                 engine_rows += 1;
@@ -782,16 +853,28 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
                             }
                         }
                     };
-                    // a plain ask's shown amount, built and run through the engine (its `take_min` is not a claim of the book)
-                    if let (true, AnyState::KobAsk(a), Some(custody)) = (engine, &d.state, lo.custody.as_ref()) {
-                        let order = kob_protocol::tx::OrderUtxo { utxo: lo.order.utxo.clone(), state: a.clone() };
-                        let n = off.amount;
-                        let need = i128::from(n) * i128::from(a.price.saturating_add(a.tip)) / i128::from(a.scale.max(1));
-                        let leg = kob_protocol::build::Leg::Ask { order, custody: custody.clone(), amount: n, t: None };
-                        match engine_fill(leg, t, need.saturating_add(i128::from(off.value.max(0) as i64))) {
-                            Ok(_) => engine_fills += 1,
-                            Err(e) if e == "unfundable" || mass_refusal(&e, &format!("ask fill of {n}")) => {}
-                            Err(e) => failures.push(at(&format!("a fill of {n} (shown: {:?}) fails: {e}", first.2))),
+                    // the shown amount and the matcher's smallest and largest fills of a plain ask, a mode-0 bid or an
+                    // if-done sell entry, built and run through the engine (an ask's `take_min` is not a claim of the book);
+                    // no refusal is forgiven (R9C2a-3)
+                    if engine && !matches!(d.state, AnyState::KobCurveAsk(_)) {
+                        let mut sizes: Vec<i64> = vec![off.amount, c0.min_fill.max(1), c0.cap];
+                        if c0.rest_from <= c0.cap {
+                            sizes.push(c0.rest_from);
+                        }
+                        sizes.sort_unstable();
+                        sizes.dedup();
+                        // only fills the matcher's rule admits (a minimum fill counts only while partial fills exist)
+                        for n in sizes.into_iter().filter(|n| *n >= 1 && c0.quantity_ok(*n)) {
+                            let Some((leg, need, tokens)) = engine_leg(&lo, &d.state, n) else { break };
+                            let what = format!("{kind} fill of {n} (cap {}, min {}, rest {})", c0.cap, c0.min_fill, c0.rest_from);
+                            match engine_fill_with(leg, t, need, tokens) {
+                                Ok(_) => engine_fills += 1,
+                                Err(e) if e == "unfundable" => {}
+                                Err(e) => {
+                                    mass_refusal(&e, &what);
+                                    failures.push(at(&format!("{what}, a fill the matcher admits, fails: {e}")))
+                                }
+                            }
                         }
                     }
                     if let Some(fp) = fill_price {
@@ -808,6 +891,10 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
              hidden as dust, {checks} checks, {engine_rows} rows and {engine_fills} fills through the script engine; first refused: \
              {insane:?}"
         );
+        // the engine sample really builds fills of every engine-checked kind (R9C2a-3)
+        if engine_rows > 0 && engine_fills < ENGINE_MIN_FILLS {
+            failures.push(format!("{kind}: only {engine_fills} fills built and engine-accepted (at least {ENGINE_MIN_FILLS})"));
+        }
         if sane * 4 < cases {
             failures.push(format!("{kind}: the generator draws too few sane orders ({sane} of {cases}), first refused: {insane:?}"));
         }
@@ -816,12 +903,18 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
         }
     }
     eprintln!("book rule property: {:?} in all", started.elapsed());
+    let mass_refused = MASS_REFUSED.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!(
-        "book rule property: {} fills the matcher's rule admits were refused for KIP-9's storage mass by the builder (open, \
-         not failed); first: {:?}",
-        MASS_REFUSED.load(std::sync::atomic::Ordering::Relaxed),
+        "book rule property: {mass_refused} fills the matcher's rule admits were refused for KIP-9's storage mass by the \
+         builder; first: {:?}",
         MASS_EXAMPLE.lock().ok().and_then(|x| x.clone())
     );
+    if mass_refused > 0 {
+        failures.push(format!(
+            "matcher: {mass_refused} fills its rule admits were refused for KIP-9's storage mass, first: {:?}",
+            MASS_EXAMPLE.lock().ok().and_then(|x| x.clone())
+        ));
+    }
     if !failures.is_empty() {
         // the first case of each kind and kind of violation
         let mut seen: std::collections::BTreeMap<String, (usize, String)> = Default::default();

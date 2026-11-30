@@ -174,16 +174,16 @@ cost of filling the 20,001 is their carriers, about 0.16 KAS each, recoverable (
 
 **The property's oracle (R8C2a-1).** For every kind, what one fill can take at each sampled time is the matcher's own
 candidate code (what an executor builds from), not the reader's; a curve's smallest valid fill is the smallest `n` its
-`CurveLeg::fill_ok` accepts, and each shown step must be one. For the first 60 placed curves and the first 60 placed plain
-KCC-20 asks of each run, the fill is also built with the protocol builder as an executor builds it and run through the script
-engine against the order's contract script (a curve: every shown step at the state the steps before it leave, and one unit
-less must not pass; an ask: its shown amount). The other kinds (bids, if-done entries, pair orders) are checked against the
-matcher's code only. The generator draws repeating if-done entries, bid delivery modes 1 and 2, if-done activation times,
+`CurveLeg::fill_ok` accepts, and each shown step must be one. For the first 60 placed curves, plain KCC-20 asks, mode-0 bids
+and if-done sell entries of each run, the fill is also built with the protocol builder as an executor builds it and run
+through the script engine against the order's contract script (a curve: every shown step at the state the steps before it
+leave, and one unit less must not pass unless it sits within the matcher's operator reserve of the storage-mass limit; the
+others: the shown amount and the matcher's smallest and largest fills), and each such kind must get at least 20 fills built.
+The other kinds (if-done buy entries, pair orders) are checked against the matcher's code only. The generator draws repeating if-done entries, bid delivery modes 1 and 2, if-done activation times,
 pair scales from 1 to 10^8, custody carriers at and around the covenant output minimum, rows that open after the commit
 (checked from their opening), and checks that a row hidden as dust is worth less than the dust line at one end of its window
-and that a curve's rank key is its first shown level. Open: the builder refuses for KIP-9's storage mass some fills the
-matcher's per-output rule admits (the rule bounds each output alone; the block limit binds their sum); the property counts
-them and does not fail on them.
+and that a curve's rank key is its first shown level. No refusal is forgiven: a fill the matcher admits that the builder
+refuses for KIP-9's storage mass fails the property (the matcher bounds the whole fill's storage mass, book rules 9).
 
 Rows an older build (schema 14) writes through the triggers have no window yet (`ok` NULL): they count as fillable and are
 decided row by row, within the same bounds, until this build's next commit or start sets them. Running an earlier build on a
