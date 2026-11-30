@@ -394,7 +394,8 @@ web app (through `kob-wasm`), kobd and the tools share.
 
 ## Wallets tested
 
-TN10 run of 2026-11-20 (`web/e2e-real/README.md`), app at master `63cf3743e`, versions pinned in `tools/wallet-gate`:
+The last run is the TN10 run of 2026-11-20 (`web/e2e-real/README.md`), app at master `63cf3743e`, template generation
+`113cd9b8b119cdaf`, versions pinned in `tools/wallet-gate`:
 
 | Wallet | Version | Result |
 |---|---|---|
@@ -403,7 +404,13 @@ TN10 run of 2026-11-20 (`web/e2e-real/README.md`), app at master `63cf3743e`, ve
 | Kastle | 2.61.0 | cannot connect (its provider script throws under the app's Trusted Types) |
 
 Not in that run: the automatic lock of Create token and logo votes (both merged after it). They are covered by the mock
-end-to-end tests only. Mainnet smoke run (`mainnet-launch.md` 8): `<txids and wallet versions>`.
+end-to-end tests only.
+
+The order templates changed after that run (2026-11-26), and KasWare 0.11.8 and Kaspire 0.5.34 have been released since.
+A new run on the release build, with the wallet versions current then, is required before the cut:
+`<date, commit, template generation, KasWare and Kaspire versions, result>`.
+
+Mainnet smoke run (`mainnet-launch.md` 8): `<txids and wallet versions>`.
 
 ## Known limits
 
@@ -411,13 +418,22 @@ end-to-end tests only. Mainnet smoke run (`mainnet-launch.md` 8): `<txids and wa
 - **Nothing on chain can pause or rescue an order.** A maker's way out is always the cancel.
 - **The founder runs no executor.** Executors are run by community operators. Until one runs, nothing fills market and IOC
   orders and no keeper refunds or releases locks. Direct fills, cancels and manual releases work without one.
-- **The public indexer `https://kob-api.kaspa.ag`** runs on a single host behind a Cloudflare tunnel, with no uptime
-  promise. The app and bots trust what it lists. Run your own indexer for anything that matters.
+- **The public indexer `https://kob-api.kaspa.ag`** runs on a single host, with no uptime promise. The app and bots trust
+  what it lists. Run your own indexer for anything that matters.
 - **Expiry is soft.** After an order's expiry, conforming matchers stop filling it, but the chain cannot stop a fill until a
   refund spends the order.
 - Bridged tokens (kzUSDC, kUSDT): KOB recognises the minter code, not the bridge or its vault. Only the covenant id tells
   instances apart.
 - Kastle does not work with the app.
+- **An order under a retired template is not followed after a spend that is not its maker's cancel.** If an older
+  build, or someone by hand, fills such an order, the index stores what is left of it with an unknown state: the order
+  leaves every view, and the app cannot build its cancel from the index. The maker then needs the order's state to cancel
+  it. No funds move. Today this concerns TN10 only: mainnet has no retired templates at launch.
+- **A hand-placed IOC bid with a very small delivery carrier can make an executor try fills the builder refuses.** It
+  wastes the executor's builds; no funds move.
+- **A store that an earlier build filled while a look-alike custody was indexed may name the wrong custody unit** for that
+  order (a copy with a non-zero borrow guard). The matcher refuses the order, but the book may still list it and the
+  maker's cancel through the app or `kob` fails until the index is rebuilt. A fresh mainnet index is not affected.
 - v0.2.0 is the first mainnet build. A bad release is fixed forward with v0.2.1, not rolled back to an older mainnet build.
 
 ## Hashes
