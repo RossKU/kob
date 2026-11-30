@@ -607,3 +607,21 @@ fn an_if_done_pair_cycle_buys_books_its_exit_and_re_arms() {
     assert_eq!(f.cand.merge, Some(cid(1)), "re-arming its entry");
     assert_eq!(f.amount, n);
 }
+
+/// R9FD2-1: a Collected (mode 1) pair sell that a fill leaves with a rest takes no surplus: the builder cannot add one to its
+/// receipt (the continuation's `bought` is fixed before the surplus), so it would go to the operator as a token output and
+/// the batch would be refused (or leave the operator tokens) every tick. The planner now plans the receipt of a mode-1 ask
+/// exact: a better pair bid against it is not netted into a surplus, nothing is left to the operator (`check_pair`), and no
+/// batch is refused as unprofitable. A mode-0 ask in the same place still nets.
+#[test]
+fn a_collected_pair_sell_is_never_planned_as_the_surplus_taker() {
+    for mode in [MODE_ACCUMULATE, 0] {
+        let x = PairState { mode, ..pask(1, T8, T8, 10 * WHOLE, RATE, PTIP) };
+        let y = pbid(2, T8, T8, 4 * WHOLE, RATE * 11 / 10, PTIP);
+        let r = run_pair(vec![l_pair(1, T8, T8, x, 1_000), l_pair(2, T8, T8, y, 1_000)], &cfg());
+        assert!(!r.skipped.iter().any(|(_, why)| why.contains("unprofitable")), "mode {mode}: {:?}", r.skipped);
+        if mode == 0 {
+            assert_eq!(amount_in(&r, cid(2)), 4 * WHOLE, "a mode-0 ask takes the surplus and nets");
+        }
+    }
+}

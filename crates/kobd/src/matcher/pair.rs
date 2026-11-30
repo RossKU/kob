@@ -701,11 +701,17 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
     // (§3.3). Eligibility is judged at t.
     let ta = cx.pair_tick(&id);
     let v = o.order.utxo.amount.min(i64::MAX as u64) as i64;
+    // A Collected (mode 1) ask is never the batch's surplus taker: the builder gives the surplus only to an ask whose
+    // fill may adjust its delivery, which a mode-1 fill that keeps a rest may not (`kob_protocol::build::pair`, the
+    // continuation's `bought` is fixed before the surplus), and the planner does not know here whether the fill keeps
+    // one. So its receipt is planned exact, as the builder makes it (R9FD2-1). A booked exit with a merge keeps its own
+    // receipt rule.
+    let collected = |st: &AnyState| st.delivery().is_some_and(|d| d.mode == kob_protocol::state::MODE_ACCUMULATE);
     let base = |kind, shape, state: AnyState| PairInfo {
         id,
         kind,
         leg: 0,
-        shape,
+        shape: if shape == PairShape::AskMin && collected(&state) { PairShape::AskExact } else { shape },
         state,
         price: 0,
         rank_price: 0,
@@ -824,6 +830,10 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                 x.min_fill = s.min_fill;
                 x.custody = s.custody;
                 x.merge = merge;
+                // an exit with its entry's merge keeps the ask rule of its receipt (`PairInfo::buy_qty`)
+                if x.merge.is_some() && x.shape == PairShape::AskExact {
+                    x.shape = PairShape::AskMin;
+                }
                 if x.merge.is_some() {
                     x.rank_price = if s.is_ask() { lp.max(s.rpt_price) } else { lp.min(s.rpt_price) };
                 }
