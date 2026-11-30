@@ -875,7 +875,7 @@ fn ask_ok(o: &OrderUtxo<AskState>, c: &TokenUtxo, token: &[u8; 32], program: Tem
         && c.state.amount() == s.custody_amount()
         && c.state.owner() == o.utxo.covenant_id.unwrap_or_default()
         && c.state.is_covenant_owned()
-        && c.state.is_plain()
+        && kob_protocol::build::custody_state_ok(&c.state, false)
 }
 
 /// The bought-custody is exactly what the bid's state says it holds: present, owned by the bid and of
@@ -888,7 +888,7 @@ fn custody_ok(o: &OrderUtxo<BidState>, c: Option<&TokenUtxo>) -> bool {
             c.state.amount() == b
                 && c.state.owner() == o.utxo.covenant_id.unwrap_or_default()
                 && c.state.is_covenant_owned()
-                && c.state.is_plain()
+                && kob_protocol::build::custody_state_ok(&c.state, false)
                 && c.state.extension() == o.state.extension_commitment
         }
         _ => false,
