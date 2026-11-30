@@ -44,8 +44,12 @@ const CURVES: i64 = 12;
 
 fn curve(maker: u8, k: i64) -> CurveAskState {
     let (h, p, s) = tok_fields(T3);
-    // distinct prices for every level of every curve
-    let table: Vec<i64> = (0..LEVELS as i64).map(|i| P250 + i * 1_000_000 + k * 7).collect();
+    // distinct prices for every level of every curve, from 5 KAS per whole token: one unit of a level pays 0.005 KAS. At
+    // 2.5 KAS (0.0025 KAS a unit) no fill of these curves can be built: the 8 levels a fill may walk pay 2,028,000 sompi,
+    // whose plain output alone takes 493,096 of the block's 500,000 grams of storage mass (KIP-9), and the continuation,
+    // the custody and the taker's token output (10 KAS each, 4,000 grams each) put the transaction over the limit
+    // (`candidate::kip9_limits`, `candidate::curve_pay_floor`: 2,092,046 sompi with 10 KAS carriers)
+    let table: Vec<i64> = (0..LEVELS as i64).map(|i| 2 * P250 + i * 1_000_000 + k * 7).collect();
     CurveAskState {
         maker: pk(maker),
         token_cov_id: TOKEN_COV,
@@ -76,9 +80,10 @@ async fn the_stats_of_a_book_of_long_curves_hold_one_curve_at_a_time() {
     let ctx = ReadCtx { node_daa: Some(c.daa()), settle_depth_daa: 100, now_unix: None };
     let warm = market::stats(g.conn(), &ctx, &Hash32(TOKEN_COV), Some(3)).unwrap();
     assert_eq!(warm.open_asks, CURVES * LEVELS as i64, "every remaining level of every curve is counted");
-    // one unit of a level (0.0025 KAS) pays the maker less than KIP-9 lets an output hold: the smallest fill a taker can make
-    // of the cheapest curve is its first 8 levels, at their mean price, which is its place in the book (R7C2a-2)
-    assert_eq!(warm.best_ask.as_deref(), Some("253500000"), "the smallest fill of the cheapest curve");
+    // one unit of a level (0.005 KAS) pays the maker less than KIP-9 lets the fill's outputs hold: the smallest fill a taker
+    // can make of the cheapest curve is its first 5 levels (2,510,000 sompi; 4 pay 2,006,000), at their mean price, which is
+    // its place in the book (R7C2a-2)
+    assert_eq!(warm.best_ask.as_deref(), Some("502000000"), "the smallest fill of the cheapest curve");
     let base = LIVE.load(SeqCst);
     PEAK.store(base, SeqCst);
     let v = market::stats(g.conn(), &ctx, &Hash32(TOKEN_COV), Some(3)).unwrap();
