@@ -43,6 +43,9 @@ below).
 ### `--node` is now `--extra-node`
 
 - `--extra-node URL` adds a further node (also `KOB_INDEX_NODES`, or `[[nodes]]` in the config).
+- An extra node that hangs no longer holds the executor: it gets 3 s per call and four open calls, and it is left out while it
+  is slow or has an alarm (`docs/ops/executor.md`). The status line calls such a node `extra`; `cross-check` is only the
+  second node of a resolver pair.
 - The node itself is `--rpc-url` (`rpc_url` in the config). The default is `resolver`, a cross-checked pair of public nodes.
 - A bare `--node` on a start or a database tool is a usage error: exit 2. A supervisor does not restart it.
 - `kobd setup --node` and `kobd x402 --node` still name the node itself.
@@ -432,6 +435,11 @@ Mainnet smoke run (`mainnet-launch.md` 8): `<txids and wallet versions>`.
 - **A store that an earlier build filled while a look-alike custody was indexed may name the wrong custody unit** for that
   order (a copy with a non-zero borrow guard). The matcher refuses the order, but the book may still list it and the
   maker's cancel through the app or `kob` fails until the index is rebuilt. A fresh mainnet index is not affected.
+- **An executor with `--extra-node`: a late extra node may still take a transaction the primary refused.** The executor
+  records the submission as refused and plans again; the two transactions share an input, so at most one is mined and one
+  fee is paid. No loss of operator funds was found.
+- **An executor with two extra nodes: while one of them is left out (slow, or with an alarm), the other one alone can lower
+  the fee estimate**, never raise it and never below the fee floor. The cost is slower inclusion, not a higher fee.
 - v0.2.0 is the first mainnet build. A bad release is fixed forward with v0.2.1, not rolled back to an older mainnet build.
 
 ## Hashes
