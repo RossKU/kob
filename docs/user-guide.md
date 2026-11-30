@@ -379,7 +379,8 @@ your transactions.
 order the indexer invented cannot be traded. It cannot see an order the indexer left out: a market, close or streaming order starts
 from the best price the indexer shows, and a dishonest indexer could hide better ones. A limit order is not affected, because its
 price is the one you typed. For a token your wallet does not hold and no registry entry pins, its token program comes from the
-indexer: a wrong answer makes a buy order that can never fill, and what that costs is bounded by the network fee and the refund tip
+indexer: a wrong answer makes a buy order that cannot fill. Its KAS stays locked in the order until you cancel it or it is refunded.
+What that costs is bounded by the network fee and the refund tip
 the confirmation shows. If you do not want to rely on someone else's indexer, run your own Kaspa node and your own indexer
 (`kobd --indexer`, [ops/executor-quickstart.md](ops/executor-quickstart.md)) and enter both under Settings, "Servers (advanced)".
 
