@@ -53,7 +53,7 @@ import { useCovenantSignGate } from './CovenantSignGate';
 import { TicketFields, labelKey } from './TicketFields';
 import { DeliveryHelp } from './DeliveryHelp';
 import {
-  BASE_SUFFIX, TYPE_GROUPS, amountBaseOf, buildIntent, deliveryChoicesOf, deliveryOf, kasTextOf, followQuote, formatPrice, streamingQuoteText, initialForm, layoutOf, parsePrice, reorientAmounts, setAmountBase,
+  BASE_SUFFIX, TYPE_GROUPS, amountBaseOf, buildIntent, deliveryChoicesOf, deliveryOf, kasTextOf, followQuote, formatPrice, statePriceOfTokenPrice, streamingQuoteText, initialForm, layoutOf, parsePrice, reorientAmounts, setAmountBase,
   isIncomplete, setSide, setValue, sidesOf, switchType, visibleErrors,
   type OrderTypeId, type Side, type TicketCtx, type TicketForm,
 } from './form-state';
@@ -79,8 +79,12 @@ export interface OrderTicketProps {
    */
   quote?: TokenInfo;
   /** Optional prefill from the book (a click on a level). */
-  /** `price` is the state price (sompi per whole token) and `amount` is in base units. */
-  prefill?: { side?: 'buy' | 'sell'; price?: bigint; amount?: bigint; type?: OrderTypeId; /** a click counter: a new value re-applies an unchanged prefill (a re-click of the same price after the field was edited) */ seq?: number };
+  /**
+   * `price` is the state price (sompi per `scale` base units) and `amount` is in base units.
+   * `pricePerToken` is a link's price in sompi per whole token (the first sale of a token just
+   * created). It fills the price only when it is exactly on the state grid, else the price stays empty.
+   */
+  prefill?: { side?: 'buy' | 'sell'; price?: bigint; pricePerToken?: bigint; amount?: bigint; type?: OrderTypeId; /** a click counter: a new value re-applies an unchanged prefill (a re-click of the same price after the field was edited) */ seq?: number };
   /**
    * The market is shown inverted (KAS/TOKEN), so the ticket speaks the shown pair, whose base is
    * KAS. The side buttons name the side of KAS (Buy is buy KAS, which is sell the token). Prices
@@ -328,7 +332,7 @@ export function OrderTicket(props: OrderTicketProps) {
 
   // Prefill from the book. A price implies a limit-style form, and a side the matching order type.
   // A click on the book or the depth chart fills the price only and keeps the ticket's side.
-  const prefillKey = props.prefill ? `${props.prefill.seq ?? ''}|${props.prefill.type ?? ''}|${props.prefill.side ?? ''}|${props.prefill.price ?? ''}|${props.prefill.amount ?? ''}` : '';
+  const prefillKey = props.prefill ? `${props.prefill.seq ?? ''}|${props.prefill.type ?? ''}|${props.prefill.side ?? ''}|${props.prefill.price ?? ''}|${props.prefill.pricePerToken ?? ''}|${props.prefill.amount ?? ''}` : '';
   useEffect(() => {
     const p = props.prefill;
     if (!p) return;
@@ -336,9 +340,12 @@ export function OrderTicket(props: OrderTicketProps) {
       let f = p.type ? switchType(f0, p.type) : f0;
       if (p.side && !sidesOf(f.type).includes(p.side)) f = switchType(f, 'limit');
       if (p.side) f = setSide(f, p.side);
-      if (p.price !== undefined) {
+      // A link's price per whole token is the state price only up to 9 decimals. It fills the box
+      // only when the box then shows exactly that price.
+      const price = p.price ?? (p.pricePerToken !== undefined ? statePriceOfTokenPrice(p.pricePerToken, ctx) ?? undefined : undefined);
+      if (price !== undefined) {
         if (!layoutOf(f, ctx).main.includes('price')) f = switchType(f, 'limit');
-        f = setValue(f, 'price', formatPrice(p.price, ctx));
+        f = setValue(f, 'price', formatPrice(price, ctx));
       }
       if (p.amount !== undefined) f = setAmountBase(f, 'amount', p.amount, ctx);
       return f;

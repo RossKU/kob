@@ -1096,9 +1096,33 @@ export function followQuote(form: TicketForm, quote: string | null, auto: string
  * Per-field summary for display under an input: the exact state price after rounding, and whether
  * rounding happened.
  */
-export function priceInfo(text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>): { price: bigint; perToken: string; rounded: boolean } | null {
+export function priceInfo(text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>): { price: bigint; perToken: string; rounded: boolean; step: string } | null {
   const p = parsePrice(text, side, ctx);
-  return p.ok ? { price: p.value.price, perToken: formatPrice(p.value.price, ctx), rounded: p.value.rounded } : null;
+  return p.ok ? { price: p.value.price, perToken: formatPrice(p.value.price, ctx), rounded: p.value.rounded, step: formatPrice(ctx.tick > 1n ? ctx.tick : 1n, ctx) } : null;
+}
+
+/**
+ * The tip a tip box holds, as `Reader.tipKas` reads it, with the KAS per token it really is and the
+ * step it lands on. A tip is sompi per `scale` base units, so a token of more than 9 decimals tips
+ * in steps of 10^(decimals-9) sompi per whole token, and a typed tip off that step is rounded.
+ */
+export function tipInfo(text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>): { price: bigint; perToken: string; rounded: boolean; step: string } | null {
+  const p = parsePrice(text, side, ctx, 'exact', true, 'kas');
+  return p.ok ? { price: p.value.price, perToken: formatPrice(p.value.price, ctx, 'kas'), rounded: p.value.rounded, step: formatPrice(1n, ctx, 'kas') } : null;
+}
+
+/**
+ * A price in sompi per whole token (a link's `price`) -> the state price of `ctx`, only when it is
+ * exactly on the state's grid, else null. A token of more than 9 decimals has a grid of
+ * 10^(decimals-9) sompi per whole token, and a price off it would not be the one the link named.
+ */
+export function statePriceOfTokenPrice(perToken: bigint, ctx: Pick<TicketCtx, 'decimals' | 'scale'>): bigint | null {
+  if (perToken <= 0n) return null;
+  const num = perToken * ctx.scale;
+  const whole = pow10(ctx.decimals);
+  if (num % whole !== 0n) return null;
+  const price = num / whole;
+  return price > 0n && fitsI64(price) ? price : null;
 }
 
 export interface MaxAmountInput {

@@ -82,7 +82,8 @@ export default {
   'ticket.flip.tipUnit': 'KAS per {name} traded',
   'ticket.flip.tipShare': 'about {pct}% of the KAS traded at {basis}',
   'ticket.flip.executesAs': 'Order price: {price} KAS per {ticker}',
-  'ticket.priceRounded': 'Rounded to the price step: {price} {quote} per {ticker}.',
+  'ticket.priceRounded': 'Rounded to the price step of {step} {quote}: {price} {quote} per {ticker}.',
+  'ticket.tipRounded': 'Rounded to the tip step of {step} KAS: {price} KAS per {ticker}.',
 
   'ticket.need.wallet': 'Connect a wallet to place orders.',
   'ticket.need.network': 'Wallet on {wallet}, app on {app}: switch the wallet network.',

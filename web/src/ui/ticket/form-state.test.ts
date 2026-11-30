@@ -265,7 +265,7 @@ describe('price parsing', () => {
   });
 
   it('describes the rounded price for display', () => {
-    expect(priceInfo('1.00000001', 'sell', CTX)).toEqual({ price: 100_000_100n, perToken: '1.000001', rounded: true });
+    expect(priceInfo('1.00000001', 'sell', CTX)).toMatchObject({ price: 100_000_100n, perToken: '1.000001', rounded: true });
     expect(priceInfo('nope', 'sell', CTX)).toBeNull();
   });
 
@@ -604,7 +604,7 @@ describe('pair ticket: prices in the quote token B, tips in KAS', () => {
     const wide: TicketCtx = { decimals: 12, scale: 1_000_000_000n, tick: 1n, quoteDecimals: 6 };
     expect(parsePrice('0.000001', 'sell', wide)).toEqual({ ok: true, value: { price: 1n, rounded: true } });
     expect(parsePrice('0.000001', 'buy', wide)).toMatchObject({ ok: false, code: 'positive' });
-    expect(priceInfo('1.234567', 'sell', PAIR)).toEqual({ price: 1_234_567n, perToken: '1.234567', rounded: false });
+    expect(priceInfo('1.234567', 'sell', PAIR)).toMatchObject({ price: 1_234_567n, perToken: '1.234567', rounded: false });
   });
 
   it('keeps the tip in KAS (sompi per whole A) and the prices in B through the intent and back', () => {

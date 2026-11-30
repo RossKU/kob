@@ -11,7 +11,7 @@ import { invertedToNativePriceText, nativeToInvertedPriceText } from '../market/
 import { Checkbox, Dropdown, Field, FieldShell, Segmented, unitParts } from '../kit';
 import { AmountSlider, type AmountSliderProps } from './AmountSlider';
 import {
-  BASE_SUFFIX, FIELDS, FIELD_DEFAULTS, fieldDefault, TOUCH_MIN, TOUCH_PRESETS, amountBaseOf, amountPriceOf, baseToKas, kasTextOf, parseTouch, priceInfo,
+  BASE_SUFFIX, FIELDS, FIELD_DEFAULTS, fieldDefault, TOUCH_MIN, TOUCH_PRESETS, amountBaseOf, amountPriceOf, baseToKas, kasTextOf, parseTouch, priceInfo, tipInfo,
   type FieldError, type FieldSpec, type Side, type TicketCtx, type TicketForm,
 } from './form-state';
 
@@ -355,8 +355,21 @@ export function TicketFields(props: TicketFieldsProps) {
               hint = (
                 <>
                   {flipped ? <span class="tk-sub" data-testid={`${spec.testid}-native`}>{t('ticket.flip.executesAs', { price: info.perToken, ticker })}</span> : null}
-                  {info.rounded ? <span class="tk-rounded" data-testid={`${spec.testid}-rounded`}>{t('ticket.priceRounded', { price: info.perToken, ticker, quote: props.quoteTicker ?? 'KAS' })}</span> : null}
+                  {info.rounded ? <span class="tk-rounded" data-testid={`${spec.testid}-rounded`}>{t('ticket.priceRounded', { price: info.perToken, step: info.step, ticker, quote: props.quoteTicker ?? 'KAS' })}</span> : null}
                   {helpOf(helpShown)}
+                </>
+              );
+            }
+          }
+          if (spec.kind === 'tip' && value !== '') {
+            // A tip is not ticked, but it is sompi per `scale` base units: above 9 decimals it has
+            // a step of 10^(decimals-9) sompi per whole token, and a tip off it is rounded.
+            const info = tipInfo(value, form.side, ctx);
+            if (info?.rounded) {
+              hint = (
+                <>
+                  <span class="tk-rounded" data-testid={`${spec.testid}-rounded`}>{t('ticket.tipRounded', { price: info.perToken, step: info.step, ticker })}</span>
+                  {hint}
                 </>
               );
             }

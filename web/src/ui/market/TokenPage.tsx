@@ -81,14 +81,14 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
   // opens the ticket on a market SELL of the N base units the position bought and has not sold yet.
   // `?ticket=cover&amount=N` is for a position sold first and opens a market BUY of the N it sold.
   // `?ticket=close` opens "close (sell all)".
-  const [prefill, setPrefill] = useState<{ side?: 'buy' | 'sell'; price?: bigint; amount?: bigint; type?: 'close' | 'market'; seq?: number } | undefined>(
+  const [prefill, setPrefill] = useState<{ side?: 'buy' | 'sell'; price?: bigint; pricePerToken?: bigint; amount?: bigint; type?: 'close' | 'market'; seq?: number } | undefined>(
     props.ticket === 'close'
       ? { side: 'sell', type: 'close' }
       : props.ticket === 'cover' || props.ticket === 'sell'
         ? { side: props.ticket === 'cover' ? 'buy' : 'sell', type: 'market', ...(props.amount ? { amount: BigInt(props.amount) } : {}) }
         : props.ticket === 'ask'
           ? // the first sale of a token just created (Create token, "Sell at one price"): a limit sell of the amount at the price
-            { side: 'sell', ...(props.amount ? { amount: BigInt(props.amount) } : {}), ...(props.price ? { price: BigInt(props.price) } : {}) }
+            { side: 'sell', ...(props.amount ? { amount: BigInt(props.amount) } : {}), ...(props.price ? { pricePerToken: BigInt(props.price) } : {}) }
           : undefined,
   );
   // An order that a link filled in: a limit sell (side, amount, price), or a market sell, buy or
