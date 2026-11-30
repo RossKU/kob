@@ -1302,12 +1302,15 @@ stays the authority for the selected chain (`rpc::multi`):
   A node that already holds the transaction keeps it pending at its first submission, but when a pending transaction is
   checked again the primary's double spend or missing input drops it, so a stalled node holding a losing copy cannot keep
   its funding coin reserved forever. The x402 facilitator still submits to the primary only.
-* **A bad extra node costs the matcher at most 3 s per call, and only once.** A submission, the re-check of a pending
+* **A bad extra node costs the matcher at most one wait of 3 s per minute.** A submission, the re-check of a pending
   transaction, a mempool lookup, the fee estimate and the clock check wait for the nodes other than the primary for at
-  most 3 s (`EXTRA_NODE_WAIT`, not configurable, and not `rpc_timeout_secs`); then the primary's answer decides. A node
-  that missed those 3 s, or has 4 calls open, is not waited for again until one of its calls ends within 3 s. A node with
-  an alarm (it hangs, lags, is not synced, ...: `NODE ALARM`, state `cut`) gets no call from the matcher at all until the
-  alarm ends. No load is added: a hanging node gets at most 4 open calls. While an extra node is left out you lose its
+  most 3 s (`EXTRA_NODE_WAIT`, not configurable, and not `rpc_timeout_secs`); then the primary's answer decides. When
+  the primary's answer settles the call (it took the transaction or already holds it; at a re-check its double spend or
+  missing input), nobody else is waited for. One call of an extra node slower than 1 s, a missed wait, or 4 open calls
+  end the node's good standing: its calls still go out, but nobody waits for them until they were all fast (1 s at most)
+  for 60 s, and at least 3 of them. So a slow or flapping extra node costs at most 3 s per 60 s, and a tick at most 3 s
+  per extra node. A node with an alarm (it hangs, lags, is not synced, ...: `NODE ALARM`, state `cut`) gets no call
+  from the matcher at all until the alarm ends. No load is added: a hanging node gets at most 4 open calls. While an extra node is left out you lose its
   broadcast, its "already known" over the primary's double spend at a first submission (the order backs off instead),
   its vote in the fee estimate and the clock check, and early release of retired transactions (a mempool lookup that
   cannot ask every node is unsure, so the transaction is held until its hold ends). The chain cross-check of a resolver

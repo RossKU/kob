@@ -595,12 +595,73 @@ impl NodeApi for WrpcNode {
 /// fills by a factor of ten or more.
 pub const EXTRA_NODE_WAIT: Duration = Duration::from_secs(3);
 
+/// A call of a node other than the primary that takes longer than this ends the node's good
+/// standing: it is not waited for until [`EXTRA_NODE_RESTORE`].
+///
+/// A healthy remote node answers a submission, a mempool lookup or a fee estimate in tens to a few
+/// hundred milliseconds, and a new TLS connection to a public node takes about half a second. One
+/// second leaves room for that. A node slower than that adds little: the primary still decides.
+pub const EXTRA_NODE_FAST: Duration = Duration::from_secs(1);
+
+/// A node out of good standing is waited for again once its calls were fast ([`EXTRA_NODE_FAST`])
+/// for this long without a break, and at least [`EXTRA_NODE_RESTORE_CALLS`] of them.
+///
+/// So a node costs at most one wait ([`EXTRA_NODE_WAIT`]) per this period, however it flaps.
+pub const EXTRA_NODE_RESTORE: Duration = Duration::from_secs(60);
+
+/// Fast calls in a row a node needs to be waited for again ([`EXTRA_NODE_RESTORE`]).
+pub const EXTRA_NODE_RESTORE_CALLS: u32 = 3;
+
 /// Calls open at once to one node other than the primary.
 ///
 /// A node client has one request in flight ([`WrpcNode`]), so the calls to a node that hangs queue
 /// up. Past this many, the node gets no further call until one ends. So the queue and the load on
 /// that node stay bounded, and no transaction reaches it minutes late.
 pub const EXTRA_NODE_CALLS: usize = 4;
+
+/// Whether a node other than the primary is waited for ([`MultiSubmit`], *A bad node other than the
+/// primary*).
+#[derive(Debug, Default)]
+struct Standing {
+    /// It lost its good standing: nobody waits for its calls.
+    late: bool,
+    /// Since when its calls were all fast, while it is late.
+    fast_since: Option<tokio::time::Instant>,
+    /// Its fast calls in a row, while it is late.
+    fast_calls: u32,
+}
+
+type SharedStanding = std::sync::Arc<std::sync::Mutex<Standing>>;
+
+impl Standing {
+    /// The node was slow: a call took longer than [`EXTRA_NODE_FAST`], missed its deadline, or found
+    /// no free slot.
+    fn slow(s: &SharedStanding) {
+        *s.lock().unwrap_or_else(|e| e.into_inner()) = Standing { late: true, fast_since: None, fast_calls: 0 };
+    }
+
+    /// A call of the node ended after `took`.
+    fn ended(s: &SharedStanding, took: Duration) {
+        if took > EXTRA_NODE_FAST {
+            return Standing::slow(s);
+        }
+        let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.late {
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        let since = *g.fast_since.get_or_insert(now.checked_sub(took).unwrap_or(now));
+        g.fast_calls = g.fast_calls.saturating_add(1);
+        if g.fast_calls >= EXTRA_NODE_RESTORE_CALLS && now.saturating_duration_since(since) >= EXTRA_NODE_RESTORE {
+            *g = Standing::default();
+        }
+    }
+
+    /// Whether the node is waited for now.
+    fn waited(s: &SharedStanding) -> bool {
+        !s.lock().unwrap_or_else(|e| e.into_inner()).late
+    }
+}
 
 /// A node other than the primary, as [`MultiSubmit`] uses it.
 struct Other<N> {
@@ -609,9 +670,8 @@ struct Other<N> {
     node: std::sync::Arc<N>,
     /// [`EXTRA_NODE_CALLS`] slots, one per open call.
     slots: std::sync::Arc<tokio::sync::Semaphore>,
-    /// Its last call took longer than [`EXTRA_NODE_WAIT`], or it had no slot free. Such a node still
-    /// gets calls, but nobody waits for them, until one ends within the wait again.
-    late: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Whether it is waited for.
+    standing: SharedStanding,
 }
 
 /// A call started on a node other than the primary ([`MultiSubmit::launch`]).
@@ -619,7 +679,7 @@ struct Launched<T> {
     i: usize,
     /// Whether the caller waits for it, until the deadline of the call.
     waited: bool,
-    late: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    standing: SharedStanding,
     answer: tokio::sync::oneshot::Receiver<Result<T, RpcError>>,
 }
 
@@ -634,7 +694,7 @@ async fn answer_of<T>(
 }
 
 /// The answers of `launched` that come by `deadline`, in order. `None` is no answer in time. A
-/// waited call that missed the deadline marks its node late. A call nobody waits for counts only
+/// waited call that missed the deadline ends its node's standing. A call nobody waits for counts only
 /// when it answered already.
 async fn answers_by<T>(launched: Vec<Launched<T>>, deadline: tokio::time::Instant) -> Vec<Option<Result<T, RpcError>>> {
     let ask = |l: Launched<T>| async move {
@@ -645,7 +705,7 @@ async fn answers_by<T>(launched: Vec<Launched<T>>, deadline: tokio::time::Instan
         match tokio::time::timeout_at(deadline, &mut rx).await {
             Ok(r) => (rx, Some(r.ok())),
             Err(_) => {
-                l.late.store(true, std::sync::atomic::Ordering::Relaxed);
+                Standing::slow(&l.standing);
                 (rx, Some(None))
             }
         }
@@ -679,11 +739,17 @@ fn note_submit(board: &Option<std::sync::Arc<crate::rpc::multi::NodeBoard>>, i: 
 ///
 /// # A bad node other than the primary
 ///
-/// No call waits for the other nodes longer than [`EXTRA_NODE_WAIT`] from its start. After that the
-/// primary's answer decides. A node that missed the wait, or has [`EXTRA_NODE_CALLS`] calls open,
-/// is not waited for at all until one of its calls ends within the wait again. A node with an alarm
-/// (`rpc::judge`: it hangs, lags, is not synced, ...; `NodeBoard::cut`) gets no call at all until
-/// the alarm ends. Its timeouts in the background are what raise the alarm.
+/// - Per call: no call waits for the other nodes longer than [`EXTRA_NODE_WAIT`] (3 s) from its
+///   start. After that the primary's answer decides. A primary answer that settles the call (it took
+///   the transaction or holds it already; at a re-check its double spend or missing input) ends the
+///   call at once.
+/// - Per node: one call slower than [`EXTRA_NODE_FAST`] (1 s), a missed deadline, or
+///   [`EXTRA_NODE_CALLS`] calls open end the node's good standing. Its calls then still go out, but
+///   nobody waits for them, until they were all fast for [`EXTRA_NODE_RESTORE`] (60 s, at least
+///   [`EXTRA_NODE_RESTORE_CALLS`] calls). So a slow or flapping node costs at most one wait of 3 s
+///   per 60 s, whatever it does, and a tick at most 3 s per extra node.
+/// - A node with an alarm (`rpc::judge`: it hangs, lags, is not synced, ...; `NodeBoard::cut`) gets
+///   no call at all until the alarm ends. Its timeouts in the background are what raise the alarm.
 ///
 /// While a node is left out or not waited for, these are lost:
 ///
@@ -708,7 +774,7 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
                 i,
                 node: std::sync::Arc::new(n),
                 slots: std::sync::Arc::new(tokio::sync::Semaphore::new(EXTRA_NODE_CALLS)),
-                late: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                standing: SharedStanding::default(),
             })
             .collect();
         MultiSubmit { primary: std::sync::Arc::new(primary), others, board }
@@ -723,34 +789,33 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
     ///
     /// A node with an alarm (`NodeBoard::cut`) is skipped, and so is one without a free slot. A
     /// call goes on when its caller stops waiting. When it ends, it notes whether its node answered
-    /// within [`EXTRA_NODE_WAIT`].
+    /// within [`EXTRA_NODE_FAST`] ([`Standing`]).
     fn launch<T, F, Fut>(&self, call: F) -> Vec<Launched<T>>
     where
         T: Send + 'static,
         F: Fn(usize, std::sync::Arc<N>) -> Fut,
         Fut: Future<Output = Result<T, RpcError>> + Send + 'static,
     {
-        use std::sync::atomic::Ordering::Relaxed;
         let mut out = vec![];
         for o in &self.others {
             if self.board.as_ref().is_some_and(|b| b.cut(o.i)) {
                 continue;
             }
             let Ok(slot) = o.slots.clone().try_acquire_owned() else {
-                o.late.store(true, Relaxed);
+                Standing::slow(&o.standing);
                 continue;
             };
-            let waited = !o.late.load(Relaxed);
+            let waited = Standing::waited(&o.standing);
             let (send, answer) = tokio::sync::oneshot::channel();
-            let (fut, late) = (call(o.i, o.node.clone()), o.late.clone());
+            let (fut, standing) = (call(o.i, o.node.clone()), o.standing.clone());
             tokio::spawn(async move {
                 let t0 = tokio::time::Instant::now();
                 let r = fut.await;
-                late.store(t0.elapsed() > EXTRA_NODE_WAIT, Relaxed);
+                Standing::ended(&standing, t0.elapsed());
                 drop(slot);
                 let _ = send.send(r);
             });
-            out.push(Launched { i: o.i, waited, late: o.late.clone(), answer });
+            out.push(Launched { i: o.i, waited, standing: o.standing.clone(), answer });
         }
         out
     }
@@ -781,8 +846,8 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
                 r
             }
         });
-        let mut waiting: Vec<(usize, std::sync::Arc<std::sync::atomic::AtomicBool>)> =
-            launched.iter().filter(|l| l.waited).map(|l| (l.i, l.late.clone())).collect();
+        let mut waiting: Vec<(usize, SharedStanding)> =
+            launched.iter().filter(|l| l.waited).map(|l| (l.i, l.standing.clone())).collect();
         let mut pending: futures_util::stream::FuturesUnordered<_> =
             launched.into_iter().map(|l| answer_of(l.i, l.waited, l.answer)).collect();
         pending.push(answer_of(0, true, primary_answer));
@@ -818,6 +883,14 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
                     answer = Some(Err(RpcError::Node(m)));
                     break;
                 }
+                // The primary holds the transaction already (or the chain does). That settles it: the
+                // tracker treats "taken" and "already known" alike (`matcher::submit`), and an answer
+                // "accepted by the consensus" is best taken from the primary. Nobody else is waited
+                // for.
+                Err(RpcError::Node(m)) if i == 0 && classify_submit_error(&m) == SubmitOutcome::AlreadyKnown => {
+                    answer = Some(Err(RpcError::Node(m)));
+                    break;
+                }
                 // A node that holds the transaction already (or the chain does): it is out there,
                 // whatever another node says. The primary's refusal must not drop a transaction a
                 // mempool holds, except at a recheck (above).
@@ -842,8 +915,8 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
         }
         // A waited node that missed the deadline is not waited for again until it is fast again.
         if tokio::time::Instant::now() >= deadline {
-            for (_, late) in &waiting {
-                late.store(true, std::sync::atomic::Ordering::Relaxed);
+            for (_, standing) in &waiting {
+                Standing::slow(standing);
             }
         }
         // The calls still open go on for propagation. Their tasks count their outcomes.
@@ -1125,6 +1198,131 @@ mod tests {
         assert_eq!(r.dropped.len(), 1, "{r:?}");
         assert!(tr.txs.is_empty() && tr.spent_outpoints().is_empty(), "its inputs are free again");
         assert!(tr.backed_off(at).contains(&[9; 32]));
+    }
+
+    /// One step of a scripted node: a delay in milliseconds and the verdict.
+    type Step = (u64, Result<[u8; 32], RpcError>);
+
+    /// A node whose submissions follow a script: each call takes the next delay (ms) and verdict,
+    /// then `then` for ever. `started` counts the calls that reached it.
+    struct Scripted {
+        script: std::sync::Mutex<std::collections::VecDeque<Step>>,
+        then: Step,
+        started: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn scripted(script: Vec<Step>, then: Step) -> Scripted {
+        Scripted { script: std::sync::Mutex::new(script.into()), then, started: Default::default() }
+    }
+
+    impl NodeApi for Scripted {
+        async fn server_info(&self) -> Result<ServerInfo, RpcError> {
+            Err(RpcError::Node("unused".into()))
+        }
+        async fn dag_info(&self) -> Result<DagInfo, RpcError> {
+            Err(RpcError::Node("unused".into()))
+        }
+        async fn submit(&self, _tx: Value) -> Result<[u8; 32], RpcError> {
+            self.started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let next = self.script.lock().unwrap().pop_front();
+            let (ms, verdict) = next.unwrap_or_else(|| self.then.clone());
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            verdict
+        }
+        async fn chain_from(&self, _start_hash: &str) -> Result<ChainUpdate, RpcError> {
+            Ok(ChainUpdate::default())
+        }
+        async fn utxos_by_addresses(&self, _addresses: &[String]) -> Result<Vec<AddressUtxo>, RpcError> {
+            Ok(vec![])
+        }
+    }
+
+    fn ds() -> RpcError {
+        RpcError::Node(format!("output ({}, 0) already spent by transaction {} in the mempool", "ab".repeat(32), "cd".repeat(32)))
+    }
+
+    fn held() -> RpcError {
+        RpcError::Node("transaction x is already in the mempool".into())
+    }
+
+    /// Runs `m.submit` and returns its answer and how long it took on the runtime's clock.
+    async fn timed_submit(m: &MultiSubmit<Scripted>) -> (Result<[u8; 32], RpcError>, Duration) {
+        let t0 = tokio::time::Instant::now();
+        let r = m.submit(json!({})).await;
+        (r, t0.elapsed())
+    }
+
+    /// One call slower than `EXTRA_NODE_FAST` ends a node's standing. It is waited for again, and its
+    /// "already known" then counts over the primary's double spend, only after its calls were fast
+    /// for `EXTRA_NODE_RESTORE`.
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_extra_node_is_waited_for_again_after_a_minute_of_fast_answers() {
+        let primary = scripted(vec![], (0, Err(ds())));
+        let extra = scripted(vec![(1_500, Err(held()))], (10, Err(held())));
+        let m = MultiSubmit::new(primary, vec![(1, extra)], None);
+        // In good standing: waited for, its "already known" keeps the transaction.
+        let (r, took) = timed_submit(&m).await;
+        assert_eq!((r, took), (Err(held()), Duration::from_millis(1_500)));
+        // 1.5 s ends its standing: the primary decides at once.
+        for _ in 0..3 {
+            let (r, took) = timed_submit(&m).await;
+            assert_eq!((r, took), (Err(ds()), Duration::ZERO));
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        // Fast for 60 s and 3 calls: waited for again.
+        let (r, took) = timed_submit(&m).await;
+        assert_eq!((r, took), (Err(held()), Duration::from_millis(10)));
+    }
+
+    /// A node that flaps costs at most one wait per `EXTRA_NODE_RESTORE`: alternating fast and slow
+    /// answers, or fast for just over a minute and then one slow answer, again and again.
+    #[tokio::test(start_paused = true)]
+    async fn a_flapping_extra_node_costs_at_most_one_wait_per_minute() {
+        let patterns: [(&str, Vec<u64>); 2] = [
+            ("alternating", vec![10, 2_900]),
+            ("a minute fast, one slow", {
+                let mut v = vec![10; 70];
+                v.push(2_900);
+                v
+            }),
+        ];
+        for (what, pattern) in patterns {
+            let script: Vec<_> = pattern.iter().cycle().take(400).map(|&ms| (ms, Ok([1; 32]))).collect();
+            let m = MultiSubmit::new(scripted(vec![], (0, Err(ds()))), vec![(1, scripted(script, (10, Ok([1; 32]))))], None);
+            let t0 = tokio::time::Instant::now();
+            let mut added = Duration::ZERO;
+            for _ in 0..400 {
+                added += timed_submit(&m).await.1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let periods = 1 + (t0.elapsed().as_secs() / EXTRA_NODE_RESTORE.as_secs()) as u32;
+            assert!(added <= EXTRA_NODE_WAIT * periods, "{what}: {added:?} over {:?}", t0.elapsed());
+        }
+    }
+
+    /// A node that never answers gets at most `EXTRA_NODE_CALLS` calls open, and costs one wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_hanging_extra_node_gets_a_bounded_number_of_calls() {
+        let extra = scripted(vec![], (u64::MAX / 4, Ok([1; 32])));
+        let started = extra.started.clone();
+        let m = MultiSubmit::new(scripted(vec![], (0, Err(ds()))), vec![(1, extra)], None);
+        let (r, took) = timed_submit(&m).await;
+        assert_eq!((r, took), (Err(ds()), EXTRA_NODE_WAIT), "the first call waits once");
+        for _ in 0..10 {
+            assert_eq!(timed_submit(&m).await, (Err(ds()), Duration::ZERO));
+        }
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), EXTRA_NODE_CALLS);
+    }
+
+    /// The primary's "already in the mempool" settles a re-check and a first submission: nobody else
+    /// is waited for, even a node in good standing.
+    #[tokio::test(start_paused = true)]
+    async fn the_primarys_already_known_ends_the_call_at_once() {
+        let m = MultiSubmit::new(scripted(vec![], (5, Err(held()))), vec![(1, scripted(vec![], (2_000, Ok([1; 32]))))], None);
+        let t0 = tokio::time::Instant::now();
+        assert_eq!(m.resubmit(json!({})).await, Err(held()));
+        assert_eq!(m.submit(json!({})).await, Err(held()));
+        assert_eq!(t0.elapsed(), Duration::from_millis(10));
     }
 
     /// A node that answers only the fee estimate.

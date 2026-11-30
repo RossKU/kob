@@ -11,7 +11,8 @@
 
 use futures_util::{SinkExt, StreamExt};
 use kobd::matcher::node::{
-    AddressUtxo, ChainUpdate, DagInfo, MultiSubmit, NodeApi, RpcError, ServerInfo, WrpcConfig, WrpcNode, EXTRA_NODE_WAIT,
+    AddressUtxo, ChainUpdate, DagInfo, MultiSubmit, NodeApi, RpcError, ServerInfo, WrpcConfig, WrpcNode, EXTRA_NODE_FAST,
+    EXTRA_NODE_WAIT,
 };
 use kobd::rpc::multi::{NodeBoard, NodeSpec};
 use serde_json::{json, Value};
@@ -102,6 +103,8 @@ enum Mock {
     Silent,
     /// It answers every request this much later, one after another.
     Late(Duration),
+    /// It answers its requests after the first delay and the second in turn: fast, slow, fast, ...
+    Flap(Duration, Duration),
 }
 
 /// Starts a mock extra node. Returns its URL and the count of requests it received.
@@ -123,8 +126,12 @@ async fn mock(how: Mock) -> (String, Arc<AtomicUsize>) {
                 let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else { return };
                 while let Some(Ok(msg)) = ws.next().await {
                     let Message::Text(text) = msg else { continue };
-                    seen.fetch_add(1, Ordering::SeqCst);
-                    let Mock::Late(d) = how else { continue };
+                    let k = seen.fetch_add(1, Ordering::SeqCst);
+                    let d = match how {
+                        Mock::Late(d) => d,
+                        Mock::Flap(fast, slow) => [fast, slow][k % 2],
+                        Mock::Mute | Mock::Silent => continue,
+                    };
                     let req: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
                     tokio::time::sleep(d).await;
                     let id = req.get("id").cloned().unwrap_or(Value::Null);
@@ -200,9 +207,9 @@ async fn an_extra_node_that_never_answers_holds_no_tick() {
     assert_eq!(m.in_mempool([5; 32]).await.ok(), None, "a node that does not answer leaves the lookup unsure");
     assert_eq!(m.fee_estimate().await.unwrap().normal, 2.0, "the primary's estimate");
     assert_eq!(m.tip_timestamps_ms().await, vec![1_000]);
-    // Six ticks cost about one wait, not one per call: a node that missed the wait is not waited
-    // for again.
-    assert!(t0.elapsed() < 2 * BOUND, "{:?}", t0.elapsed());
+    // Six ticks cost one wait, not one per call: a node that missed the wait is not waited for
+    // again.
+    assert!(t0.elapsed() < BOUND, "{:?}", t0.elapsed());
 
     // At a re-check the primary still holds the transaction: kept at once.
     let (m, _) = client(Err(RpcError::Node(HELD.into())), &[mute, silent]);
@@ -218,7 +225,7 @@ async fn an_extra_node_that_answers_late_holds_no_tick() {
     let (m, _) = client(Err(RpcError::Node(DOUBLE_SPEND.into())), &[late]);
     let t0 = Instant::now();
     ticks(&m, 6, "an extra node 20 s late").await;
-    assert!(t0.elapsed() < 2 * BOUND, "{:?}", t0.elapsed());
+    assert!(t0.elapsed() < BOUND, "{:?}", t0.elapsed());
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(requests.load(Ordering::SeqCst) >= 1, "the late node got the first submission");
 }
@@ -238,4 +245,40 @@ async fn a_node_with_an_alarm_gets_no_call() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(requests.load(Ordering::SeqCst), 0, "no request reached the node with an alarm");
     assert_eq!(m.in_mempool([5; 32]).await.ok(), None, "a node left out leaves the lookup unsure");
+}
+
+/// `n` lost races and `n` re-checks of a pending transaction the primary still holds, in a row,
+/// with `extra` as the only extra node. Returns how long they took in all.
+async fn races_and_rechecks(extra: &str, n: usize) -> Duration {
+    let (lost, _) = client(Err(RpcError::Node(DOUBLE_SPEND.into())), &[extra.to_string()]);
+    let (held, _) = client(Err(RpcError::Node(HELD.into())), &[extra.to_string()]);
+    let t0 = Instant::now();
+    for _ in 0..n {
+        // Waited for, the extra node takes the transaction within the wait; not waited for, the
+        // primary refuses it.
+        let _ = lost.submit(json!({})).await;
+        // The primary's "already in the mempool" settles a re-check: nobody else is waited for.
+        let _ = held.resubmit(json!({})).await;
+    }
+    t0.elapsed()
+}
+
+/// An extra node that answers every call just inside the wait (2.9 s) costs one wait in all, not
+/// one per call: one call slower than `EXTRA_NODE_FAST` ends its standing.
+#[tokio::test]
+async fn an_extra_node_just_inside_the_wait_costs_one_wait() {
+    let slow = Duration::from_millis(2_900);
+    assert!(EXTRA_NODE_FAST < slow && slow < EXTRA_NODE_WAIT);
+    let (node, _) = mock(Mock::Late(slow)).await;
+    let took = races_and_rechecks(&node, 8).await;
+    assert!(took < BOUND, "16 calls took {took:?}: more than one wait");
+}
+
+/// An extra node that answers fast and slow in turn costs one wait too: it is waited for again only
+/// once its calls were fast for `EXTRA_NODE_RESTORE`.
+#[tokio::test]
+async fn an_extra_node_that_flaps_costs_one_wait() {
+    let (node, _) = mock(Mock::Flap(Duration::from_millis(50), Duration::from_millis(2_900))).await;
+    let took = races_and_rechecks(&node, 10).await;
+    assert!(took < BOUND, "20 calls took {took:?}: more than one wait");
 }
