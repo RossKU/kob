@@ -91,7 +91,9 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByTestId('token-status-details')).toBeVisible();
       // The Program row says which program it runs and how that was established, for a token with
       // no registry entry too.
-      await expect(page.getByTestId('token-program')).toContainText(/^KCC-20 (.+) · (checked from its genesis|template matched)/);
+      await expect(page.getByTestId('token-program')).toContainText(/^KCC-20 (.+)$/);
+      await expect(page.getByTestId('token-verification')).toBeVisible();
+      await expect(page.getByTestId('token-verification')).toHaveText(/^(checked from its genesis|template matched)/);
 
       // The units and the tab use the creator's ticker where KOB has no name of its own.
       await expect(page.getByTestId('market-pair')).toHaveAttribute('data-pair', 'KASC/KAS');

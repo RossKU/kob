@@ -89,8 +89,10 @@ for (const id of ['kasware', 'kaspire', 'kastle'] as WalletName[]) {
       await expect(await statusEntry(page, 'banner-wallet-lost')).toBeVisible();
       await closeBell(page);
       await expect(page.getByTestId('wallet-address')).toHaveCount(0);
-      await expect(page.getByTestId('order-need-wallet')).toBeVisible();
-      await expect(page.getByTestId('order-place')).toBeDisabled();
+      // no wallet: the ticket's button is Connect wallet, and there is no order button to press
+      await expect(page.getByTestId('ticket-connect')).toBeVisible();
+      await expect(page.getByTestId('ticket-connect')).toHaveText('Connect wallet');
+      await expect(page.getByTestId('order-place')).toHaveCount(0);
       expect(await wallet!.calls()).toHaveLength(0);
       expect(await mock.submitted(false)).toHaveLength(0);
       await expect.poll(() => wallet!.listenerCount(), { message: 'the session is closed: no listener stays behind' }).toBe(0);

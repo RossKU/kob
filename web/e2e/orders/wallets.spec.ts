@@ -225,8 +225,10 @@ test.describe('blocked signing', () => {
     await sellTicket(page);
     await expect(page.getByTestId('order-place')).toBeEnabled();
     await disconnectWallet(page);
-    await expect(page.getByTestId('order-need-wallet')).toBeVisible();
-    await expect(page.getByTestId('order-place')).toBeDisabled();
+    // no wallet: the ticket's button is Connect wallet, and there is no order button to press
+    await expect(page.getByTestId('ticket-connect')).toBeVisible();
+    await expect(page.getByTestId('ticket-connect')).toHaveText('Connect wallet');
+    await expect(page.getByTestId('order-place')).toHaveCount(0);
     expect(await wallet!.calls()).toHaveLength(0);
     expect(await mock.submitted(false)).toHaveLength(0);
   });

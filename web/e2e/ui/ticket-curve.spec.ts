@@ -41,7 +41,7 @@ for (const v of VARIANTS) {
     await expect(page.getByTestId('order-ladder-how')).toBeVisible();
     await expect(page.getByTestId('order-ladder-how')).toContainText('One order and one UTXO');
     await page.getByTestId('order-help-toggle').click();
-    // A curve has no expiry: no "Lasts". The footer says what placing it costs (its carriers and
+    // A curve has no expiry: no "Expires". The footer says what placing it costs (its carriers and
     // the fee).
     await expect(page.getByTestId('field-lifetime')).toHaveCount(0);
     await expect(page.getByTestId('order-total')).toContainText('To place');

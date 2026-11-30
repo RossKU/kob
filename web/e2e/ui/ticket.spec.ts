@@ -376,12 +376,22 @@ test.describe('order ticket', () => {
     expect(await mock.submitted()).toHaveLength(0);
   });
 
-  test('without a wallet the form works but the order button is disabled and says why', async ({ appPage: page, mock }) => {
+  test('without a wallet the form works and the order button is Connect wallet, which opens the same connect flow as the header', async ({ appPage: page, mock }) => {
     await openTicket(page, mock, false);
     await page.getByTestId('order-amount').fill('1');
     await page.getByTestId('order-price').fill('2.7');
-    await expect(page.getByTestId('order-need-wallet')).toBeVisible();
-    await expect(page.getByTestId('order-place')).toBeDisabled();
+    await expect(page.getByTestId('order-need-wallet')).toHaveCount(0);
+    await expect(page.getByTestId('order-place')).toHaveCount(0);
+    const connect = page.getByTestId('ticket-connect');
+    await expect(connect).toHaveText('Connect wallet');
+    await expect(connect).toBeEnabled();
+    // the same flow as the header's Connect: the pick of the detected wallets, or one wallet at once
+    await connect.click();
+    const option = page.getByTestId('wallet-connect-kasware');
+    if (await option.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) await option.click();
+    await expect(page.getByTestId('wallet-address')).toBeVisible();
+    await expect(page.getByTestId('ticket-connect')).toHaveCount(0);
+    await expect(page.getByTestId('order-place')).toBeVisible();
   });
 
 

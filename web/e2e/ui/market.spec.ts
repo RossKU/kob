@@ -274,7 +274,15 @@ test.describe('token page', () => {
     // line while folded, never a panel as tall as the facts beside it), the verdict inside.
     await expect(appPage.getByTestId('token-tick')).toHaveCount(0);
     await expect(appPage.getByTestId('token-details')).not.toContainText('Tick');
-    await expect(appPage.getByTestId('token-program')).toHaveText('KCC-20 (KOB reference, 8x8) · template matched');
+    // The verification state is a row of its own, shown without a click; the program's name (and the
+    // scale, the tick ...) is behind the closed "Details".
+    await expect(appPage.getByTestId('token-verification')).toBeVisible();
+    await expect(appPage.getByTestId('token-verification')).toHaveText('template matched');
+    await expect(appPage.getByTestId('token-program')).toBeHidden();
+    await appPage.getByTestId('token-details-more').locator('summary').click();
+    await expect(appPage.getByTestId('token-program')).toBeVisible();
+    await expect(appPage.getByTestId('token-program')).toHaveText('KCC-20 (KOB reference, 8x8)');
+    await expect(appPage.getByTestId('token-scale')).toBeVisible();
     await expect(appPage.getByTestId('template-verification')).toBeHidden();
     await expect(appPage.getByTestId('tpl-summary')).toHaveCount(0);
     const folded = (await appPage.getByTestId('token-status-details').boundingBox())!;

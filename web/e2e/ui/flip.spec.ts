@@ -82,7 +82,8 @@ test.describe('token market: TOKEN/KAS, flipped to KAS/TOKEN', () => {
     expect(nativeAsks).toHaveLength(10);
     expect(nativeBids).toHaveLength(10);
     expect(nativeSides.length).toBeGreaterThan(5);
-    await expect(page.getByTestId('order-book')).toContainText('Price (KAS per EXKCC)');
+    await expect(page.getByTestId('stat-last')).toContainText('KAS per EXKCC');
+    await expect(page.getByTestId('book-head').locator('span[title]').first()).toHaveAttribute('title', 'Size in EXKCC, total in KAS.');
 
     // ---- flip.
     await flip.click();
@@ -92,9 +93,9 @@ test.describe('token market: TOKEN/KAS, flipped to KAS/TOKEN', () => {
     await expect(chart).toHaveAttribute('data-inverted', '1');
     await expect(chart).toHaveAttribute('data-state', 'ready');
     await expect(page.getByTestId('chart-unit')).toHaveText('EXKCC per KAS');
-    await expect(page.getByTestId('order-book')).toContainText('Price (EXKCC per KAS)');
-    await expect(page.getByTestId('order-book')).toContainText('Size (KAS)');
-    await expect(page.getByTestId('order-book')).toContainText('Total (EXKCC)');
+    // the price unit is the market bar's; the book's header gives the units of Size and Total in its title
+    await expect(page.getByTestId('stat-last')).toContainText('EXKCC per KAS');
+    await expect(page.getByTestId('book-head').locator('span[title]').first()).toHaveAttribute('title', 'Size in KAS, total in EXKCC.');
 
     // Candles: open / close invert, high and low swap.
     const inv = await legend(page);
@@ -319,7 +320,7 @@ test.describe('USD reference token: <its ticker>/KAS by default, KAS/<its ticker
     await expect(page.getByTestId('token-title')).toContainText('EXUSD');
     await expect(page.getByTestId('token-page')).toHaveAttribute('data-token', QUOTE);
     await expect(page.getByTestId('order-book')).toBeVisible();
-    await expect(page.getByTestId('order-book')).toContainText('Price (KAS per EXUSD)');
+    await expect(page.getByTestId('stat-last')).toContainText('KAS per EXUSD');
     await expect(page.getByTestId('chart-unit')).toHaveText('KAS per EXUSD');
     await expect(page.getByTestId('main')).toHaveAttribute('data-route', '#/');
     await expect(page.getByTestId('order-ticket')).toHaveAttribute('data-inverted', '0');

@@ -48,6 +48,8 @@ test('creator lock shots', async ({ appPage: page, mock }) => {
   await page.goto(`/#/market/${tokenId}`);
   const line = page.getByTestId('token-creator-lock');
   await expect(line).toContainText('400,000 LOCKD (40% of supply) until', { timeout: 30_000 });
+  // the lock is a technical row, behind the token details' closed "Details"
+  await page.getByTestId('token-details-more').locator('summary').click();
   await line.scrollIntoViewIfNeeded();
   await page.getByTestId('token-details').screenshot({ path: join(SHOTS!, 'lock-token-page.png') });
 

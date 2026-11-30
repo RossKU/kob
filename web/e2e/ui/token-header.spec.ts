@@ -58,7 +58,10 @@ for (const [name, size] of [['desktop', { width: 1280, height: 900 }], ['phone',
       await expect(details.getByTestId('token-covenant-id')).toHaveText(ID);
       await expect(details.getByTestId('token-covenant-id')).toHaveAttribute('title', ID);
       await expect(details.getByRole('button', { name: /copy/i }).first()).toBeVisible();
+      // the chip is with the program's row, behind the closed "Details"
       const chip = details.getByTestId('badge-family');
+      await expect(chip).toBeHidden();
+      await details.getByTestId('token-details-more').locator('summary').click();
       await expect(chip).toBeVisible();
       await expect(chip).toHaveAttribute('title', /Token program: KCC20PublicMint \(reviewed\), as pinned in this build\./);
       await expect(chip).toHaveAttribute('title', /whole tokens of 8 decimals/);

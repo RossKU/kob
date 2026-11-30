@@ -62,8 +62,10 @@ test('its market page names it everywhere (title, stats, book, chart, hints) and
   await page.goto(`/#/market/${ID}`);
   await expect(page.getByTestId('order-book')).toBeVisible();
   await expect(page.getByTestId('market-pair')).toHaveAttribute('data-pair', `${SHORT}/KAS`);
-  await expect(page.getByTestId('order-book')).toContainText(`Price (KAS per ${SHORT})`);
-  await expect(page.getByTestId('order-book')).toContainText(`Size (${SHORT})`);
+  // the price unit is said once, in the market bar; the book's one-line header says the units of Size and Total in its title and behind the Size "?"
+  await expect(page.getByTestId('stat-last')).toContainText(`KAS per ${SHORT}`);
+  await expect(page.getByTestId('book-head')).toContainText('Price');
+  await expect(page.getByTestId('book-head').locator('span[title]').first()).toHaveAttribute('title', `Size in ${SHORT}, total in KAS.`);
   await expect(page.getByTestId('chart-unit')).toHaveText(`KAS per ${SHORT}`);
   await expect(page.getByTestId('badge-family')).toHaveAttribute('title', /Amounts are whole tokens of 8 decimals/);
   const body = (await page.locator('main').textContent()) ?? '';

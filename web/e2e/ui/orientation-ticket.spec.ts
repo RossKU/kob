@@ -46,7 +46,9 @@ test.describe('a KAS book: EXKCC/KAS and KAS/EXKCC', () => {
     await expect(page.getByTestId(TESTID.orderAmount)).toHaveValue('0.24');
     await expect(page.getByTestId('order-amount-tokens')).toHaveText('= 10 EXKCC at your price');
     await expect(page.getByTestId(TESTID.orderPrice)).toHaveValue('41.666667');
-    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveText('EXKCC per KAS');
+    // the price box names the currency typed; the whole unit is its title (the market bar names it for the page)
+    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveText('EXKCC');
+    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveAttribute('title', 'EXKCC per KAS');
     await expect(page.getByTestId(TESTID.orderPlace)).toContainText('Sell');
 
     // Flip back: the very same native form.
@@ -209,7 +211,8 @@ test.describe('a token pair: EXKCC/EXUSD and EXUSD/EXKCC', () => {
     await expect(amountUnit(page)).toHaveText('EXUSD');
     await expect(page.getByTestId(TESTID.orderAmount)).toHaveValue('0.103');
     await expect(page.getByTestId(TESTID.orderPrice)).toHaveValue('19.417476');
-    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveText('EXKCC per EXUSD');
+    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveText('EXKCC');
+    await expect(page.locator('.field', { has: page.getByTestId(TESTID.orderPrice) }).locator('.tk-unit')).toHaveAttribute('title', 'EXKCC per EXUSD');
     await expect(page.getByTestId('ticket-pair-carried')).toHaveCount(0);
 
     // And back: Buy 2 EXKCC (0.103 EXUSD at 19.417476 = 2.0000000 EXKCC, rounded down to EXKCC's 8

@@ -111,10 +111,15 @@ test.describe('activity page', () => {
     await expect(fill.getByTestId('activity-wallet')).toHaveText(/^q[0-9a-z]{20,}/, { timeout: 15_000 });
     expect(await fill.getByTestId('activity-wallet').innerText()).not.toContain('…');
     await expect(fill.getByTestId('activity-wallet')).toHaveAttribute('title', /kaspatest:/);
-    // The legend under the table: phase 1 kinds and the confirmation marks.
+    // The legend is behind the "?" next to the heading (no row under the table): phase 1 kinds and the confirmation marks.
+    await expect(page.getByTestId('activity-legend')).toHaveCount(0);
+    await page.getByTestId('activity-help').click();
+    await expect(page.getByTestId('activity-help-panel')).toBeVisible();
     await expect(page.getByTestId('activity-legend')).toContainText('fill, taker bought');
     await expect(page.getByTestId('activity-legend')).toContainText('placed (order owner)');
     await expect(page.getByTestId('activity-legend')).toContainText('settled');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('activity-legend')).toHaveCount(0);
     // The page's own log has no "All activity" link.
     await expect(page.getByTestId('activity-all-link')).toHaveCount(0);
     await shot(page, 'activity-1440', 'dark');
@@ -191,6 +196,8 @@ test.describe('activity page', () => {
       await expect(page.getByTestId('activity').getByTestId('activity-row').first()).toBeVisible();
       expect(await tiles(), route).toEqual(['rgba(0, 0, 0, 0)']);
     }
+    // the legend's icon, in the heading's "?" panel
+    await page.getByTestId('activity-help').click();
     const placed = page.locator('[data-testid="activity-legend"] .act-ty-placed');
     for (const [theme, colour] of [['dark', '--text'], ['light', '--muted']] as const) {
       await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme);

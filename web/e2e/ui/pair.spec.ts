@@ -257,7 +257,8 @@ test('the pair ticket offers every order type of the KAS ticket in the same layo
   const labels = async () => (await page.getByTestId('order-ticket').locator('.tk-form > .field > label').allTextContents());
   const pairLabels = await labels();
   // The price is typed in EXUSD per EXKCC, the tip in KAS per EXKCC.
-  await expect(page.getByTestId('order-ticket').locator('.tk-form')).toContainText('EXUSD per EXKCC');
+  await expect(page.locator('.field', { has: page.getByTestId('order-price') }).locator('.tk-unit')).toHaveText('EXUSD');
+  await expect(page.locator('.field', { has: page.getByTestId('order-price') }).locator('.tk-unit')).toHaveAttribute('title', 'EXUSD per EXKCC');
   await expect(page.getByTestId('order-ticket').locator('.tk-form')).toContainText('KAS per EXKCC');
   // A pair market buy / sell, an OCO and a trailing stop plan on the pair too.
   for (const [type, side, values] of [

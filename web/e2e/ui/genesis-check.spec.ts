@@ -154,7 +154,7 @@ for (const vp of VIEWPORTS) {
       await open(page, `/market/${k.covenantId}`, { tokens: [entry], files: { [k.covenantId]: k.kascov }, txs: { [k.genesisTxid]: k.explorerTx } });
       const header = page.getByTestId('token-header');
       await expect(await status(page, 'genesis_verified')).toContainText('Genesis verified');
-      await expect(page.getByTestId('token-program')).toContainText('checked from its genesis');
+      await expect(page.getByTestId('token-verification')).toHaveText('checked from its genesis');
       // The issuance, from the genesis check (the pinned BridgeMint), with where its description
       // comes from.
       const issuance = page.getByTestId('token-issuance');
