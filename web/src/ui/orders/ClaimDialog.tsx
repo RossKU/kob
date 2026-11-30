@@ -8,6 +8,7 @@ import { Banner, Button, Field, HelpTip, IssueLine, Modal, Segmented, kasText, p
 import { HEAVY_CLAIM_FEE, claimAskSpec, planClaimChoice, sellCrossesOwnBid, type ClaimChoice, type ClaimContext } from './claim';
 import type { OrderRowModel } from './orders-model';
 import { tickerUnit } from '../../kob/registry';
+import { readSmallWhole } from '../../kob/number-text';
 
 export interface ClaimDialogProps {
   row: OrderRowModel;
@@ -51,7 +52,7 @@ export function ClaimDialog(props: ClaimDialogProps) {
       return null;
     }
   }, [priceText, decimals, scale]);
-  const n = Math.max(0, Math.min(Number.parseInt(count, 10) || 0, mergeMax));
+  const n = Math.max(0, Math.min(readSmallWhole(count, 6) ?? 0, mergeMax));
   const crosses = kind === 'sell' && price !== null && sellCrossesOwnBid(ctx, price, end);
   const plan = useMemo((): CancelPlan | null => {
     if (kind === 'merge') return n > 0 ? planClaimChoice(ctx, { kind: 'merge', count: n }) : null;

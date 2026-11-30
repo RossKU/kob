@@ -4,6 +4,7 @@ import { Fragment, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { has, t } from '../../i18n';
 import { formatUnits, safeRounding } from '../../kob/units';
+import { parseDecimal, ratToNumber } from '../../kob/pair';
 import { formatLocalTime, nextUtcMidnight } from '../../kob/daa';
 import { kasWords, tokenWords } from '../../signer/words';
 import { invertedToNativePriceText, nativeToInvertedPriceText } from '../market/orientation';
@@ -333,7 +334,8 @@ export function TicketFields(props: TicketFieldsProps) {
           suffix = <span class="tk-unit">{unitParts(flipped ? t('ticket.unit.per', { unit: flipped.name, per: 'KAS' }) : props.flip ? t('ticket.flip.tipUnit', { name: props.flip.name }) : t('ticket.unit.per', { unit: quote, per: ticker }))}</span>;
           if (props.flip && spec.kind === 'tip' && value !== '') {
             const f = props.flip;
-            const tip = Number(value);
+            const tipR = parseDecimal(value);
+            const tip = tipR ? ratToNumber(tipR) : Number.NaN;
             if (f.price && f.scale && f.decimals !== undefined && Number.isFinite(tip) && tip > 0) {
               const kasPerToken = (Number(f.price) / 1e8) * (10 ** f.decimals / Number(f.scale));
               if (kasPerToken > 0) {

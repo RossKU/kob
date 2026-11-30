@@ -190,7 +190,7 @@ describe('display helpers', () => {
   it('previews the supply and hides the preview for junk', () => {
     expect(supplyPreview(state({ supply: '1000000' }))).toEqual({ human: '1,000,000', base: '100000000000000' });
     expect(supplyPreview(state({ supply: '0' }))).toBeNull();
-    expect(supplyPreview(state({ supply: '1.' }))).toBeNull();
+    expect(supplyPreview(state({ supply: '1,5' }))).toBeNull();
     expect(supplyPreview(state({ decimals: '' }))).toBeNull();
   });
 

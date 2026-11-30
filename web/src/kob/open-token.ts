@@ -48,6 +48,7 @@ import type { KobWasm } from './wasm';
 import { extensionOfState, familyOfProgram, isKeyOwned } from './token-state';
 import { TEMPLATE_ID_PROGRAM, toTokenMarket } from './token-market';
 import { CAPABILITIES, longId, type Capability, type ExtensionCheck, type ExtensionReference, type TokenInfo, type TokenRegistry } from './registry';
+import { readSmallWhole } from './number-text';
 
 /** Why an open-list token cannot be synthesised or traded here. */
 export type OpenTokenIssue = 'program-unknown' | 'program-ambiguous' | 'program-unreviewed' | 'no-scale' | 'no-extension' | 'scale-invalid' | 'scale-conflict' | 'book-unavailable';
@@ -63,7 +64,7 @@ export const MAX_OPEN_DECIMALS = 9;
 /** Decimals entered for a first order: an integer 0..=9 (one digit), else null. */
 export function parseOpenDecimals(text: string): number | null {
   const s = text.trim();
-  return /^[0-9]$/.test(s) ? Number(s) : null;
+  return readSmallWhole(s, 1);
 }
 
 /**

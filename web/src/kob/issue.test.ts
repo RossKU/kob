@@ -75,7 +75,10 @@ describe('amount helpers', () => {
     expect(parseDecimal('1.500', 2)).toEqual({ value: 150n });
     expect(parseDecimal('2900000000.000000000', 8)).toEqual({ value: 290_000_000_000_000_000n });
     expect(parseDecimal('1.005', 2)).toEqual({ error: 'precision' });
-    for (const bad of ['', '.5', '1.', '-1', '1e3', '1,000', '0x10', ' ']) expect(parseDecimal(bad, 8), bad).toEqual({ error: 'syntax' });
+    // The shared rule of typed numbers (kob/number-text.ts): '.5' and '1.' are 0.5 and 1 as in the ticket.
+    expect(parseDecimal('.5', 8)).toEqual({ value: 50_000_000n });
+    expect(parseDecimal('1.', 8)).toEqual({ value: 100_000_000n });
+    for (const bad of ['', '.', '-1', '+1', '1e3', '1,000', '1,5', '1 500', '0x10', '１', ' ']) expect(parseDecimal(bad, 8), bad).toEqual({ error: 'syntax' });
     // beyond 2^53: exact
     expect(parseDecimal('9007199254740993', 0)).toEqual({ value: 9007199254740993n });
   });

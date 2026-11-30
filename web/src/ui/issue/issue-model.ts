@@ -19,6 +19,7 @@ import { storedVerdict } from '../../wallet/covenant-probe';
 import type { WalletAdapter } from '../../wallet/types';
 import { unlockSigner } from '../orders/unlock';
 import { groupDigits, shortId } from '../kit/format';
+import { readSmallWhole } from '../../kob/number-text';
 
 // ---- UI state
 
@@ -175,7 +176,7 @@ export function filterOwner(input: string): string {
  * `decimals.invalid`.
  */
 export function parseDecimalsText(text: string): number {
-  return /^\d{1,2}$/.test(text.trim()) ? Number(text.trim()) : Number.NaN;
+  return readSmallWhole(text, 2) ?? Number.NaN;
 }
 
 // ---- Shares

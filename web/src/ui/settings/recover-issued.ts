@@ -8,6 +8,7 @@ import { loadDeclaration, type DeclaredToken } from '../../data/token-declaratio
 import type { Hex } from '../../kob/types';
 import type { KobWasm } from '../../kob/wasm';
 import { tryParseUnits } from '../../kob/units';
+import { readSmallWhole } from '../../kob/number-text';
 
 export type RecoverResult =
   | { kind: 'found'; found: TrackedToken[] }
@@ -29,10 +30,8 @@ export interface RecoverDeps {
 
 /** Decimals the user typed, as a whole number from 0 to 18, else null. */
 export function parseDecimalsInput(text: string): number | null {
-  const s = text.trim();
-  if (!/^\d{1,2}$/.test(s)) return null;
-  const n = Number(s);
-  return n <= 18 ? n : null;
+  const n = readSmallWhole(text, 2);
+  return n !== null && n <= 18 ? n : null;
 }
 
 /**

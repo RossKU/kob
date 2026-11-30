@@ -35,6 +35,7 @@ import { SLIPPAGE_BPS, secondsToDaa } from '../../kob/daa';
 import { stopWorstPrice } from '../../kob/orders/cond-legs';
 import { auctionBound } from '../../kob/orders/simple';
 import { DELIVERY_CHOICES, isDeliveryChoice, type DeliveryChoice, type DeliveryRequest } from '../../kob/orders/delivery';
+import { readDecimalText, readWholeText } from '../../kob/number-text';
 import {
   UnitsError, fitsI64, formatPricePerToken, formatUnits, parseKas, parseUnits, pow10, roundToTick, safeRounding, tokenPriceToStatePrice, type Rounding,
 } from '../../kob/units';
@@ -484,18 +485,18 @@ const bad = (code: FieldErrorCode, params?: Record<string, string | number>): Pa
 
 /** Percent text (up to two decimals, 0.01 to 99.99) -> basis points, else null. */
 export function parseBps(text: string): bigint | null {
-  const m = /^(\d{1,2})(?:[.,](\d{1,2}))?$/.exec(text.trim());
-  if (!m) return null;
-  const bps = BigInt(m[1]!) * 100n + BigInt((m[2] ?? '').padEnd(2, '0') || '0');
+  // The shared rule of typed numbers (kob/number-text.ts): a comma is refused like everywhere else.
+  const r = readDecimalText(text);
+  if (!r.ok || r.whole.length > 2 || r.frac.length > 2) return null;
+  const bps = BigInt(r.whole) * 100n + BigInt(r.frac.padEnd(2, '0'));
   return bps >= 1n && bps <= 9_999n ? bps : null;
 }
 
 /** A whole number >= 0 typed as digits only. */
 export function parseWhole(text: string): Parsed<bigint> {
-  const s = text.trim();
-  if (s === '') return bad('required');
-  if (!/^\d+$/.test(s)) return bad(s.startsWith('-') ? 'negative' : 'format');
-  const n = BigInt(s);
+  const r = readWholeText(text);
+  if (!r.ok) return bad(r.error === 'empty' ? 'required' : r.error);
+  const n = BigInt(r.digits);
   return n >= I64_TEXT_MAX ? bad('range') : good(n);
 }
 

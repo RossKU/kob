@@ -25,6 +25,7 @@ import { curveMinFill, curveNumbers, curveSpecOfSale, curveTable, parseSale, typ
 import { AUTO_COIN, LOCK_TIME_THRESHOLD, MAX_LOCK_SPAN_MS, MAX_UNTIL, type LockKind } from './creator-lock';
 import type { AnyState, BuiltTx, Hex, Kcc20State, KeyUtxo, TokenUtxo, U64 } from './types';
 import { KobError, type KobWasm } from './wasm';
+import { readDecimalText } from './number-text';
 
 // ------------------------------------------------------------------------------- kob-wasm boundary
 
@@ -317,15 +318,16 @@ export function issueRaw(kob: KobWasm, spec: IssueSpec): IssueResult {
  * The `precision` error means more fractional digits than allowed.
  */
 export function parseDecimal(text: string, fractionDigits: number): { value: bigint } | { error: 'syntax' | 'precision' } {
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
-  if (!m) return { error: 'syntax' };
-  const frac = m[2] ?? '';
+  // The shared rule of typed numbers (kob/number-text.ts): a comma is refused, never dropped.
+  const r = readDecimalText(text);
+  if (!r.ok) return { error: 'syntax' };
+  const { frac } = r;
   if (frac.length > fractionDigits) {
     // Trailing zeros beyond the precision carry no information ("1.500" with 2 decimals is 1.5).
     if (/[^0]/.test(frac.slice(fractionDigits))) return { error: 'precision' };
   }
   const scaled = frac.slice(0, fractionDigits).padEnd(fractionDigits, '0');
-  return { value: BigInt(m[1] + scaled) };
+  return { value: BigInt(r.whole + scaled) };
 }
 
 /** Base units to a decimal string ("1500" with 2 decimals -> "15"; "1505" -> "15.05"). */

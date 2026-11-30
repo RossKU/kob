@@ -6,6 +6,8 @@
 // Sompi, token amounts and prices are always `bigint`. A JS number loses precision above 2^53, so
 // it cannot hold a 64-bit amount.
 
+import { readDecimalText } from './number-text';
+
 /** Sompi in one KAS. */
 export const SOMPI_PER_KAS = 100_000_000n;
 /** Decimal places of KAS. */
@@ -96,18 +98,18 @@ export class UnitsError extends Error {
 /**
  * Parses a non-negative decimal string into base units with `decimals` fractional digits.
  *
- * Only `.` is a decimal point, because the UI normalises the locale first. Surrounding whitespace
- * is ignored. More fractional digits than `decimals` is an error and is never rounded, because the
- * amount must not change between the text field and the transaction.
+ * The text is read by `readDecimalText` (kob/number-text.ts): only `.` is a decimal point and a
+ * comma is refused. More fractional digits than `decimals` is an error and is never rounded,
+ * because the amount must not change between the text field and the transaction.
  */
 export function parseUnits(text: string, decimals: number): bigint {
-  const s = text.trim();
-  if (s === '') throw new UnitsError('empty', 'empty amount');
-  if (s.startsWith('-')) throw new UnitsError('negative', 'negative amount');
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(s);
-  if (!m || (m[1] === '' && (m[2] ?? '') === '')) throw new UnitsError('format', `not a number: "${text}"`);
-  const whole = m[1] || '0';
-  const frac = m[2] ?? '';
+  const r = readDecimalText(text);
+  if (!r.ok) {
+    if (r.error === 'empty') throw new UnitsError('empty', 'empty amount');
+    if (r.error === 'negative') throw new UnitsError('negative', 'negative amount');
+    throw new UnitsError('format', `not a number: "${text}"`);
+  }
+  const { whole, frac } = r;
   if (frac.length > decimals) {
     // Trailing zeros beyond the precision are harmless. Only non-zero digits would lose money.
     if (/[^0]/.test(frac.slice(decimals))) throw new UnitsError('too_many_decimals', `more than ${decimals} decimal places`);

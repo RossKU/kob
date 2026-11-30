@@ -20,6 +20,7 @@ import type { OrderView, PairBookView, PairLevelView } from '../data/indexer-typ
 import type { BookLevel, BookView, OwnOrderRef } from './plan-types';
 import type { Hex } from './types';
 import { pow10 } from './units';
+import { readDecimalText } from './number-text';
 
 /** A non-negative exact rational. `den` > 0. */
 export interface Rational { num: bigint; den: bigint }
@@ -58,16 +59,16 @@ export const mulRational = (a: Rational, b: Rational): Rational => reduce({ num:
 export const ceilDivBig = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
 
 /**
- * Parses a plain non-negative decimal such as "0.052" or "12" into an exact rational. Exponents
- * like "1e3" and other text give null.
+ * Parses a plain non-negative decimal such as "0.052" or "12" into an exact rational, by the rule
+ * of typed numbers (kob/number-text.ts). A comma is refused, never dropped ("1,5" is not 15).
+ * Exponents like "1e3" and other text give null.
  */
 export function parseDecimal(text: string): Rational | null {
-  const s = (text ?? '').trim().replace(/,/g, '');
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(s);
-  if (!m || (m[1] === '' && (m[2] ?? '') === '')) return null;
-  const frac = m[2] ?? '';
+  const r = readDecimalText(text);
+  if (!r.ok) return null;
+  const { frac } = r;
   if (frac.length > 36) return null;
-  const num = BigInt((m[1] || '0') + frac);
+  const num = BigInt(r.whole + frac);
   return reduce({ num, den: pow10(frac.length) });
 }
 

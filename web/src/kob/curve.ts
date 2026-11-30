@@ -11,6 +11,7 @@ import { parseDecimal } from './issue';
 import type { PlanIssue } from './plan-types';
 import type { CurveAskState, I64 } from './types';
 import { KobError, type KobWasm } from './wasm';
+import { readSmallWhole } from './number-text';
 
 /**
  * The UI defaults (spec §7). They are 100 levels, 10,000 KAS if sold out, a last level 5x the
@@ -503,11 +504,11 @@ export function parseSale(f: SaleForm, share: bigint | null, decimals: number): 
   const shape: CurveShape = f.mode === 'curve' && f.shape === 'chromatic' ? 'chromatic' : 'linear';
   let octaves = 0;
   if (shape === 'chromatic') {
-    octaves = /^\d$/.test(f.octaves.trim()) ? Number(f.octaves.trim()) : Number.NaN;
+    octaves = readSmallWhole(f.octaves, 1) ?? Number.NaN;
     if (!(octaves >= 1 && octaves <= CHROMATIC_MAX_OCTAVES)) issues.push(issue('sale.octaves.invalid', `Octaves is a whole number from 1 to ${CHROMATIC_MAX_OCTAVES}.`, 'octaves', { max: CHROMATIC_MAX_OCTAVES }));
     else levels = 12 * octaves + 1;
   } else if (f.mode === 'curve') {
-    levels = /^\d{1,4}$/.test(f.levels.trim()) ? Number(f.levels.trim()) : Number.NaN;
+    levels = readSmallWhole(f.levels, 4) ?? Number.NaN;
     if (!(levels >= 1 && levels <= CURVE_MAX_LEVELS)) issues.push(issue('sale.levels.invalid', `Levels is a whole number from 1 to ${CURVE_MAX_LEVELS}.`, 'levels', { max: CURVE_MAX_LEVELS }));
     const m = parseDecimal(f.multiple, 3);
     if ('error' in m || m.value < 1000n) issues.push(issue('sale.multiple.invalid', 'The last level is at least the first (1 or more).', 'multiple'));
