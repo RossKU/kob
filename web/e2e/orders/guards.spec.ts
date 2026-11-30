@@ -142,7 +142,7 @@ test.describe('input validation', () => {
     await expect(amountError).toHaveText('At most 8 decimal places.');
     await expect(page.getByTestId('order-place')).toBeDisabled();
     await fillFields(page, { amount: 'abc' });
-    await expect(amountError).toHaveText('Enter a plain number.');
+    await expect(amountError).toHaveText('Enter a number with a dot as the decimal point, and no commas or spaces.');
     await fillFields(page, { amount: '-2' });
     await expect(amountError).toBeVisible();
     await expect(page.getByTestId('order-place')).toBeDisabled();
@@ -165,7 +165,7 @@ test.describe('input validation', () => {
     await expect(page.locator('.field:has([data-testid="order-price"]) .field-error')).toHaveText('At most 8 decimal places.');
     await expect(page.getByTestId('order-place')).toBeDisabled();
     await fillFields(page, { price: 'abc' });
-    await expect(page.locator('.field:has([data-testid="order-price"]) .field-error')).toHaveText('Enter a plain number.');
+    await expect(page.locator('.field:has([data-testid="order-price"]) .field-error')).toHaveText('Enter a number with a dot as the decimal point, and no commas or spaces.');
     await fillFields(page, { price: '0' });
     await expect(page.locator('.field:has([data-testid="order-price"]) .field-error')).toHaveText('Must be greater than zero.');
     await expect(page.getByTestId('order-place')).toBeDisabled();

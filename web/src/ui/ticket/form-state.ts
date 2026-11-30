@@ -943,7 +943,11 @@ export function buildIntent(form: TicketForm, ctx: TicketCtx): BuildResult {
       const end = r.price('ladder.end');
       if (end !== undefined && intent !== null && end === (intent as { price?: bigint }).price) r.err('ladder.end', 'range');
     } else if (!r.has('ladder.pct')) r.err('ladder.pct', 'required');
-    else if (parseBps(r.raw('ladder.pct')) === null) r.err('ladder.pct', 'range');
+    else if (parseBps(r.raw('ladder.pct')) === null) {
+      // Text that is not a number (such as "1,5") gets the format message, not the range one.
+      const text = readDecimalText(r.raw('ladder.pct'));
+      r.err('ladder.pct', text.ok ? 'range' : text.error === 'negative' ? 'negative' : 'format');
+    }
   }
 
   if (r.errors.length > 0 || intent === null) return { intent: null, errors: r.errors };

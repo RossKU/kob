@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { t } from '../../i18n';
 import { planOrder } from '../../kob/plan';
 import { errors } from '../../kob/plan-types';
 import { CTX, TOKEN, form, ticketEnv } from './ticket-fixtures';
@@ -105,6 +106,11 @@ describe('limit ladder in the form', () => {
     expect(errs(buy({ 'ladder.levels': '' }))).toEqual(['ladder.levels:required']);
     expect(errs(buy({ 'ladder.pct': '' }))).toEqual(['ladder.pct:required']);
     expect(errs(buy({ 'ladder.pct': '0' }))).toEqual(['ladder.pct:range']);
+    expect(errs(buy({ 'ladder.pct': '1,5' }))).toEqual(['ladder.pct:format']);
+    // the format message says what to type
+    expect(t('ticket.err.format')).toBe('Enter a number with a dot as the decimal point, and no commas or spaces.');
+    expect(errs(buy({ 'ladder.pct': '-1' }))).toEqual(['ladder.pct:negative']);
+    expect(errs(buy({ 'ladder.pct': '100' }))).toEqual(['ladder.pct:range']);
     expect(errs(buy({ 'ladder.pct': '', 'ladder.end': '2.0' }))).toEqual([]);
     expect(errs(buy({ 'ladder.end': '2.3' }))).toEqual(['ladder.end:range']);
     // off: nothing of it is checked

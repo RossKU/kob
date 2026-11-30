@@ -450,7 +450,7 @@ export default {
   'ticket.unit.seconds': 's',
   'ticket.unit.minutes': 'min',
   'ticket.err.required': 'This field is required.',
-  'ticket.err.format': 'Enter a plain number.',
+  'ticket.err.format': 'Enter a number with a dot as the decimal point, and no commas or spaces.',
   'ticket.err.precision': 'At most {decimals} decimal places.',
   'ticket.err.positive': 'Must be greater than zero.',
   'ticket.err.range': 'This number is too large.',
