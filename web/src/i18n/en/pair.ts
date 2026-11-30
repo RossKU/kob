@@ -1,6 +1,5 @@
 export default {
   'pair.book.title': 'Pair book',
-  'pair.book.price': 'Price ({quote} per {base})',
   'pair.book.amount': 'Amount ({base})',
   'pair.book.total': 'Total ({quote})',
   'pair.book.pickAsk': 'Buy {base} at {price} {quote}',

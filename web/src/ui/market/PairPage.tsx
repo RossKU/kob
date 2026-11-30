@@ -414,7 +414,7 @@ export function PairPage(props: { base: string; quote: string }) {
             {unavailable ? <Banner tone="warn" data-testid="pair-book-unavailable" title={t('pair.book.unavailable')}>{t('pair.book.unavailableBody')}</Banner> : null}
             {book.data && !model ? <Banner tone="warn" data-testid="pair-book-mismatch">{t('pair.book.mismatch')}</Banner> : null}
             {indexer && (model ? !panelsOpen : book.loading && !book.data) ? (
-              <BookFrame head={{ price: t('pair.book.price', { base: unitOf(baseInfo), quote: unitOf(quoteInfo) }), size: t('pair.book.amount', { base: unitOf(baseInfo) }), total: t('pair.book.total', { quote: unitOf(quoteInfo) }) }} rows={bookRows} fitRef={bookFit} data-testid="pair-book-loading" />
+              <BookFrame head={{ price: t('market.book.price'), size: t('pair.book.amount', { base: unitOf(baseInfo) }), total: t('pair.book.total', { quote: unitOf(quoteInfo) }) }} rows={bookRows} fitRef={bookFit} data-testid="pair-book-loading" />
             ) : null}
             {panelsOpen && model && model.empty ? <p class="muted center" data-testid="pair-book-empty">{t('pair.book.empty')}</p> : null}
             {panelsOpen && model && !model.empty ? <PairBook model={model} rows={bookRows} fitRef={bookFit} base={unitOf(baseInfo)} quote={unitOf(quoteInfo)} last={statsModel.last} onPick={onPick} /> : null}

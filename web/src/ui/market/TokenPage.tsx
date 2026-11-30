@@ -336,8 +336,8 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
       dp: bookDp,
       tick: baseTick,
       labels: inverted
-        ? { price: t('market.book.priceIn', { unit: t('market.stats.unitOf', { base: 'KAS', quote: name }) }), size: t('market.book.sizeIn', { unit: 'KAS' }), total: t('market.book.totalIn', { unit: name }) }
-        : { price: t('market.book.priceIn', { unit: t('market.stats.unitOf', { base: name, quote: 'KAS' }) }), size: t('market.book.sizeIn', { unit: name }), total: t('market.book.totalIn', { unit: 'KAS' }) },
+        ? { price: t('market.book.price'), size: t('market.book.size'), total: t('market.book.total'), units: t('market.book.units', { size: 'KAS', total: name }) }
+        : { price: t('market.book.price'), size: t('market.book.size'), total: t('market.book.total'), units: t('market.book.units', { size: name, total: 'KAS' }) },
     }),
     [name, decimals, bookScale, bookDp, baseTick, inverted],
   );

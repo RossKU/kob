@@ -59,7 +59,7 @@
 .tk-available:disabled { cursor: default; text-decoration: none; }
 .tk-rounded { color: var(--warn); font-weight: 600; }
 .tk-advanced { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; background: var(--surface-2); }
-.tk-advanced summary { cursor: pointer; font-weight: 600; }
+.tk-advanced summary { cursor: pointer; font-weight: var(--fw-label, 600); }
 .tk-advanced-body { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 /* the replace dialog's red lines */
 .tk-issues ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -93,7 +93,7 @@
 .tk-row:last-child { border-bottom: 0; }
 .tk-row dt { color: var(--muted); font-size: 0.9rem; }
 .tk-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; }
-.tk-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tk-value { font-variant-numeric: tabular-nums; font-weight: var(--fw-num, 600); }
 .tk-detail { color: var(--muted); font-size: 0.85rem; }
 .tk-primary .tk-value { color: var(--primary); font-size: 1.05rem; }
 .tk-warn .tk-value { color: var(--warn); }
@@ -113,7 +113,7 @@
    text ("book covers only ...", the estimate with its bound) gives way at its left end (the dollars of the USD display, then an ellipsis); the whole line is its tooltip */
 .tk-total { display: flex; align-items: baseline; gap: 8px; min-height: 1.4rem; font-variant-numeric: tabular-nums; }
 .tk-total-label { flex: none; color: var(--muted); font-size: 0.85rem; }
-.tk-cost { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 0.3em; overflow: hidden; white-space: nowrap; font-size: 0.95rem; font-weight: 600; line-height: 1.4rem; }
+.tk-cost { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 0.3em; overflow: hidden; white-space: nowrap; font-size: 0.95rem; font-weight: var(--fw-head, 600); line-height: 1.4rem; }
 .tk-cost[data-empty] { color: var(--muted); font-weight: 400; }
 .tk-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tk-line-unit { flex: none; }

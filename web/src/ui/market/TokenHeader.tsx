@@ -6,7 +6,7 @@ import { formatUnits } from '../../kob/units';
 import { Amount, Badge, CopyText, KeyValueList, Section } from '../kit';
 import type { TokenInfo } from '../../kob/registry';
 import { KascovNote } from './KascovNote';
-import { KascovLink, programFactText, programTitle } from './ProgramNote';
+import { KascovLink, programFact, programTitle } from './ProgramNote';
 import { IdentityBlock } from './Fingerprint';
 import { LogoSection } from './LogoReport';
 import { MarketBar } from './MarketBar';
@@ -254,6 +254,9 @@ export function TokenDetails(props: { row: TokenRow; services: Pick<Services, 'r
   // The creator lock its verified declaration states. The page that shows the token asks for it,
   // and a known one is read here.
   const lock = useDeclaration(r.covenantId, false)?.lock ?? null;
+  // What the token's program is checked against (template matched, genesis checked or not): shown
+  // without a click. The program's name is in Details with the other technical rows.
+  const fact = programFact(props.checked ?? r);
   return (
     <div class="mkt-details" data-testid="token-details">
       <Section title={t('market.token.info')} class="mkt-card">
@@ -276,54 +279,68 @@ export function TokenDetails(props: { row: TokenRow; services: Pick<Services, 'r
             // The whole covenant id, the token's identity, with its copy button.
             { label: t('market.token.covenantId'), value: <CopyText value={r.covenantId} short={false} data-testid="token-covenant-id" /> },
             {
-              // The program chip, with the program line. Its tooltip gives the program as KOB pins
-              // it and where the decimals come from.
-              label: t('market.program.label'),
-              value: (
-                <span class="tk-program">
-                  <FamilyChip row={named} note={programTitle(named)} />
-                  <span data-testid="token-program">{programFactText(props.checked ?? r)}</span>
-                </span>
-              ),
+              label: t('market.token.verification'),
+              value: fact.basis ? <span data-testid="token-verification">{t(`market.program.basis.${fact.basis}`)}</span> : null,
+              show: fact.basis !== null,
             },
-            {
-              label: t('market.token.issuance'),
-              value: (
-                <span data-testid="token-issuance">
-                  {t(minter?.kind === 'zk' ? 'market.issuance.zkBridge' : 'market.issuance.bridge')}{' '}
-                  <span class="small muted" data-testid="token-issuance-source">{t(minter?.kind === 'zk' ? 'market.issuance.zkNote' : 'market.issuance.federatedNote')}</span>
-                </span>
-              ),
-              show: bridge,
-            },
-            {
-              label: t('market.token.creatorLock'),
-              value: lock ? <span title={rowTimeTitle(Number(lock.until))} data-testid="token-creator-lock">{creatorLockText(lock, r.decimals, r.ticker, r.info?.extensionCommitment ?? r.index?.extension_commitment ?? null)}</span> : null,
-              show: !!lock,
-            },
-            { label: t('market.token.decimals'), value: r.decimals ?? '-' },
-            {
-              label: t('market.token.scale'),
-              // The standard scale is 10^decimals, at most 10^9. A token of more than 9 decimals
-              // quotes per a part of a token.
-              value:
-                r.scale === null
-                  ? '-'
-                  : r.decimals !== null && r.scale !== 10n ** BigInt(r.decimals)
-                    ? t('market.token.scaleValuePart', { part: formatUnits(r.scale, r.decimals), ticker: r.ticker || longId(r.covenantId) })
-                    : t('market.token.scaleValue', { ticker: r.ticker || longId(r.covenantId), decimals: r.decimals ?? (r.scale.toString().length - 1) }),
-              'data-testid': 'token-scale',
-            },
-            {
-              label: t('market.token.tick'),
-              value: r.tick !== null ? <Amount kind="kas" value={r.tick} unit={t('market.token.perToken', { ticker: r.ticker })} /> : '-',
-              'data-testid': 'token-tick',
-              show: r.tick !== null, // an unknown tick is no row, not a dash
-            },
-            { label: t('market.token.powers'), value: <span data-testid="token-powers">{r.powers.map(powerName).join(', ')}</span>, show: r.powers.length > 0 },
-            { label: t('market.token.openOrders'), value: r.openAsks !== null ? t('market.token.openOrdersValue', { asks: r.openAsks, bids: r.openBids ?? 0 }) : t('market.token.openOrdersUnknown'), show: r.index !== null },
           ]}
         />
+        {/* the standard, the scale, the tick and the other technical rows: folded, closed by default */}
+        <details class="mkt-details-more" data-testid="token-details-more">
+          <summary>{t('common.details')}</summary>
+          <KeyValueList
+            compact
+            items={[
+              {
+                // The program chip, with the program line. Its tooltip gives the program as KOB pins
+                // it and where the decimals come from.
+                label: t('market.program.label'),
+                value: (
+                  <span class="tk-program">
+                    <FamilyChip row={named} note={programTitle(named)} />
+                    <span data-testid="token-program">{fact.name}</span>
+                  </span>
+                ),
+              },
+              {
+                label: t('market.token.issuance'),
+                value: (
+                  <span data-testid="token-issuance">
+                    {t(minter?.kind === 'zk' ? 'market.issuance.zkBridge' : 'market.issuance.bridge')}{' '}
+                    <span class="small muted" data-testid="token-issuance-source">{t(minter?.kind === 'zk' ? 'market.issuance.zkNote' : 'market.issuance.federatedNote')}</span>
+                  </span>
+                ),
+                show: bridge,
+              },
+              {
+                label: t('market.token.creatorLock'),
+                value: lock ? <span title={rowTimeTitle(Number(lock.until))} data-testid="token-creator-lock">{creatorLockText(lock, r.decimals, r.ticker, r.info?.extensionCommitment ?? r.index?.extension_commitment ?? null)}</span> : null,
+                show: !!lock,
+              },
+              { label: t('market.token.decimals'), value: r.decimals ?? '-' },
+              {
+                label: t('market.token.scale'),
+                // The standard scale is 10^decimals, at most 10^9. A token of more than 9 decimals
+                // quotes per a part of a token.
+                value:
+                  r.scale === null
+                    ? '-'
+                    : r.decimals !== null && r.scale !== 10n ** BigInt(r.decimals)
+                      ? t('market.token.scaleValuePart', { part: formatUnits(r.scale, r.decimals), ticker: r.ticker || longId(r.covenantId) })
+                      : t('market.token.scaleValue', { ticker: r.ticker || longId(r.covenantId), decimals: r.decimals ?? (r.scale.toString().length - 1) }),
+                'data-testid': 'token-scale',
+              },
+              {
+                label: t('market.token.tick'),
+                value: r.tick !== null ? <Amount kind="kas" value={r.tick} unit={t('market.token.perToken', { ticker: r.ticker })} /> : '-',
+                'data-testid': 'token-tick',
+                show: r.tick !== null, // an unknown tick is no row, not a dash
+              },
+              { label: t('market.token.powers'), value: <span data-testid="token-powers">{r.powers.map(powerName).join(', ')}</span>, show: r.powers.length > 0 },
+              { label: t('market.token.openOrders'), value: r.openAsks !== null ? t('market.token.openOrdersValue', { asks: r.openAsks, bids: r.openBids ?? 0 }) : t('market.token.openOrdersUnknown'), show: r.index !== null },
+            ]}
+          />
+        </details>
       </Section>
       {bridge ? <BridgeCustodyNote minter={minter} /> : null}
       <TokenStatusDetails row={props.checked ?? r} services={props.services} note={props.note} />

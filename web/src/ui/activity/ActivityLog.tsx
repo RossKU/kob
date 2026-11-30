@@ -21,7 +21,7 @@ import type { PairFillsView } from '../../data/indexer-types';
 import { t } from '../../i18n';
 import { longId, tickerUnit } from '../../kob/registry';
 import type { Hex } from '../../kob/types';
-import { EmptyState, ErrorBanner, Section, SortButton, ariaSortOf, scaledUnits, sortBy, useSlideIndicator, useSortState, type SortColumn, type SortValue } from '../kit';
+import { EmptyState, ErrorBanner, HelpTip, Section, SortButton, ariaSortOf, scaledUnits, sortBy, useSlideIndicator, useSortState, type SortColumn, type SortValue } from '../kit';
 import { ListPager, RowsControl, showListStart } from '../market/ListPaging';
 import { pageWindow, type ListPageSize } from '../market/market-list';
 import { useHeldUntil, useListPage, useListPageSize, useRising } from '../market/use-market-list';
@@ -396,8 +396,25 @@ function ActivityLogView(props: ActivityLogProps) {
   );
 
   const legendKinds = ALL_KINDS.filter((k) => AVAILABLE_KINDS.includes(k));
+  // What the row icons and the confirmation marks mean: behind the "?" next to the heading, not a row under the list.
+  const help = (
+    <HelpTip label={t('activity.legend')} data-testid="activity-help">
+      <div class="act-legend" aria-label={t('activity.legend')} data-testid="activity-legend">
+        {legendKinds.flatMap((k) =>
+          k === 'fill'
+            ? [
+                <span key="fb"><KindIcon kind="fill" side="buy" small />{t('activity.legend.fillBuy')}</span>,
+                <span key="fs"><KindIcon kind="fill" side="sell" small />{t('activity.legend.fillSell')}</span>,
+              ]
+            : [<span key={k}><KindIcon kind={k} small />{t(`activity.legend.${k}`)}</span>],
+        )}
+        <span><i class="act-pie" style="--p:40" aria-hidden="true" />{t('activity.legend.confirming', { total: SETTLE_DAA })}</span>
+        <span><span class="act-ok" aria-hidden="true">{'✓'}</span>{t('activity.legend.settled')}</span>
+      </div>
+    </HelpTip>
+  );
   return (
-    <Section title={title} actions={tools} class="act" data-testid={props['data-testid'] ?? 'activity'}>
+    <Section title={title} help={help} actions={tools} class="act" data-testid={props['data-testid'] ?? 'activity'}>
       <ErrorBanner error={data.rows.length ? null : data.error} title={t('activity.error')} onRetry={data.retry} data-testid="activity-error" />
       <div class="act-log" ref={listRef} role="table" aria-label={t('activity.tableLabel')} data-testid="activity-list" data-count={rowsShown ? shown.length : 0} data-held={held ? 'true' : 'false'}>
         {/* where the log is two lines per row (no header), the same sort is a control above the rows */}
@@ -468,18 +485,6 @@ function ActivityLogView(props: ActivityLogProps) {
             </a>
           ) : null}
         </span>
-      </div>
-      <div class="act-legend" aria-label={t('activity.legend')} data-testid="activity-legend">
-        {legendKinds.flatMap((k) =>
-          k === 'fill'
-            ? [
-                <span key="fb"><KindIcon kind="fill" side="buy" small />{t('activity.legend.fillBuy')}</span>,
-                <span key="fs"><KindIcon kind="fill" side="sell" small />{t('activity.legend.fillSell')}</span>,
-              ]
-            : [<span key={k}><KindIcon kind={k} small />{t(`activity.legend.${k}`)}</span>],
-        )}
-        <span><i class="act-pie" style="--p:40" aria-hidden="true" />{t('activity.legend.confirming', { total: SETTLE_DAA })}</span>
-        <span><span class="act-ok" aria-hidden="true">{'✓'}</span>{t('activity.legend.settled')}</span>
       </div>
     </Section>
   );

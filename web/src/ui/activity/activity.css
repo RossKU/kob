@@ -19,7 +19,7 @@
 .act-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .act-seg { position: relative; isolation: isolate; display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
 .act-seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 10px; font: inherit; font-size: 0.8rem; cursor: pointer; min-height: 28px; border-radius: 999px; position: relative; z-index: 1; }
-.act-seg button[aria-pressed='true'] { color: var(--text); font-weight: 600; }
+.act-seg button[aria-pressed='true'] { color: var(--text); font-weight: var(--fw-ctl, 600); }
 .act-seg .slide-ind { z-index: 0; border-radius: 999px; background: var(--surface-3); } /* the pressed option's pill is the sliding mark (kit/slide-indicator.ts, `.slide-ind` in styles.css) */
 .act-seg button:focus-visible, .act-ib:focus-visible, .act-new:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 1px; }
 .act-kinds { display: inline-flex; gap: 6px; }
@@ -91,15 +91,15 @@ a.act-row:focus-visible { outline: 2px solid var(--focus, var(--primary)); outli
 .act-mk .tk-icon { --tk-size: 22px; }
 .act-sl { color: var(--muted); margin: 0 1px; font-size: 0.8rem; }
 .act-more { color: var(--muted); font-size: 0.72rem; margin-left: 3px; flex: none; }
-.act-txm { display: none; min-width: 0; margin-left: 8px; font-family: var(--mono); color: var(--link); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.act-c-tx { font-family: var(--mono); color: var(--link); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act-txm { display: none; min-width: 0; margin-left: 8px; font-family: var(--mono); color: var(--muted); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act-c-tx { font-family: var(--mono); color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the order owners: one address takes the cell, two ("A ⇄ B") share it, each ending in an ellipsis */
 .act-c-who { display: flex; align-items: center; gap: 6px; font-family: var(--mono); color: var(--muted); font-size: 0.78rem; white-space: nowrap; overflow: hidden; }
 .act-w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .act-sep, .act-tag { flex: none; font-style: normal; }
 .act-sep { color: var(--muted); }
 .act-tag { font-family: var(--font); font-size: 0.72rem; color: var(--muted); }
-.act-c-amt b { font-weight: 600; }
+.act-c-amt b { font-weight: var(--fw-num, 600); }
 .act-c-amt.act-buy b { color: var(--buy); }
 .act-c-amt.act-sell b { color: var(--sell); }
 .act-c-amt b, .act-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -157,7 +157,8 @@ a.act-row:focus-visible { outline: 2px solid var(--focus, var(--primary)); outli
 
 .act-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; padding-top: 8px; }
 .act-foot-r { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.act-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 0.76rem; color: var(--muted); }
+/* the legend of the icons, inside the heading's "?" panel: one entry per line */
+.act-legend { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }
 .act-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* the kit's empty state inside the log keeps the height of a few rows, so the card does not collapse when the filters hide everything */

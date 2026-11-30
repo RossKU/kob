@@ -289,7 +289,8 @@ export interface BookView {
   asks: BookRowView[];
   /** Best first. */
   bids: BookRowView[];
-  head: { price: string; size: string; total: string };
+  /** `units`: what the Size and Total columns are in ("Size in TOKEN, total in KAS."), said behind the Size column's "?". */
+  head: { price: string; size: string; total: string; units?: string };
   /** `title` is the whole price when `text` is rounded to the display decimals. */
   mid: { text: string; value: string; title?: string | null } | null;
   spread: { text: string; pct: string | null; title?: string | null } | null;
@@ -310,7 +311,7 @@ export interface BookViewCtx {
    */
   tick?: bigint | null;
   /** i18n of the header cells. */
-  labels: { price: string; size: string; total: string };
+  labels: { price: string; size: string; total: string; units?: string };
 }
 
 const plain = (r: Rational, dp: number): string => ratioText(r, dp, '');

@@ -11,7 +11,6 @@
 // fills the pair ticket's price only, and the ticket keeps its side. The price is rounded for the
 // clicked side.
 import { t } from '../../i18n';
-import { unitParts } from '../kit';
 import { spreadLine, type PairBookModel, type PairLevelRow } from './pair-model';
 
 export interface PairBookProps {
@@ -74,9 +73,9 @@ export function PairBook(props: PairBookProps) {
   return (
     <div class="book ob pair-book tk-in" data-testid="pair-book" style={props.rows ? { '--ob-rows': String(props.rows) } : undefined}>
       <div class="ob-head" aria-hidden="true">
-        <span>{unitParts(t('pair.book.price', { base: props.base, quote: props.quote }))}</span>
-        <span>{t('pair.book.amount', { base: props.base })}</span>
-        <span>{t('pair.book.total', { quote: props.quote })}</span>
+        <span><span class="ob-head-text">{t('market.book.price')}</span></span>
+        <span><span class="ob-head-text">{t('pair.book.amount', { base: props.base })}</span></span>
+        <span><span class="ob-head-text">{t('pair.book.total', { quote: props.quote })}</span></span>
       </div>
       <div class="book-side book-asks" ref={props.fitRef} data-testid="pair-book-asks">
         {[...m.asks].reverse().map((r, i) => (

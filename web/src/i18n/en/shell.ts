@@ -22,6 +22,7 @@ export default {
   'shell.frame.link': 'Open KOB on its own',
   'shell.wallet.connect': 'Connect {wallet}',
   'shell.wallet.connectShort': 'Connect',
+  'shell.wallet.connectWallet': 'Connect wallet',
   'shell.wallet.chooseTitle': 'Connect a wallet',
   'shell.wallet.connectKey': 'Private key',
   'shell.wallet.install': 'Install {wallet}',

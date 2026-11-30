@@ -9,7 +9,7 @@
 // It is kept 16 px inside the window's sides, under the button, or above it when there is no room
 // below, and it follows the button on a scroll.
 import type { ComponentChildren } from 'preact';
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../i18n';
 
 export interface HelpTipProps {
@@ -23,6 +23,12 @@ export interface HelpTipProps {
   /** The button's test id. The panel's is `<id>-panel`. */
   'data-testid'?: string;
   class?: string;
+  /**
+   * The hint is about a limitation that is in play now (the book shows an estimated size). The
+   * first time it turns true the "?" flashes once, yellow, as a changed price does. No banner or row
+   * is added for it.
+   */
+  flash?: boolean;
 }
 
 const GUTTER = 16;
@@ -34,6 +40,14 @@ export function HelpTip(props: HelpTipProps) {
   const id = `help-${useId()}`;
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  // Once per "?": the first time its hint becomes relevant.
+  const flashed = useRef(false);
+  const [flashing, setFlashing] = useState(false);
+  useEffect(() => {
+    if (!props.flash || flashed.current) return;
+    flashed.current = true;
+    setFlashing(true);
+  }, [props.flash]);
 
   // A layout effect, so it is placed and listening in the frame the panel appears. An Escape or a
   // tap right after the click is not lost.
@@ -94,7 +108,9 @@ export function HelpTip(props: HelpTipProps) {
       <button
         type="button"
         ref={button}
-        class={`help-tip${props.class ? ` ${props.class}` : ''}`}
+        class={`help-tip${props.class ? ` ${props.class}` : ''}${flashing ? ' help-flash' : ''}`}
+        onAnimationEnd={() => setFlashing(false)}
+        data-flash={flashed.current ? 'done' : undefined}
         aria-label={t('common.helpAbout', { topic: props.label })}
         aria-expanded={open ? 'true' : 'false'}
         aria-controls={id}

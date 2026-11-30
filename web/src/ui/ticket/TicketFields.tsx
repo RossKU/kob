@@ -180,6 +180,9 @@ export function TicketFields(props: TicketFieldsProps) {
   };
   /** The unit of an amount box: KAS in a `kas` form, else the token. */
   const amountUnit = form.kas ? 'KAS' : ticker;
+  /** The suffix of a price box: the currency the price is typed in, KAS (a pair: its quote token; inverted: the token). The whole unit is its title. */
+  const priceUnitShort = props.flip ? props.flip.name : props.quoteTicker ?? 'KAS';
+  const priceUnitTitle = props.flip ? t('ticket.unit.per', { unit: props.flip.name, per: 'KAS' }) : t('ticket.unit.per', { unit: props.quoteTicker ?? 'KAS', per: ticker });
   const errOf = (id: string) => props.errors.find((e) => e.field === id);
   // What the user typed in an inverted price box (the form's own text is the converted native
   // price). It is kept while it still produces the form's text.
@@ -196,7 +199,7 @@ export function TicketFields(props: TicketFieldsProps) {
       disabled
       readOnly
       data-testid="order-price-market"
-      suffix={<span class="tk-suffix"><span class="tk-unit">{unitParts(props.flip ? t('ticket.unit.per', { unit: props.flip.name, per: 'KAS' }) : t('ticket.unit.per', { unit: props.quoteTicker ?? 'KAS', per: ticker }))}</span></span>}
+      suffix={<span class="tk-suffix"><span class="tk-unit" title={priceUnitTitle}>{priceUnitShort}</span></span>}
     />
   );
   const fieldOf = (id: string): ComponentChildren => {
@@ -331,7 +334,8 @@ export function TicketFields(props: TicketFieldsProps) {
           // "TOKEN / KAS", because that reads as tokens per KAS. A pair prices in its quote token
           // B, and a tip is KAS on every market.
           const quote = spec.kind === 'tip' ? 'KAS' : props.quoteTicker ?? 'KAS';
-          suffix = <span class="tk-unit">{unitParts(flipped ? t('ticket.unit.per', { unit: flipped.name, per: 'KAS' }) : props.flip ? t('ticket.flip.tipUnit', { name: props.flip.name }) : t('ticket.unit.per', { unit: quote, per: ticker }))}</span>;
+          // A price box says only the currency typed (the market bar names the whole unit once for the page). A tip or a distance keeps its whole unit.
+          suffix = spec.kind === 'price' ? <span class="tk-unit" title={priceUnitTitle}>{priceUnitShort}</span> : <span class="tk-unit">{unitParts(props.flip ? t('ticket.flip.tipUnit', { name: props.flip.name }) : t('ticket.unit.per', { unit: quote, per: ticker }))}</span>;
           if (props.flip && spec.kind === 'tip' && value !== '') {
             const f = props.flip;
             const tipR = parseDecimal(value);

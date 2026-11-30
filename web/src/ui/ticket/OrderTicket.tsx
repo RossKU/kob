@@ -15,6 +15,7 @@ import { followWitness } from '../../kob/chain-present';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { NO_FLASH, dustLineOf, nextDustFlash, wouldBeDust, type DustFlash } from './dust-hint';
 import { HelpToggle } from './HelpToggle';
+import { ConnectBar } from '../shell/WalletButton';
 import { useServices, useWallet } from '../../app/context';
 import { kasTitleOf, sompiToUsd, usdTextFit } from '../../app/fiat';
 import { useFiat } from '../../app/use-fiat';
@@ -1024,8 +1025,8 @@ export function OrderTicket(props: OrderTicketProps) {
   // disappears there on a tick and the button never moves. The final confirmation shows the
   // order's terms.
   const reasons: Reason[] = [];
-  if (!wallet.info) reasons.push({ code: 'wallet', text: t('ticket.need.wallet'), kind: 'need' });
-  else if (wallet.networkMismatch) reasons.push({ code: 'network', text: t('ticket.need.network', { wallet: wallet.info.network, app: services.config.network }), kind: 'need' });
+  // No wallet: the button itself is "Connect wallet" (below), with no sentence of its own.
+  if (wallet.info && wallet.networkMismatch) reasons.push({ code: 'network', text: t('ticket.need.network', { wallet: wallet.info.network, app: services.config.network }), kind: 'need' });
   if (enabled && envError) reasons.push({ code: 'env', text: t(`ticket.need.env.${envSource ?? 'other'}`), kind: 'need', action: 'retry', raw: envError });
   if (crash) reasons.push({ code: 'crash', text: t('ticket.need.crash'), kind: 'need', raw: crash });
   // What the ticket is still reading, named. The order cannot be placed before, and it is the
@@ -1073,7 +1074,7 @@ export function OrderTicket(props: OrderTicketProps) {
   // first ("Enter an amount", the first missing field).
   const firstEmpty = isIncomplete(built.errors) ? built.errors.find((e) => e.code === 'required') : undefined;
   const enterText = !canPlace && !busy && reasons.length === 0 && firstEmpty ? enterTextOf(firstEmpty.field, form.type, inverted) : null;
-  if (!canPlace && !busy && reasons.length === 0 && !enterText) reasons.push({ code: 'checking', text: t(pendingShown || pending ? 'ticket.pending' : 'ticket.need.checking'), kind: 'need' });
+  if (wallet.info && !canPlace && !busy && reasons.length === 0 && !enterText) reasons.push({ code: 'checking', text: t(pendingShown || pending ? 'ticket.pending' : 'ticket.need.checking'), kind: 'need' });
   // An order worth less than the minimum order value is never listed, so it never fills and locks
   // its funds until cancelled. The order can still be placed, so this is a warning, said here
   // before the click. The final confirmation says it again as a callout. It applies only to a plain
@@ -1373,6 +1374,8 @@ export function OrderTicket(props: OrderTicketProps) {
       <SendStatusToast sender={sender} lead={ladderLead} only="submitted" data-testid="order-status" />
       {deliveryHelp && delivery ? <DeliveryHelp selected={delivery} onClose={() => setDeliveryHelp(false)} /> : null}
       {merge.card}
+      {/* no wallet: the primary button connects one, the header's Connect in the ticket's place; connected, it places the order */}
+      {!wallet.info ? <ConnectBar ticket /> : (
       <Button
         variant="primary" block class="tk-place" data-side={form.side} onClick={() => (mergeFirst ? merge.start() : void place())} disabled={!(canPlace || mergeFirst) || !!sellAfterMerge}
         loading={placing || merge.running || !!sellAfterMerge} data-testid="order-place" data-state={placing ? 'placing' : mergeFirst ? 'merge' : undefined} {...(mergeFirst ? { title: merge.hint } : {})}
@@ -1381,6 +1384,7 @@ export function OrderTicket(props: OrderTicketProps) {
           {busyText ?? enterText ?? (mergeFirst ? merge.action : t('ticket.place', { side: sideName, type: typeName }))}
         </span>
       </Button>
+      )}
       </div>
     </section>
   );

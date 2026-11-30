@@ -112,7 +112,7 @@ body:has(.market-page) .container { max-width: none; }
 /* ------------------------------------------------------------------ token title bar */
 
 .mkt-title { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-.mkt-title .token-name { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.01em; }
+.mkt-title .token-name { font-size: 1.35rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; }
 .mkt-title .mkt-name { color: var(--muted); }
 
 /* ------------------------------------------------------------------ market bar (MarketBar.tsx): the pair and the 24 h figures in one row */
@@ -134,7 +134,7 @@ body:has(.market-page) .container { max-width: none; }
 /* a long ticker, or wide fonts on a narrow phone, cut the tickers (the whole name is the face's title) instead of pushing the flip, the star and Live past the bar */
 .mkt-bar .pair-select, .mkt-bar .asset-select { min-width: 0; overflow: hidden; }
 .mkt-bar .asset-select-face { white-space: nowrap; }
-.mkt-bar .pair-select { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.01em; align-items: center; }
+.mkt-bar .pair-select { font-size: 1.15rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; align-items: center; }
 .mkt-bar .asset-select-face { align-items: center; }
 .mkt-bar .flip-btn { min-height: 30px; }
 .mkt-bar-risk { display: inline-flex; flex: none; }
@@ -147,7 +147,7 @@ body:has(.market-page) .container { max-width: none; }
 .mkt-stats { display: flex; align-items: stretch; width: max-content; min-width: 100%; }
 .mkt-stat { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; flex: none; padding: 0 14px; border-left: 1px solid var(--border); }
 .mkt-stat-label { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
-.mkt-stat-value { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 0.95rem; line-height: 1.35; white-space: nowrap; }
+.mkt-stat-value { font-variant-numeric: tabular-nums; font-weight: var(--fw-num, 600); font-size: 0.95rem; line-height: 1.35; white-space: nowrap; }
 .mkt-stat-last .mkt-stat-value { font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
 .mkt-stat-last .mkt-stat-unit { font-size: 0.74rem; color: var(--muted); font-weight: 500; margin-left: 6px; }
 .mkt-stat-last + .mkt-stat { border-left: 0; padding-left: 0; }
@@ -198,7 +198,7 @@ body:has(.market-page) .container { max-width: none; }
 .chart-size { flex: none; }
 .chart-intervals { display: inline-flex; gap: 2px; background: var(--surface-2); border-radius: 999px; padding: 2px; }
 .chart-intervals button {
-  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: var(--fw-ctl, 600); padding: 3px 10px; border-radius: 999px; cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
 .chart-intervals button:hover { color: var(--text); }
@@ -207,7 +207,7 @@ body:has(.market-page) .container { max-width: none; }
 .chart-tools { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border-radius: 999px; padding: 2px; }
 .chart-tools button {
   display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent;
-  color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+  color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: var(--fw-ctl, 600); cursor: pointer;
 }
 .chart-tools button:hover:not(:disabled):not([aria-disabled='true']) { color: var(--text); }
 .chart-tools button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
@@ -273,16 +273,15 @@ body:has(.market-page) .container { max-width: none; }
 @media (max-width: 759px) {
   .chart-legend { font-size: 0.72rem; }
   .chart-ohlc > span { margin-right: 8px; }
-  .chart-legend > .chart-unit { display: none; }
 }
 .chart-vol-unit { margin-left: 3px; opacity: 0.8; }
 /* the optional kascov.io price: after the read-out, muted like the rest of the legend, never cut (the read-out gives way) */
 .chart-legend > .chart-kascov { flex: none; margin-right: 10px; white-space: nowrap; }
-.chart-legend b { font-weight: 600; color: var(--text); margin-left: 3px; }
+.chart-legend b { font-weight: var(--fw-num, 600); color: var(--text); margin-left: 3px; }
 .chart-legend .tone-up b { color: var(--buy); }
 .chart-legend .tone-down b { color: var(--sell); }
-/* the unit of the price ("KAS per TUSD"): the last item of the legend, smaller and softer than the numbers */
-.chart-legend > .chart-unit { flex: none; font-size: 0.72rem; opacity: 0.8; white-space: nowrap; }
+/* the unit of the price ("KAS per TUSD"): the market bar names it once for the page, so the legend keeps it in the DOM only, never drawn */
+.chart-legend > .chart-unit { display: none; }
 .chart-overlay { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; }
 
 /* ------------------------------------------------------------------ depth chart */
@@ -338,10 +337,11 @@ body:has(.market-page) .container { max-width: none; }
 .ob-tools .picker-face-text { text-overflow: clip; } /* the step is never cut to an ellipsis: its labels are short (the display step and three decades) and the face holds the longest of them */ /* a fixed width: the tick step it shows changes with the book and must not move the header */
 .book-tabbed .ob-tools .select { width: 6.5rem; } /* the switch, the step and the refresh share one line of the 320 px card */
 .ob-head, .ob .book-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
-.ob-head { padding: 2px 8px 4px; color: var(--muted); font-size: 0.74rem; height: 2.9em; overflow: hidden; } /* two lines of the column titles, whatever their text */
-/* the column titles carry their units ("Price (TICKER / KAS)"): they wrap instead of losing the unit to an ellipsis */
-.ob-head { align-items: end; }
-.ob-head > span { white-space: normal; overflow-wrap: break-word; min-width: 0; }
+.ob-head { padding: 2px 8px 4px; color: var(--muted); font-size: 0.74rem; height: 1.7em; overflow: hidden; } /* ONE line of column titles: the price's unit is the market bar's ("KAS per TICKER"), Size and Total keep their short unit */
+.ob-head { align-items: center; }
+.ob-head > span { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; min-width: 0; }
+.ob-head-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ob-head .help-tip { width: 16px; height: 16px; font-size: 0.66rem; }
 .ob-head > span { text-align: right; } /* every numeric column is right-aligned so the decimal points line up (fixed decimals per column) */
 /* a side is exactly its slots tall (levels, then blank slots): the block never grows or shrinks with the number of levels */
 .ob .book-side { position: relative; height: calc(var(--ob-rows, 12) * var(--ob-row-h, 21px)); overflow: hidden; }
@@ -354,7 +354,7 @@ body:has(.market-page) .container { max-width: none; }
 /* a finger: a level is a tap target (it fills the ticket), so the row is 36 px tall (review M-11; book-rows.ts shows fewer levels on a phone for it) */
 @media (pointer: coarse) { .ob { --ob-row-h: 36px; } }
 .ob .book-row > span { text-align: right; }
-.ob .book-row > span.book-price { text-align: right; font-weight: 600; }
+.ob .book-row > span.book-price { text-align: right; font-weight: var(--fw-num, 600); }
 .ob .book-bar { opacity: 1; }
 /* a level of a curve sell order (one order, many levels): three small steps at the row's left edge, its level in the row's title */
 .ob .book-curve { position: absolute; left: 1px; top: 50%; width: 3px; height: 3px; margin-top: 1px; background: var(--sell); box-shadow: 3px -3px 0 var(--sell), 0 -3px 0 var(--sell), 3px -6px 0 var(--sell); z-index: 1; pointer-events: none; }
@@ -393,9 +393,9 @@ body:has(.market-page) .container { max-width: none; }
 
 /* ---- pair view (token/token pair orders) */
 .pair-title { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
-.pair-title .pair-name { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.01em; }
-.mkt-title .pair-name { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.01em; }
-.mkt-title .pair-name + .token-name { font-size: 0.95rem; font-weight: 600; }
+.pair-title .pair-name { font-size: 1.35rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; }
+.mkt-title .pair-name { font-size: 1.5rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; }
+.mkt-title .pair-name + .token-name { font-size: 0.95rem; font-weight: var(--fw-label, 600); }
 /* the source of a level (review M-09): a 3 px bar at the row's left edge, never a chip on every row. direct: solid, in the text colour; entry: solid blue; via KAS (route): dashed, grey, and its price in italics */
 .pair-book .book-row { border-left: 3px solid transparent; padding-left: 5px; }
 .pair-book .pair-direct { border-left-color: var(--text); }
@@ -712,3 +712,14 @@ body:has(.market-page) .container { max-width: none; }
 .ml-filter-item .picker-check { min-width: 1em; text-align: center; }
 .ml-filter-clear { border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
 .ml-filter-clear .picker-label { font-weight: 400; color: var(--muted); }
+
+/* ---- the type of a market page (token and pair): normal weight almost everywhere, labels in the muted colour; bold is for the last price and the primary buttons. The rules
+   above and in styles.css read these weights with their old values as the fallback, so every other page keeps its type. The wallet's own orders under the grid are the
+   Portfolio's component and keep the Portfolio's type. */
+.market-page { --fw-label: 400; --fw-head: 500; --fw-ctl: 500; --fw-num: 400; --label-fg: var(--muted); }
+.market-page .mkt-area-mine { --fw-label: initial; --fw-head: initial; --fw-ctl: initial; --fw-num: initial; --label-fg: initial; }
+.ob-mid strong { font-weight: var(--fw-num, 700); }
+/* the token's technical rows (program, scale, tick, ...) behind "Details", closed by default (TokenHeader.tsx) */
+.mkt-details-more { margin-top: 8px; }
+.mkt-details-more > summary { width: max-content; cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+.mkt-details-more > .kv { margin-top: 6px; }

@@ -25,9 +25,9 @@
 // - On a touch screen (`pointer: coarse`) the drawing tools and the colours sit behind one "Draw"
 //   button that opens a small sheet. The intervals and Expand stay in the row.
 // - The legend is a row of its own above the plot, never over it. It shows the OHLC read-out with
-//   the volume and its unit, then the unit of the price. Its height never depends on the live
-//   values. The read-out is one line with an ellipsis, and the unit does not shrink. A phone drops
-//   the price unit, which the market bar names. A row that grew and shrank with every tick would
+//   the volume and its unit (the unit of the price is in the DOM, not drawn). Its height never depends on the live
+//   values. The read-out is one line with an ellipsis. The price unit is not drawn at any width (it
+//   stays in the DOM): the market bar names it once for the page. A row that grew and shrank with every tick would
 //   move everything below it.
 // - Prices are shown with the market's display decimals (the kit's price rule), on the axis, the
 //   crosshair and the legend alike.

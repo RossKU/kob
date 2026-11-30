@@ -152,8 +152,11 @@ export function WalletButton() {
  *
  * On a desktop the private key mode is reachable from Settings too. The key is typed into the
  * signer frame, never into this page.
+ *
+ * `ticket`: the order ticket's own button with no wallet connected. It stands where the ticket's
+ * submit button is, as wide, reads "Connect wallet" and does what the header's Connect does.
  */
-export function ConnectBar(props: { gate?: boolean } = {}) {
+export function ConnectBar(props: { gate?: boolean; ticket?: boolean } = {}) {
   const { config } = useServices();
   const w = useWallet();
   const narrow = useNarrow();
@@ -193,24 +196,27 @@ export function ConnectBar(props: { gate?: boolean } = {}) {
   // the page's own scripts find it by that name. The pages' gates (`gate`: the Portfolio's, the
   // Create token page's) are the same button and action, with their own test ids. The header's are
   // on the same page.
-  const testid = props.gate
+  const testid = props.ticket
+    ? 'ticket-connect'
+    : props.gate
     ? only ? `issue-connect-${only.id}` : choose ? 'issue-connect-choose' : 'issue-connect-local-key'
     : narrow ? 'wallet-connect' : only ? `wallet-connect-${only.id}` : choose ? 'wallet-connect' : 'wallet-connect-local-key';
 
   return (
-    <div class="wallet-actions" data-testid="wallet-connect-list" data-network={config.network}>
+    <div class={props.ticket ? 'tk-connect' : 'wallet-actions'} {...(props.ticket ? {} : { 'data-testid': 'wallet-connect-list' })} data-network={config.network}>
       <Button
-        small
+        small={!props.ticket}
+        block={props.ticket}
         variant="primary"
         // The one Connect of the app, the header's and the pages': the landing page's pill
         // (styles.css .btn-pill), the same size and colours in both themes.
         data-testid={testid}
         loading={w.connecting || waiting}
         onClick={onConnect}
-        class={noExtension && !supported ? 'btn-pill btn-off' : 'btn-pill'}
+        class={`${props.ticket ? 'tk-place' : 'btn-pill'}${noExtension && !supported ? ' btn-off' : ''}`}
         {...(noExtension && !supported ? { 'data-state': 'unavailable', title: t(keyAllowed ? 'signer.unsupported' : 'signer.mirrorOff') } : {})}
       >
-        {w.connecting || waiting ? t('shell.wallet.connecting') : t('shell.wallet.connectShort')}
+        {w.connecting || waiting ? t('shell.wallet.connecting') : t(props.ticket ? 'shell.wallet.connectWallet' : 'shell.wallet.connectShort')}
       </Button>
       {dialog === 'wallets' ? (
         <Modal title={t('shell.wallet.chooseTitle')} onClose={() => setDialog(null)} data-testid="wallet-dialog">

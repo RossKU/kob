@@ -260,10 +260,10 @@ small, .small { font-size: 0.85em; }
 .nav { display: flex; flex-wrap: nowrap; gap: 12px; min-width: 0; }
 .nav a {
   display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 7px; white-space: nowrap; border-radius: var(--ctl-r); text-decoration: none; color: var(--muted);
-  font-size: 14px; font-weight: 600;
+  font-size: 14px; font-weight: 400;
 }
 .nav a:hover { background: var(--surface-2); color: var(--text); }
-.nav a[aria-current='page'] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -2px 0 var(--primary); }
+.nav a[aria-current='page'] { background: var(--surface-2); color: var(--text); font-weight: 500; box-shadow: inset 0 -2px 0 var(--primary); }
 /* every header control is one height (the buttons, the tabs, the wallet chip); an icon button is square */
 .header .btn-sm { min-height: var(--ctl-h); padding: 0 12px; border-radius: var(--ctl-r); font-size: 14px; }
 /* the call to action (the landing page's "Open the app", the app's "Connect" in the header AND in a page: the Portfolio's, the Create token gate's): the landing page's solid
@@ -334,7 +334,8 @@ small, .small { font-size: 0.85em; }
 .status-lines { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.85rem; }
 .net-chip .dot { margin-right: 5px; width: 8px; height: 8px; flex: none; }
 .menu-nav { display: flex; flex-direction: column; gap: 2px; }
-.menu-nav a { padding: 10px 8px; border-radius: var(--radius-sm); text-decoration: none; color: var(--text); font-weight: 600; }
+.menu-nav a { padding: 10px 8px; border-radius: var(--radius-sm); text-decoration: none; color: var(--text); font-weight: 400; }
+.menu-nav a[aria-current='page'] { font-weight: 500; }
 .menu-nav a[aria-current='page'] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--primary); }
 .menu-row { display: flex; align-items: center; gap: 8px; }
 .menu-note { margin: 0; }
@@ -393,7 +394,7 @@ small, .small { font-size: 0.85em; }
 
 .section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px var(--gutter); min-width: 0; }
 .section-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.section-head h2, .section-head h3 { margin: 0; }
+.section-head h2, .section-head h3 { margin: 0; font-weight: var(--fw-head, 700); }
 /* a title with a subtitle and its actions stay one row (the subtitle wraps under the title, never the actions under both) */
 .section-head:has(.section-titles) { flex-wrap: nowrap; align-items: flex-start; }
 .section-titles { flex: 1 1 0; min-width: 0; }
@@ -412,14 +413,14 @@ small, .small { font-size: 0.85em; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
-  font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap;
+  font: inherit; font-weight: var(--fw-ctl, 600); cursor: pointer; text-decoration: none; white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .btn:hover:not(:disabled) { background: var(--surface-3); }
 /* the press: a hair smaller while the button is down (a scale does not touch the layout; the box in the flow stays) */
 .btn:active:not(:disabled):not([aria-disabled='true']) { transform: scale(0.97); }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
-.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-contrast); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-contrast); font-weight: 600; }
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .btn-danger { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
 .btn-danger:hover:not(:disabled) { background: var(--bad); color: var(--surface); }
@@ -461,7 +462,7 @@ small, .small { font-size: 0.85em; }
 /* ------------------------------------------------------------------ forms */
 
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.field > label, .field > .field-label-row > label, .field-label { font-weight: 600; font-size: 0.9rem; }
+.field > label, .field > .field-label-row > label, .field-label { font-weight: var(--fw-label, 600); font-size: 0.9rem; color: var(--label-fg, currentColor); }
 .field-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .input, .select, .textarea {
   width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -487,17 +488,20 @@ small, .small { font-size: 0.85em; }
 .picker-option-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
 .picker-option.is-active { background: var(--surface-3); }
 .picker-option[aria-disabled='true'] { color: var(--muted); cursor: default; }
-.picker-label { font-weight: 600; overflow-wrap: anywhere; }
+.picker-label { font-weight: var(--fw-label, 600); overflow-wrap: anywhere; }
 .picker-check { flex: none; font-style: normal; }
 .field-hint { color: var(--muted); font-size: 0.85rem; }
 .field-error { color: var(--bad); font-size: 0.85rem; font-weight: 600; }
 /* the "?" beside a label or a heading and its panel (kit/HelpTip.tsx): a small round button whose hit area is larger than its circle; the panel is fixed to the window */
 .field-label-help, .help-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.field-label-help > label { font-weight: 600; font-size: 0.9rem; }
+.field-label-help > label { font-weight: var(--fw-label, 600); font-size: 0.9rem; color: var(--label-fg, currentColor); }
 .help-title > h1, .help-title > h2, .help-title > h3 { margin: 0; }
 .help-tip { position: relative; flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; }
 .help-tip::after { content: ''; position: absolute; inset: -6px; }
 .help-tip:hover, .help-tip[aria-expanded='true'] { color: var(--text); border-color: var(--muted); background: var(--surface-2); }
+/* a ? whose hint has just become relevant (a limitation now in play: the book's first estimated size) flashes once: the confirmation's price flash (ui/confirm/send.css) */
+.help-tip.help-flash { animation: help-flash 1.2s ease-out; }
+@keyframes help-flash { from { background: var(--warn-bg); } to { background: transparent; } }
 .help-tip:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 1px; }
 @media (pointer: coarse) { .help-tip { width: 22px; height: 22px; font-size: 0.8rem; } .help-tip::after { inset: -7px -10px; } }
 .help-panel { position: fixed; z-index: 60; width: min(20rem, calc(100vw - 32px)); box-sizing: border-box; padding: 10px 12px; font-size: 0.85rem; font-weight: 400; line-height: 1.45; white-space: normal; text-align: left; overflow-wrap: anywhere; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
@@ -514,7 +518,7 @@ small, .small { font-size: 0.85em; }
    size and layout are untouched (the mark is absolutely positioned). `isolation` keeps that z-index inside the group. `data-tone` (Segmented.tsx) is the selected option's buy / sell colour */
 .segmented { position: relative; isolation: isolate; display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--surface-2); }
 .segmented button {
-  flex: 1 1 0; min-height: 36px; padding: 6px 16px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; border-radius: 999px;
+  flex: 1 1 0; min-height: 36px; padding: 6px 16px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-ctl, 600); cursor: pointer; border-radius: 999px;
   position: relative; z-index: 1;
 }
 .segmented button + button { border-left: 1px solid transparent; }
@@ -530,7 +534,7 @@ small, .small { font-size: 0.85em; }
 
 .tabs { position: relative; display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .tabs button {
-  background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+  background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; font: inherit; font-weight: var(--fw-ctl, 600); color: var(--muted); cursor: pointer;
 }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected='true'] { color: var(--text); }
@@ -547,7 +551,7 @@ small, .small { font-size: 0.85em; }
 .table-wrap { width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .table th, .table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.table th { font-weight: 600; color: var(--muted); font-size: 0.82rem; white-space: nowrap; background: var(--surface); }
+.table th { font-weight: var(--fw-head, 600); color: var(--muted); font-size: 0.82rem; white-space: nowrap; background: var(--surface); }
 .table .right, .table th.right { text-align: right; }
 .table td.right { font-variant-numeric: tabular-nums; }
 .table tbody tr:hover { background: var(--surface-2); }
@@ -679,7 +683,7 @@ body.modal-open { overflow: hidden; }
 
 /* ------------------------------------------------------------------ market */
 
-.token-name { font-weight: 700; }
+.token-name { font-weight: var(--fw-head, 700); }
 .lookalike-warning { border: 2px solid var(--bad); background: var(--bad-bg); color: var(--text); border-radius: var(--radius-sm); padding: 10px 12px; }
 .book { display: flex; flex-direction: column; }
 .book-side { display: flex; flex-direction: column; }
