@@ -125,9 +125,9 @@ and `GET /v1/tokens` reports `registry.source` and `registry.sha256` either way)
 The web bundle carries no network-dependent code (the browser build is the slim kob-wasm variant: no x402
 payer entry point); its defaults are `network: mainnet` and `./registry/tokens.json`, which `npm run build:release`
 ships in `dist/registry/` (the pinned file; a plain `npm run build` leaves the registry to the host). A hosting
-operator may set `config.json` next to the app (`indexerUrl`, `nodeUrl`, ...). The project's own hosting (Cloudflare Pages from
+operator may set `config.json` next to the app (`indexerUrl`, `nodeUrl`, ...). The project's own hosting (the static hosting, from
 `.github/workflows/deploy-pages.yml`, config from repository variables, post-deploy header and hash check, rollback) is
-`docs/ops/web-hosting.md`; its public read server (`kobd --indexer` behind Cloudflare Tunnel) is `docs/ops/chart-server.md`.
+`docs/ops/web-hosting.md`; its public read server (`kobd --indexer` behind the tunnel) is `docs/ops/chart-server.md`.
 
 The private-key signer frame pins the SHA-256 of the token table (covenant id, ticker, decimals) of `registry/tokens.json` at build time
 (`web/src/signer/table.ts`, audit 2026-10-30 G7). A deployment that serves another registry builds with `KOB_SIGNER_REGISTRY=<path to that file>`;
