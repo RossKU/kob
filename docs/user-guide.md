@@ -378,7 +378,9 @@ your transactions.
 **What the app cannot check for you.** Before you sign, the app asks the node about every order it is about to trade against, so an
 order the indexer invented cannot be traded. It cannot see an order the indexer left out: a market, close or streaming order starts
 from the best price the indexer shows, and a dishonest indexer could hide better ones. A limit order is not affected, because its
-price is the one you typed. If you do not want to rely on someone else's indexer, run your own Kaspa node and your own indexer
+price is the one you typed. For a token your wallet does not hold and no registry entry pins, its token program comes from the
+indexer: a wrong answer makes a buy order that can never fill, and what that costs is bounded by the network fee and the refund tip
+the confirmation shows. If you do not want to rely on someone else's indexer, run your own Kaspa node and your own indexer
 (`kobd --indexer`, [ops/executor-quickstart.md](ops/executor-quickstart.md)) and enter both under Settings, "Servers (advanced)".
 
 | You see | Meaning and what to do |
