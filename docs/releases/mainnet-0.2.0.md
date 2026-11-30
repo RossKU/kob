@@ -29,7 +29,9 @@ Indexers and executors first, then wallets and bots (`docs/ops/release.md` 7).
    `0.2.0`, `<commit>`, payload `4` and `<16 hex>`.
 3. Then the web app, `kob` and bots.
 
-An older indexer does not list what new wallets write (for example curve orders and the token genesis record).
+An older indexer does not list what new wallets write (for example curve orders and the token genesis record), nor any
+order under this release's templates, and upgrading it later does not bring those orders back (*Template generation*,
+below).
 
 ## Operator changes
 
@@ -173,20 +175,24 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 
 ### Template generation
 
-- `template_generation` of this release: `<16 hex>`.
-- **The generation changes.** No order template has changed since the TN10 switch of 2026-11-18 (generation
-  `113cd9b8b119cdaf`), but the generation now also hashes the automatic creator-lock template (KobLockAuto,
-  `crates/kobd/src/version.rs`), so this release has a new value. **Every executor and indexer must run the release build (a
-  roll is required)**, on TN10 too: a build with the old generation is not the release (its `/v1/health` and
-  `kob_build_info` differ from the release's), and a build from before KobLockAuto neither indexes nor releases the automatic
-  creator locks.
-  Confirm the value before the cut.
+- `template_generation` of this release: `<16 hex>`. Confirm the value before the cut. Master today builds
+  `c4539e787bb33105`: the pre-mainnet order templates, switched on on TN10 on 2026-11-26 (`tn10-2026-11-26.md`). The
+  generation before it was `2bbbdc9240abaf23`.
+- **Every order template changed on 2026-11-26.** Every order refuses a KIP-21 user lane, a stop checks that the state of
+  the order whose fill it reads is plain data, a sell order's custody needs a zero borrow guard, a refund needs tokens left,
+  and a trailing sell stop stops at `MAX_STOP` (`tn10-2026-11-26.md`). The generation also hashes the automatic
+  creator-lock template (KobLockAuto, `crates/kobd/src/version.rs`).
+- **Every executor and index must run the release build**, on TN10 too. A build with another generation is not the
+  release: its `/v1/health` and `kob_build_info` differ from the release's. A build from before KobLockAuto neither indexes
+  nor releases the automatic creator locks.
+- **An older build skips the orders of templates it does not know.** It does not list, fill, arm or refund them.
+  A later upgrade does not bring back what it skipped: those orders stay unknown to that store. **Do:** roll the public
+  index and every executor to the release build **before** anyone places orders on the new templates.
 - Mainnet has no KOB orders under older templates, so there is **no migration window on mainnet**.
-- On TN10, orders under the templates of the cancel-only table (`docs/spec/template-retirement.md`) can only be cancelled by
-  their makers. No keeper refunds or kills them.
-- `template_generation` hashes the lock template too, so it differs from `113cd9b8b119cdaf` although no order template changed.
-  An executor with other **order** templates does not see this release's orders: compare `template_generation` after the
-  upgrade, and on a mismatch the `templates` of `deployment.json`.
+- On TN10, orders under the retired templates (the cancel-only table, `docs/spec/template-retirement.md`) can only be
+  cancelled by their makers, in the current app or CLI. No keeper fills, refunds or kills them.
+- After the upgrade, compare `template_generation` with the release's. A mismatch can also come from a lock-only change:
+  then compare the `templates` of `deployment.json`.
 
 ### Behaviour changes
 
