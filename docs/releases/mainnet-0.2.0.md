@@ -245,6 +245,30 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 - **Standalone `kobd match` / `kobd keep` take `--state-dir`** (also `KOB_STATE_DIR`) for the in-flight journal and the
   keepers' subsidy window. Without it they keep both in memory only and pay no keeper subsidy. **Do:** add `--state-dir` to
   such units (`kobd --executor` is unchanged: it uses its data directory).
+- **Keeper and refund tips follow the measured fees of the new templates.** A wallet's default tip is twice the largest
+  measured keeper fee of the order's token program, rounded up to 0.001 KAS (`crates/kob-protocol/src/defaults.rs`). The
+  values are per program in `crates/kob-protocol/data/keeper_tips.json` and per program pair in
+  `crates/kob-protocol/data/pair_keeper_tips.json`. For the reference program `KCC20Ref`: keeper tip 0.024 KAS, refund tip
+  0.038 KAS; a `KCC20Ref` pair order: 0.047 and 0.073 KAS. Read the files of the release; do not reuse older figures.
+- **Merge costs are per token program.** The cost a wallet adds to a repeating if-done exit's tip for its merge now comes
+  from `crates/kob-protocol/data/merge_costs.json`, per token program and per program pair (the largest measured extra fee
+  of a merge, rounded up to 0.001 KAS); a program or pair missing from the table pays the largest. For `KCC20Ref`: 0.010 KAS
+  buy-first, 0.018 KAS sell-first; a `KCC20Ref` pair: 0.029 and 0.035 KAS. `kob` and the web app read the same table.
+- **A fill is bounded by the storage mass of the whole fill.** The matcher admits a fill only when the KIP-9 storage mass
+  of every output the builder makes for it, with the operator's outputs at their largest, is within the limit. Before, each
+  output was checked alone, and the executor planned fills the builder then refused. The bound errs toward refusing.
+- **A bid's ending fill is judged by the refund split.** A remainder of 1 KAS or more goes back to the maker and the
+  delivery keeps only its carrier, as the covenant does. A bid whose ending fill the builder refuses is no longer planned
+  or shown as fillable.
+- **An order's custody is named by the builders' rule.** The index and the matcher take a token output as an order's
+  custody only with borrowing off and a zero borrow guard. Orders under retired templates keep their old rule. Before, a
+  look-alike with another guard could be named the custody, and the maker's cancel and every fill of the order then
+  failed. The rule applies to transactions indexed from now on (*Known limits*).
+- **A Collected pair sell is planned with an exact receipt**, as the builder makes it. A better pair bid no longer nets its
+  surplus onto such a sell; the surplus is planned only onto an order that takes it. Before, one large Collected pair sell
+  at the best price could block the netting of its pair every tick.
+- **The executor's gate reads its token outputs from the built transaction.** The profit check counts the carriers of the
+  token outputs the batch builder actually made for the operator, not the plan's prediction of them.
 
 ## Changes for wallets, bots and CLI users
 
@@ -307,6 +331,16 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 - `kob` follows the live-order list to its end (up to 200 pages); a list it cannot finish raises the own-orders guard instead
   of being taken as whole. `kob orders`, `kob balances` and `kob sweep --all` follow their lists the same way and say when
   one is incomplete (see below).
+- **The web app refuses a comma in every number field.** "1,5" and "1,500" are errors, because they mean different
+  numbers in different locales; a dot is the decimal point. "1e3", "0x10", "+1", "1 500" and full-width digits are refused,
+  "-1" is refused as negative, and ".5" and "5." read as 0.5 and 5. Before, the inverted price box read "1,5" as 15. The
+  merge count refuses text that is not a whole number.
+- **Prices and tips above 9 decimals show their step.** A token of more than 9 decimals is priced on a grid of 10^(d-9)
+  sompi per whole token (10 KAS at 18 decimals). The price hint names the step, and a tip, a trail or ladder distance, or an
+  amended tip off its step shows the rounded value with its step. The one-price sale link after a token's issuance fills the
+  price box only when its price is exactly on the grid. At 9 decimals or fewer nothing changes.
+- **Repeat merge costs are per token program** (*Behaviour changes*, above): a repeating if-done exit on a cheap program
+  no longer pays the merge cost of the costliest one.
 
 ### Behaviour changes of round 8: `kob` and the shared builders
 
