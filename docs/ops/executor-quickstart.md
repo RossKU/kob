@@ -247,7 +247,8 @@ below `INFO` stays out of the console: the per-batch (`applied batch`) and per-t
   behind, on another network, or disagreeing; `last:` names the host and why), and
   `disagreements` answers of the authority the other node contradicted (nothing contradicted is indexed). The two public
   nodes' newest blocks often differ for a moment; that settles by the next poll, is not a disagreement, and is only counted
-  (`tip_differs` in `/v1/health`) and logged at debug level. A warning appears if it does not settle.
+  (`tip_differs` in `/v1/health`) and logged at debug level. A warning appears if it does not settle. A node added with
+  `--extra-node` shows as `(extra, ok)`: it adds transaction bodies and takes submissions, and confirms nothing about the chain.
 * The first start trades within seconds: the setup turns on the fast start, so the executor follows the chain from the node's
   current tip at once (`fast start: trading on the orders since 14:32 UTC, full book in about 7 h 40 min (29 h 43 min to index)`) while the
   history is indexed in the background; it misses the orders created before it started until the full book is there

@@ -1049,7 +1049,15 @@ impl HealthSnapshot {
                 .iter()
                 .map(|n| {
                     let name = n.node.clone().unwrap_or_else(|| n.url.clone());
-                    let role = if n.role == "primary" { "authority" } else { "cross-check" };
+                    // A node that only adds bodies and takes submissions confirms nothing about
+                    // the chain, so it is not called a cross-check.
+                    let role = if n.role == "primary" {
+                        "authority"
+                    } else if n.cross_check {
+                        "cross-check"
+                    } else {
+                        "extra"
+                    };
                     let mut x = format!("{name} ({role}, {}", n.state);
                     if n.replaced > 0 {
                         x.push_str(&format!(", replaced {}x", n.replaced));
@@ -1324,6 +1332,7 @@ mod tests {
                 node: Some("vector-10.kaspa.green".into()),
                 role: "secondary".into(),
                 state: "backoff".into(),
+                cross_check: true,
                 disagreements: 2,
                 ..Default::default()
             },
@@ -1335,6 +1344,9 @@ mod tests {
             "{}",
             h.status_line()
         );
+        // A node that only adds bodies (`--extra-node`) is not called a cross-check.
+        h.nodes[1].cross_check = false;
+        assert!(h.status_line().contains("vector-10.kaspa.green (extra, backoff, 2 disagreements)"), "{}", h.status_line());
         assert_eq!(
             [0, 89, 90, 3_599, 5_400, 172_799, 200_000].map(human_secs),
             ["0 s", "89 s", "2 min", "60 min", "1 h 30 min", "47 h 59 min", "2 d 7 h"]

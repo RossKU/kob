@@ -275,6 +275,11 @@ pub struct NodeStatus {
     pub fetch: bool,
     /// Takes the executor's transactions.
     pub submit: bool,
+    /// Has to confirm the authority's chain answers (the second node of a resolver pair).
+    ///
+    /// `false` for the authority's own entry and for a node that only adds transaction bodies and
+    /// takes submissions (`--extra-node`).
+    pub cross_check: bool,
     /// Windows fetched from it at once.
     pub connections: usize,
     /// Windows fetched now.
@@ -435,6 +440,7 @@ impl NodeBoard {
                         state: "ok".into(),
                         fetch: s.fetch,
                         submit: s.submit,
+                        cross_check: s.cross_check,
                         connections: s.connections,
                         ..NodeStatus::default()
                     },
