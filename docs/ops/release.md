@@ -287,11 +287,13 @@ would list none of the orders the new wallets place.
    `curl -s https://<indexer>/v1/health | jq '{version, commit, payload_version, template_generation}'`. The executor's status
    line ends with the same facts (`kobd 0.1.0 (commit ...), payload v4, templates ...`), and the metrics carry them as the labels
    of `kob_build_info`. An executor whose `template_generation` differs from the release's does not see the orders placed under
-   the release's templates: upgrade it.
+   the release's templates: upgrade it. It skips those orders, and a later upgrade does not bring back what it skipped,
+   so roll the public index and every executor **before** anyone places orders on the new templates.
 
    **Template re-versions** (founder decision, audit 2026-11-11 M-13). A release that changes order templates (a new
    `template_generation`) is announced with a **published migration window**: its dates, the old and the new generation, and
    what makers of resting orders under the old templates do (cancel and place again, `docs/spec/template-retirement.md`).
+   The first mainnet release has no window: mainnet has no KOB orders under older templates.
    Executors upgrade within the window. After it, an upgraded executor serves the old generation only for its makers' cancel:
    no keeper refunds, kills or closes such an order (that service is not built, by decision). Nothing is stuck for good: the
    maker cancels at any time, and at worst an order waits for its own expiry, a GTC order for its 90-day idle limit, after
