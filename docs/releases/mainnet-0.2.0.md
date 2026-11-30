@@ -80,7 +80,17 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
   takes well under a second. The earlier code set each row in a commit of its own, 0.8 ms per row measured (80 s for
   100,000) before the API listened (R5F-2). While it runs
   the API is not up: the web goes to standalone mode and an Executor plans nothing.
-- This build's book rules are version 6: the first start decides every live-book row again (the time above). It also marks
+- This build's book rules are version 9 (`BOOK_RULES_VERSION`, `crates/kobd/src/indexer/db.rs`). Version 9 bounds what one
+  fill can take by the KIP-9 storage mass of the whole fill (every output the builder makes, with the operator's), not of
+  each output alone; it adds the column `book_live.pay_floor` (a curve's least partial payout, used for its later steps);
+  and it judges a bid's ending fill by the refund split the covenant makes (a remainder of 1 KAS or more goes back to the
+  maker, the delivery keeps only its carrier). The rows also depend on the pinned templates and the listing minimum.
+- **What the operator sees** at the first open of a store whose rows were decided under an earlier version (or under other
+  templates, or another listing minimum): the store gains the missing columns, the log says `the live books are decided
+  again: the rules behind them changed with this build`, then `set the fillable windows of the live books` with the row
+  count, all in one transaction before the API listens (the time above). Orders whose partial fills no longer fit the
+  storage mass are then shown only as far as a fill that fits takes them, and a bid whose ending fill cannot be built (a
+  tiny delivery carrier with a refundable remainder) leaves the book. The first start also marks
   once which stored fills make a price (`order_events.priced`, one pass over the fills) and counts the KAS locked in live
   orders (`counters.kas_locked`); triggers keep both from then on. `/v1/metrics` gains
   `kob_api_read_budget_refused_total{route}` and `kob_live_book_undecided_rows_total` (rows whose decision failed: not open,
