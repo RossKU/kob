@@ -130,7 +130,6 @@ export function BookFrame(props: { head?: { price: string; size: string; total: 
       <div class="book-side" ref={props.fitRef}>{side}</div>
       <div class="ob-mid book-mid" />
       <div class="book-side">{side}</div>
-      <p class="ob-foot" />
     </div>
   );
 }
@@ -140,7 +139,7 @@ export function BookFrame(props: { head?: { price: string; size: string; total: 
  * with the last price and the bids below, cumulative depth bars and price grouping. Each side is
  * exactly `rows` slots. That is as many as fit the card from 760 px, or 12 on a phone
  * (book-rows.ts). The slots are the levels, then blank slots. The asks are bottom-anchored and
- * the bids top-anchored. The header, the spread row and the foot have fixed heights. So nothing
+ * the bids top-anchored. The header and the spread row have fixed heights. So nothing
  * in the book moves when a level appears, goes or changes its text.
  */
 export function OrderBook(props: OrderBookProps) {
@@ -157,7 +156,7 @@ export function OrderBook(props: OrderBookProps) {
   const cum = hover?.row.cum;
   return (
     <div class="book ob tk-in" data-testid="order-book" style={{ '--ob-rows': String(props.rows) }}>
-      {/* one line: the price's unit is the market bar's; what the "~" of an estimated size means is behind the Size column's "?", which flashes once when the first estimated size shows */}
+      {/* one line: the price's unit is the market bar's; the book's one "?" is the Size column's: the units, what the "~" of an estimated size means (it flashes once when the first estimated size shows) and what a click on a level does */}
       <div class="ob-head" data-testid="book-head">
         <span aria-hidden="true"><span class="ob-head-text">{m.head.price}</span></span>
         <span title={m.head.units}>
@@ -165,6 +164,7 @@ export function OrderBook(props: OrderBookProps) {
           <HelpTip label={m.head.size} flash={m.anyEstimated} data-testid="book-size-help">
             {m.head.units ? <p>{m.head.units}</p> : null}
             <p>{`~ ${estimatedNote(props.inverted, props.token)}`}</p>
+            <p>{t('market.book.clickHint', { base: props.inverted ? 'KAS' : (props.token ?? '') })}</p>
           </HelpTip>
         </span>
         <span aria-hidden="true" title={m.head.units}><span class="ob-head-text">{m.head.total}</span></span>
@@ -203,12 +203,6 @@ export function OrderBook(props: OrderBookProps) {
         {m.bids.map((r, i) => <Row key={r.key} row={r} kind="bid" index={i} hot={hot('bid', i)} onHover={onHover} onPick={props.onPick} inverted={props.inverted} token={props.token} />)}
         {Array.from({ length: blanksOf(m.bids.length) }, (_, i) => <Blank key={`bid-blank-${i}`} kind="bid" />)}
         {m.bids.length ? null : <div class="ob-none muted small">{t('market.book.noBids')}</div>}
-      </div>
-      {/* one short line with the book's "?" (what a click on a level does); the "~" of an estimated size is explained by the Size column's "?" */}
-      <div class="ob-foot" title={t('market.book.clickHint', { base: props.inverted ? 'KAS' : (props.token ?? '') })} data-testid="book-foot">
-        <HelpTip label={t('market.book.title')} class="ob-foot-help" data-testid="book-help">
-          <p>{t('market.book.clickHint', { base: props.inverted ? 'KAS' : (props.token ?? '') })}</p>
-        </HelpTip>
       </div>
       {hover && cum ? (
         <div class="ob-hover-tip" role="status" style={{ top: `${hover.top < 44 ? hover.top + 24 : hover.top - 30}px` }} data-testid="book-hover-tip">

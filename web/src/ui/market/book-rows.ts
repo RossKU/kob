@@ -1,7 +1,7 @@
 // How many levels per side the order book shows. It is as many as fit the card's height.
 //
 // From 760 px the card is as tall as its grid row. market.css gives it no height of its own, with
-// `contain: size`. Its sides share what the header, the spread row and the foot leave (flex), and
+// `contain: size`. Its sides share what the header and the spread row leave (flex), and
 // the asks' side is measured here. The measure is of a box whose height the grid decided, never of
 // what the book draws in it, because a side is `flex: 1 1 0` with `overflow: hidden`. Drawing more
 // or fewer levels cannot change it, so there is no loop.

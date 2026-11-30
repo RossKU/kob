@@ -99,8 +99,8 @@ test('1920x1080: the order book lists as many levels as its card holds, 8 at lea
     expect(await asks.count(), `${label}: every slot a level`).toBe(slots);
     expect(await bids.count()).toBe(slots);
     const card = await page.locator('[data-testid="book-section"]').evaluate((el) => el.getBoundingClientRect().bottom);
-    const foot = await page.locator('.ob-foot').evaluate((el) => el.getBoundingClientRect().bottom);
-    expect(card - foot, `${label}: the foot is at the bottom of the card`).toBeLessThanOrEqual(16);
+    const foot = await page.locator('[data-testid="book-bids"]').evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(card - foot, `${label}: the bids end at the bottom of the card`).toBeLessThanOrEqual(16);
     return slots;
   };
   await expect.poll(() => slotsOf(), { message: 'the book drew its slots' }).toBeGreaterThanOrEqual(8);

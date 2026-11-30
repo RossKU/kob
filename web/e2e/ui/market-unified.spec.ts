@@ -205,12 +205,17 @@ test.describe('the flip is complete: everything follows the displayed orientatio
     await listExkcc(page);
     const base = (await mock.token()).covenant_id;
     await page.goto(`/#/market/${base}`);
-    const foot = page.locator('.ob-foot');
-    // One short line. The whole sentences are its title.
-    await expect(foot).toHaveAttribute('title', /the ticket keeps its buy or sell side/);
+    // The book's notes are behind the Size column's "?" (no line under the book).
+    const help = page.getByTestId('book-size-help');
+    const panel = page.getByTestId('book-size-help-panel');
+    await expect(page.locator('.ob-foot')).toHaveCount(0);
+    await help.click();
+    await expect(panel).toContainText(/the ticket keeps its buy or sell side/);
+    await page.keyboard.press('Escape');
     await page.getByTestId('market-flip').click();
-    await expect(foot).toHaveAttribute('title', /the ticket keeps its buy or sell side/);
-    await expect(foot).not.toHaveAttribute('title', /buy orders hold a KAS budget/);
+    await help.click();
+    await expect(panel).toContainText(/the ticket keeps its buy or sell side/);
+    await expect(panel).not.toContainText(/buy orders hold a KAS budget/);
   });
 
   test('the ticket in the inverted market: the quantity shows its KAS value, the tip says what it is, the type help speaks of the displayed Buy / Sell', async ({ appPage: page, mock }) => {
