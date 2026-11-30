@@ -7,6 +7,7 @@ import { decodeSigning } from './decode';
 import { summarize } from '../signer/summary';
 import { loadKobNode } from './wasm.node';
 import type { BuiltTx, OrderState, PayloadRecord } from './types';
+import { describeOrder, type OrderDescription } from './order-facts';
 import type { KobWasm } from './wasm';
 import { MAKER, OTHER, nodeFactsOf, placeGolden } from '../testing/chain-fixtures';
 
@@ -31,6 +32,23 @@ function withOrder(built: BuiltTx, next: OrderState): { built: BuiltTx; kob: Kob
   }
   const recovered = kob.recoverOrders(built.tx).map((r) => (r.output === 0 ? { ...r, order: next } : r));
   return { built: b, kob: { ...kob, recoverOrders: () => clone(recovered) } };
+}
+
+/** A u64 as the 8 little-endian bytes of its state push, in hex. */
+const le64 = (n: bigint): string => (n.toString(16).padStart(16, '0').match(/../g) ?? []).reverse().join('');
+
+/**
+ * The exit decoded straight from the signed bytes: the order record of the payload, checked
+ * against the output script it must hash to, then its committed exit. It does not use the
+ * decoder under test or anything the planner kept.
+ */
+function exitOfSignedBytes(built: BuiltTx, kind: OrderState['kind']): OrderDescription {
+  const rec = kob.decodePayload(built.tx.payload)!.records.find((r: PayloadRecord) => r.type === 'order' && r.output === 0) as PayloadRecord & { state: string };
+  const entry = kob.decodeState(kind, rec.state) as OrderState;
+  expect(kob.scriptPublicKey(entry)).toEqual(built.tx.outputs[0]!.scriptPublicKey);
+  const exit = describeOrder(entry, kob).entry?.exit;
+  expect(exit).toBeTruthy();
+  return exit!;
 }
 
 const NAMES = [
@@ -58,6 +76,37 @@ describe('an if-done placement: the exits shown are the bytes signed', () => {
       const f = summarize(kob, placed.built, MAKER.pk, []);
       expect(f.problems).toBe(0);
       expect(f.orders[0]!.exit).not.toBeNull();
+    });
+
+    it(`${name}: the exit's price, amount and maker shown are the ones decoded from the signed bytes`, () => {
+      const fromBytes = exitOfSignedBytes(placed.built, entry.kind);
+      expect(fromBytes.maker).toBe(MAKER.pk);
+      const shown = dec(placed.built).orders[0]!.description.entry!.exit!;
+      expect(shown).toEqual(fromBytes);
+      expect([shown.price, shown.amountLeft, shown.maker]).toEqual([fromBytes.price, fromBytes.amountLeft, fromBytes.maker]);
+    });
+
+    it(`${name}: a take-profit changed in the signed bytes (same maker) is the one shown`, () => {
+      const honest = exitOfSignedBytes(placed.built, entry.kind);
+      const changed = honest.price + honest.price / 20n;
+      const before = '08' + le64(honest.price);
+      // the exit's take-profit is one 8-byte push of the span
+      expect(st.exitState.split(before)).toHaveLength(2);
+      const next = { ...entry, state: { ...entry.state, exitState: st.exitState.replace(before, '08' + le64(changed)) } } as OrderState;
+      // the payload and the output script carry the changed state. The order's covenant id is
+      // bound to its genesis, so the recovery is stubbed with the state those bytes hold.
+      const forged = withOrder(placed.built, next);
+      const b = forged.built;
+      const fromBytes = exitOfSignedBytes(b, entry.kind);
+      expect(fromBytes.price).toBe(changed);
+      expect(fromBytes.maker).toBe(MAKER.pk);
+      const shown = dec(b, forged.kob).orders[0]!.description.entry!.exit!;
+      expect(shown.price).toBe(changed);
+      expect(shown).toEqual(fromBytes);
+      // the signing frame's exit take-profit row follows the bytes, not the honest placement
+      const row = (k: KobWasm, x: BuiltTx, id: string) => summarize(k, x, MAKER.pk, []).orders[0]!.exit!.rows.find((r) => r.id === id)!.value;
+      expect(row(forged.kob, b, 'price')).not.toBe(row(kob, placed.built, 'price'));
+      expect(row(forged.kob, b, 'amount')).toBe(row(kob, placed.built, 'amount'));
     });
 
     it(`${name}: an exit that pays another key is blocking (${code})`, () => {
