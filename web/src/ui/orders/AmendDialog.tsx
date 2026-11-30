@@ -6,9 +6,10 @@ import type { CancelPlan, OrderSnapshot } from '../../kob/cancel';
 import { tickerUnit, type TokenInfo } from '../../kob/registry';
 import type { Hex, OrderState } from '../../kob/types';
 import { stopWorstPrice } from '../../kob/orders/cond-legs';
-import { formatUnits, parseKas, parsePricePerToken, safeRounding, tokenPriceToStatePrice, tryParseKas, tryParseUnits } from '../../kob/units';
+import { formatUnits, parseKas, parsePricePerToken, safeRounding, tryParseKas, tryParseUnits } from '../../kob/units';
 import { Banner, Button, Field, HelpTip, IssueLine, Modal, kasText, pricePerTokenText, toError, unitParts } from '../kit';
 import { planAmendFor, describeActionError } from './actions';
+import { amendTipCtx, amendTipText, readAmendTip } from './amend-tip';
 import { buildReplacement, type AmendInput, type AmendKind } from './amend';
 import type { OrderRowModel } from './orders-model';
 
@@ -61,6 +62,8 @@ export function AmendDialog(props: AmendDialogProps) {
   const hasTp = kind === 'limit' || (kind === 'cond' && BigInt(s.tpPrice) > 0n);
   const hasStop = kind === 'cond' && BigInt(s.stopPrice) > 0n;
   const perToken = token !== undefined;
+  // The tip box reads and shows the tip as the order ticket does.
+  const tipCtx = amendTipCtx(token?.decimals, scale);
 
   const priceText = (price: bigint | null): string => (price === null ? '' : perToken ? pricePerTokenText(price, token!.decimals, scale) : kasText(price));
   const initial: Record<FieldKey, string> = useMemo(
@@ -73,7 +76,7 @@ export function AmendDialog(props: AmendDialogProps) {
       // typed. Otherwise the band keeps its percent and moves with the stop.
       stopLimit: hasStop ? priceText(stopWorstPrice(sell ? 'sell' : 'buy', BigInt(s.stopPrice), BigInt(s.slipBps))) : '',
       amount: 'amountLeft' in s ? formatUnits(BigInt(s.amountLeft), decimals) : '',
-      tip: kasText(BigInt(s.tip)),
+      tip: amendTipText(BigInt(s.tip), tipCtx),
       addKas: '',
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -132,9 +135,9 @@ export function AmendDialog(props: AmendDialogProps) {
       else if (v > 0n) input.addKas = v;
     }
     if (form.tip !== initial.tip) {
-      const v = tryParseKas(form.tip);
+      const v = readAmendTip(form.tip, tipCtx);
       if (v === null) errors.tip = t('orders.amend.error.number');
-      else input.tip = tokenPriceToStatePrice(v, decimals, scale, 'nearest');
+      else input.tip = v.tip;
     }
     if (renew && canRenew) input.renew = true;
     return { errors, input };
@@ -142,6 +145,8 @@ export function AmendDialog(props: AmendDialogProps) {
   }, [form, renew]);
 
   const changed = Object.keys(parsed.input).length > 0;
+  // A changed tip off the tip step is rounded to it. Say so, as the ticket does.
+  const tipRounded = form.tip !== initial.tip ? readAmendTip(form.tip, tipCtx)?.rounded ?? null : null;
   const preview = useMemo(
     () => (Object.keys(parsed.errors).length || !changed ? null : buildReplacement(previewSnapshot(row, state), kind, parsed.input, { tick: token?.tick ?? undefined, nowDaa: 0n, kob: services.kob })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,7 +261,7 @@ export function AmendDialog(props: AmendDialogProps) {
             <span>{t('orders.amend.renew', { days: 90 })}</span>
           </label>
         ) : null}
-        <Field label={t('orders.amend.tip')} value={form.tip} onValue={(v) => set('tip', v)} inputMode="decimal" error={errText('tip', 'tip')} help={<HelpTip label={t('orders.amend.tip')}>{t('orders.amend.tipHint')}</HelpTip>} data-testid="amend-tip" />
+        <Field label={t('orders.amend.tip')} value={form.tip} onValue={(v) => set('tip', v)} inputMode="decimal" error={errText('tip', 'tip')} hint={tipRounded ? <span class="tk-rounded" data-testid="amend-tip-rounded">{t('ticket.tipRounded', { ...tipRounded, ticker: token ? tickerUnit(token.ticker, token.covenantId) : '?' })}</span> : undefined} help={<HelpTip label={t('orders.amend.tip')}>{t('orders.amend.tipHint')}</HelpTip>} data-testid="amend-tip" />
       </div>
       {preview && preview.ok && preview.next ? (
         <p class="small" data-testid="amend-preview">
