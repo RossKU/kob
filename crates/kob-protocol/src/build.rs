@@ -4784,7 +4784,8 @@ fn add_taker_tokens(
                 _ => pos(batch.taker_token_carrier as i64, "takerTokenCarrier")?,
             };
             let (b, owner) = taker_borrow(batch, lay, *t)?;
-            draft.add_token_output(*t, holder_change(t.1, net, to, e, b, owner.unwrap_or(to))?, carrier)?;
+            let k = draft.add_token_output(*t, holder_change(t.1, net, to, e, b, owner.unwrap_or(to))?, carrier)?;
+            draft.taker_outputs.push(k);
         }
     }
     Ok(())

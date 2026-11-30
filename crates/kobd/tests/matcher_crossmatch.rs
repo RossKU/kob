@@ -442,6 +442,11 @@ fn the_kept_output_carrier_adds_no_fee() {
         only_the_kept_carrier_differs(&def, &ten, *token, tag);
         assert_eq!(def.accounting.profit, ten.accounting.profit, "{tag}: the carrier is the operator's own KAS");
         assert_eq!(def.lowered.operator_token_kas_out, KEEP_CARRIER, "{tag}: the accounting counts the kept output's carrier");
+        // read from the built transaction (R9FD2-2): the builder names the kept output, a token output on its carrier
+        let named = &def.lowered.built.taker_token_outputs;
+        assert_eq!(named.len(), 1, "{tag}: {named:?}");
+        let out = &def.lowered.built.tx.outputs[named[0] as usize];
+        assert!(out.covenant.is_some() && out.value == KEEP_CARRIER, "{tag}: {out:?}");
         assert_eq!(def.accounting.change, ten.accounting.change + (TEN - KEEP_CARRIER), "{tag}: the rest returns in the change");
         for t in [TOKEN, TOKEN_B, TOKEN_COV_KRON, TOKEN_B_KRON] {
             let (i, o) = token_flows(&def, t);

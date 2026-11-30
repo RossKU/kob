@@ -351,10 +351,11 @@ pub struct Accounting {
     pub bytes: u64,
 }
 
-/// KAS the operator puts on and takes back from its own token UTXOs in a batch.
+/// KAS the operator puts on and takes back from its own token UTXOs in a batch, as the plan predicts it.
 ///
 /// The result is (Σ its token inputs, the carriers of its net token outputs), with one output per
-/// token of which it receives some.
+/// token of which it receives some. The gate does not use it: it reads the built transaction
+/// ([`operator_token_kas_built`], R9FD2-2).
 pub fn operator_token_kas(plan: &Plan, batch: &Batch) -> (u64, u64) {
     // Per token: base units released into the batch (asks, pair sales) minus base units delivered
     // (bids, pair receipts).
@@ -397,6 +398,19 @@ pub fn operator_token_kas(plan: &Plan, batch: &Batch) -> (u64, u64) {
             _ => batch.taker_token_carrier,
         })
         .sum();
+    (kin, kout)
+}
+
+/// [`operator_token_kas`] read from the BUILT transaction (R9FD2-2): the KAS of the transaction's inputs at the
+/// outpoints of the operator's token UTXOs, and of the token outputs the builder names as the taker's
+/// (`BuiltTx::taker_token_outputs`, one per token of which the operator receives a net amount). So the gate judges the
+/// transaction that is signed: a token output the plan did not foresee (a surplus no fill of the plan takes) is counted
+/// at its carrier, and one the plan foresaw but the builder did not make counts nothing.
+pub fn operator_token_kas_built(batch: &Batch, built: &kob_protocol::tx::BuiltTx) -> (u64, u64) {
+    let own: std::collections::BTreeSet<([u8; 32], u32)> =
+        batch.taker_tokens.iter().map(|t| (t.utxo.transaction_id, t.utxo.index)).collect();
+    let kin = built.tx.inputs.iter().filter(|i| own.contains(&(i.transaction_id, i.index))).map(|i| i.utxo.amount).sum();
+    let kout = built.taker_token_outputs.iter().filter_map(|j| built.tx.outputs.get(*j as usize)).map(|o| o.value).sum();
     (kin, kout)
 }
 

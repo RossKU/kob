@@ -66,7 +66,7 @@ pub struct Lowered {
     pub built: BuiltTx,
     /// KAS on the operator's own token inputs. 0 means the matcher trades no tokens of its own.
     pub operator_token_kas_in: u64,
-    /// KAS on the operator's own token output (the net tokens it receives).
+    /// KAS on the operator's own token outputs (the net tokens it receives), as the built transaction has them.
     pub operator_token_kas_out: u64,
 }
 
@@ -92,11 +92,13 @@ fn lower_with(plan: &Plan, cx: &LowerCtx, family: Family) -> Result<Lowered, Str
         return Err(format!("a plan led by a {} book reached the {} adapter", plan.book.family.as_str(), family.as_str()));
     }
     let batch = super::lower::lower_batch(plan, cx)?;
-    let (kin, kout) = super::lower::operator_token_kas(plan, &batch);
     let action = kob_protocol::build::Action::Batch(batch);
     let floor = &cx.budget_floor;
     let budgets = move |role: &str| super::lower::budgets(role).map(|b| floor.get(role).map_or(b, |m| b.max(*m)));
     let built = kob_protocol::build::build_with(&action, &budgets).map_err(|e| e.to_string())?;
+    // the operator's own token KAS as the signed transaction has it, not as the plan predicts it (R9FD2-2)
+    let kob_protocol::build::Action::Batch(batch) = &action else { unreachable!("built from a batch") };
+    let (kin, kout) = super::lower::operator_token_kas_built(batch, &built);
     Ok(Lowered {
         request: serde_json::to_value(&action).map_err(|e| e.to_string())?,
         built,

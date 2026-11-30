@@ -914,6 +914,12 @@ pub struct BuiltTx {
     pub fee: FeeReport,
     /// Covenants created by this transaction.
     pub covenants: Vec<NewCovenant>,
+    /// The token outputs a batch builder made for the taker (the operator of an executor): one per token of which it
+    /// receives a net amount, as indices into `tx.outputs`. A caller that accounts for its own token carriers reads
+    /// them here, from the transaction that is signed, instead of predicting them (R9FD2-2). In-process only: not
+    /// part of the JSON.
+    #[serde(skip)]
+    pub taker_token_outputs: Vec<u32>,
 }
 
 /// Finalisation options.
@@ -1156,6 +1162,9 @@ pub(crate) struct Draft {
     /// reverse order of their inputs, which must be inputs 0..k, and `seal` refuses anything else.
     /// The covenants pin exactly this slot (contracts/orders/KobBid.sil `refundTo`).
     pub refunds: Vec<(usize, u64, [u8; 32], [u8; 32])>,
+    /// Outputs a batch builder made for the taker (its net token receipts, `build::add_taker_tokens`): named in
+    /// [`BuiltTx::taker_token_outputs`].
+    pub taker_outputs: Vec<usize>,
 }
 
 /// An order output of the transaction that takes what would otherwise be a change output.
@@ -1210,6 +1219,7 @@ impl Draft {
             pinned: BTreeSet::new(),
             absorber: None,
             refunds: vec![],
+            taker_outputs: vec![],
         })
     }
 
@@ -1903,6 +1913,20 @@ impl Draft {
                 });
             }
         }
+        // The taker's token outputs where the sealed transaction has them: the draft's outputs keep their order (the
+        // change takes a reserved slot or comes after them, spares and refunds close the transaction), so each is found
+        // by its value and script public key, which holds its token state, from where the previous one was.
+        let mut taker_token_outputs = Vec::with_capacity(self.taker_outputs.len());
+        let mut from = 0usize;
+        for d in &self.taker_outputs {
+            let Some(want) = self.outputs.get(*d) else { continue };
+            if let Some(j) = (from..unsigned.outputs.len())
+                .find(|j| unsigned.outputs[*j].value == want.value && unsigned.outputs[*j].script_public_key == want.spk)
+            {
+                taker_token_outputs.push(j as u32);
+                from = j + 1;
+            }
+        }
         let tx = TxJson::from_tx(&unsigned, &entries);
         // R9FB2-1: a bound output that is not a genesis this draft creates continues its authorising input's covenant
         // id. When that id (the node's word) is the genesis id of the output's group, the output would start a new
@@ -1920,6 +1944,7 @@ impl Draft {
             sign,
             fee: FeeReport { fee, min_fee: min, fee_rate: self.fee_rate, fee_mode: self.fee_mode, mass: report, change_output },
             covenants: self.covenants,
+            taker_token_outputs,
         })
     }
 }

@@ -173,6 +173,7 @@ pub fn draft(lock: u64) -> BuiltTx {
         sign: vec![],
         fee: FeeReport::default(),
         covenants: vec![],
+        taker_token_outputs: vec![],
     }
 }
 

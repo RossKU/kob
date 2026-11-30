@@ -1118,6 +1118,7 @@ pub fn prepare_revoke_swap(
                 change_output: None,
             },
             covenants: vec![],
+            taker_token_outputs: vec![],
         };
         return Ok((built, op));
     }

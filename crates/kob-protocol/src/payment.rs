@@ -82,6 +82,7 @@ impl<'a> Frame<'a> {
                 change_output,
             },
             covenants: vec![],
+            taker_token_outputs: vec![],
         }
     }
 }

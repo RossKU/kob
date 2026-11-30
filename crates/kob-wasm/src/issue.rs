@@ -474,6 +474,7 @@ fn to_built(
         sign,
         fee: FeeReport { fee, min_fee, fee_rate, fee_mode: tx::FeeMode::Relay, mass, change_output },
         covenants,
+        taker_token_outputs: vec![],
     })
 }
 
