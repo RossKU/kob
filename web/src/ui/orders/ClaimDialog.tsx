@@ -5,10 +5,9 @@ import { boughtOf } from '../../kob/bought';
 import type { CancelPlan } from '../../kob/cancel';
 import { parsePricePerToken } from '../../kob/units';
 import { Banner, Button, Field, HelpTip, IssueLine, Modal, Segmented, kasText, pricePerTokenText, tokenText } from '../kit';
-import { HEAVY_CLAIM_FEE, claimAskSpec, planClaimChoice, sellCrossesOwnBid, type ClaimChoice, type ClaimContext } from './claim';
+import { HEAVY_CLAIM_FEE, claimAskSpec, planClaimChoice, readMergeCount, sellCrossesOwnBid, type ClaimChoice, type ClaimContext } from './claim';
 import type { OrderRowModel } from './orders-model';
 import { tickerUnit } from '../../kob/registry';
-import { readSmallWhole } from '../../kob/number-text';
 
 export interface ClaimDialogProps {
   row: OrderRowModel;
@@ -52,7 +51,9 @@ export function ClaimDialog(props: ClaimDialogProps) {
       return null;
     }
   }, [priceText, decimals, scale]);
-  const n = Math.max(0, Math.min(readSmallWhole(count, 6) ?? 0, mergeMax));
+  // A count that is not a whole number is refused with an error, never read as 0.
+  const countRead = readMergeCount(count, mergeMax);
+  const n = countRead.ok ? countRead.count : 0;
   const crosses = kind === 'sell' && price !== null && sellCrossesOwnBid(ctx, price, end);
   const plan = useMemo((): CancelPlan | null => {
     if (kind === 'merge') return n > 0 ? planClaimChoice(ctx, { kind: 'merge', count: n }) : null;
@@ -112,6 +113,7 @@ export function ClaimDialog(props: ClaimDialogProps) {
             label={t('orders.claimDialog.mergeCount')}
             value={count}
             onValue={setCount}
+            error={countRead.ok ? null : t(`ticket.err.${countRead.error}`)}
             inputMode="numeric"
             help={<HelpTip label={t('orders.claimDialog.mergeCount')}>{t('orders.claimDialog.mergeHint', { count: n, ticker })}</HelpTip>}
             data-testid="claim-merge-count"

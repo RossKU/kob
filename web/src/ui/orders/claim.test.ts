@@ -6,7 +6,7 @@ import { parseRegistry } from '../../kob/registry';
 import type { OrderState } from '../../kob/types';
 import { loadKobNode } from '../../kob/wasm.node';
 import { MAKER, OTHER, TOKEN, keyUtxo, placeGolden, signAndValidate, strayFor, tokenUtxo, tradableRegistryJson } from '../../testing/chain-fixtures';
-import { claimAskSpec, mergeCandidates, planClaimChoice, sellCrossesOwnBid, type ClaimContext } from './claim';
+import { claimAskSpec, mergeCandidates, planClaimChoice, readMergeCount, sellCrossesOwnBid, type ClaimContext } from './claim';
 
 const kob = loadKobNode();
 const registry = parseRegistry(tradableRegistryJson(), { kob });
@@ -57,5 +57,22 @@ describe('claim and sell', () => {
     expect(sellCrossesOwnBid(ctx, top, false)).toBe(true);
     expect(sellCrossesOwnBid(ctx, top + 1n, false)).toBe(false);
     expect(sellCrossesOwnBid(ctx, top, true)).toBe(false);
+  });
+});
+
+describe('the merge count box (R10bH-3)', () => {
+  it('reads a whole number, capped at the room', () => {
+    expect(readMergeCount('3', 5)).toEqual({ ok: true, count: 3 });
+    expect(readMergeCount(' 7 ', 5)).toEqual({ ok: true, count: 5 });
+    expect(readMergeCount('9999999', 5)).toEqual({ ok: true, count: 5 });
+  });
+
+  it('refuses other text with an error, never reads it as 0', () => {
+    expect(readMergeCount('1,5', 5)).toEqual({ ok: false, error: 'format' });
+    expect(readMergeCount('1.5', 5)).toEqual({ ok: false, error: 'format' });
+    expect(readMergeCount('7 merges', 5)).toEqual({ ok: false, error: 'format' });
+    expect(readMergeCount('-1', 5)).toEqual({ ok: false, error: 'negative' });
+    expect(readMergeCount('0', 5)).toEqual({ ok: false, error: 'positive' });
+    expect(readMergeCount('', 5)).toEqual({ ok: false, error: 'required' });
   });
 });

@@ -5,6 +5,7 @@ import { buildCancelEnv, tokenMarketOf } from '../../app/env';
 import type { Services } from '../../app/services';
 import type { StrayView } from '../../data/indexer-types';
 import { boughtOf } from '../../kob/bought';
+import { readWholeText } from '../../kob/number-text';
 import { claimMergeRoom, planClaim, type CancelEnv, type CancelPlan, type OrderSnapshot, type ReplacementSpec } from '../../kob/cancel';
 import { expiryFor } from '../../kob/daa';
 import { DEFAULT_CARRIER, makeAsk } from '../../kob/orders/common';
@@ -21,6 +22,18 @@ import type { OrderEntry } from './orders-model';
  * reaches 0.42 KAS on heavy programs.
  */
 export const HEAVY_CLAIM_FEE = 10_000_000n;
+
+/**
+ * The typed merge count, read by the shared number reader. Text that is not a whole number is
+ * refused with the ticket's error code, never read as 0. A count above `max` is capped at `max`.
+ */
+export function readMergeCount(text: string, max: number): { ok: true; count: number } | { ok: false; error: 'required' | 'format' | 'negative' | 'positive' } {
+  const r = readWholeText(text);
+  if (!r.ok) return { ok: false, error: r.error === 'empty' ? 'required' : r.error };
+  const n = r.digits.length > 6 ? max : Number(r.digits);
+  if (n === 0) return { ok: false, error: 'positive' };
+  return { ok: true, count: Math.min(n, max) };
+}
 
 /**
  * What the claim dialog plans with: the node-confirmed order, the cancel env and the wallet's plain
