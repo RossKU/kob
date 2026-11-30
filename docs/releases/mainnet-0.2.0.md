@@ -394,21 +394,19 @@ web app (through `kob-wasm`), kobd and the tools share.
 
 ## Wallets tested
 
-The last run is the TN10 run of 2026-11-20 (`web/e2e-real/README.md`), app at master `63cf3743e`, template generation
-`113cd9b8b119cdaf`, versions pinned in `tools/wallet-gate`:
+The last run is the TN10 run of 2026-11-30 (`web/e2e-real/README.md`), app at master `5bace28c1`, template generation
+`c4539e787bb33105` (the order templates of this release), versions pinned in `tools/wallet-gate`:
 
 | Wallet | Version | Result |
 |---|---|---|
-| KasWare | 0.11.6 | every scenario PASS, `direct` fill included |
-| Kaspire | 0.5.32 | every scenario PASS, `direct` fill included |
+| KasWare | 0.11.8 | every scenario PASS (22 of 22), the automatic lock and its release included |
+| Kaspire | 0.5.34 | every scenario PASS (22 of 22), the automatic lock and its release included |
 | Kastle | 2.61.0 | cannot connect (its provider script throws under the app's Trusted Types) |
 
-Not in that run: the automatic lock of Create token and logo votes (both merged after it). They are covered by the mock
-end-to-end tests only.
+Not in that run: logo votes (covered by the mock end-to-end tests only), and the KRON order kinds (no KRON token on TN10).
 
-The order templates changed after that run (2026-11-26), and KasWare 0.11.8 and Kaspire 0.5.34 have been released since.
-A new run on the release build, with the wallet versions current then, is required before the cut:
-`<date, commit, template generation, KasWare and Kaspire versions, result>`.
+That run was on testnet-10. If a wallet publishes a new release before the cut, the daily wallet-drift check reports it and the run is
+repeated with it.
 
 Mainnet smoke run (`mainnet-launch.md` 8): `<txids and wallet versions>`.
 
