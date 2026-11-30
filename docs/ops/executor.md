@@ -1302,6 +1302,16 @@ stays the authority for the selected chain (`rpc::multi`):
   A node that already holds the transaction keeps it pending at its first submission, but when a pending transaction is
   checked again the primary's double spend or missing input drops it, so a stalled node holding a losing copy cannot keep
   its funding coin reserved forever. The x402 facilitator still submits to the primary only.
+* **A bad extra node costs the matcher at most 3 s per call, and only once.** A submission, the re-check of a pending
+  transaction, a mempool lookup, the fee estimate and the clock check wait for the nodes other than the primary for at
+  most 3 s (`EXTRA_NODE_WAIT`, not configurable, and not `rpc_timeout_secs`); then the primary's answer decides. A node
+  that missed those 3 s, or has 4 calls open, is not waited for again until one of its calls ends within 3 s. A node with
+  an alarm (it hangs, lags, is not synced, ...: `NODE ALARM`, state `cut`) gets no call from the matcher at all until the
+  alarm ends. No load is added: a hanging node gets at most 4 open calls. While an extra node is left out you lose its
+  broadcast, its "already known" over the primary's double spend at a first submission (the order backs off instead),
+  its vote in the fee estimate and the clock check, and early release of retired transactions (a mempool lookup that
+  cannot ask every node is unsure, so the transaction is held until its hold ends). The chain cross-check of a resolver
+  pair is a separate path and does not change.
 
 What a lying node can still do: hide a token transfer of a token nobody trades sent to an order id (a "foreign stray", which
 the indexer only flags for information), and slow the indexer down until it is dropped. It cannot add, remove or alter an

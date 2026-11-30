@@ -486,7 +486,7 @@ impl NodeBoard {
     ///
     /// The authority and resolver entries are never cut off. A cut node is left out until the alarm
     /// ends. A node that contradicted the authority is dropped instead (`dropped_reason`).
-    fn cut(&self, i: usize) -> bool {
+    pub fn cut(&self, i: usize) -> bool {
         i != self.authority() && !super::resolver::is_resolver(&self.entries[i]) && super::judge::cuts_off(&self.entries[i])
     }
 

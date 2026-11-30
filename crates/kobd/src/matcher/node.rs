@@ -587,6 +587,82 @@ impl NodeApi for WrpcNode {
     }
 }
 
+/// How long a call of the matcher waits for the nodes other than the primary, from its start.
+///
+/// After that only the primary's answer is waited for. The other nodes add broadcast and a second
+/// opinion. One that hangs or is slow must not hold a tick, a submission or the re-check of pending
+/// transactions for its request timeout. In the soak of 2026-11-30 two hanging extra nodes cut the
+/// fills by a factor of ten or more.
+pub const EXTRA_NODE_WAIT: Duration = Duration::from_secs(3);
+
+/// Calls open at once to one node other than the primary.
+///
+/// A node client has one request in flight ([`WrpcNode`]), so the calls to a node that hangs queue
+/// up. Past this many, the node gets no further call until one ends. So the queue and the load on
+/// that node stay bounded, and no transaction reaches it minutes late.
+pub const EXTRA_NODE_CALLS: usize = 4;
+
+/// A node other than the primary, as [`MultiSubmit`] uses it.
+struct Other<N> {
+    /// Its index in the node board.
+    i: usize,
+    node: std::sync::Arc<N>,
+    /// [`EXTRA_NODE_CALLS`] slots, one per open call.
+    slots: std::sync::Arc<tokio::sync::Semaphore>,
+    /// Its last call took longer than [`EXTRA_NODE_WAIT`], or it had no slot free. Such a node still
+    /// gets calls, but nobody waits for them, until one ends within the wait again.
+    late: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A call started on a node other than the primary ([`MultiSubmit::launch`]).
+struct Launched<T> {
+    i: usize,
+    /// Whether the caller waits for it, until the deadline of the call.
+    waited: bool,
+    late: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    answer: tokio::sync::oneshot::Receiver<Result<T, RpcError>>,
+}
+
+/// The answer of a call that runs in a task of its own. A task that ended without one is a
+/// transport error.
+async fn answer_of<T>(
+    i: usize,
+    waited: bool,
+    rx: tokio::sync::oneshot::Receiver<Result<T, RpcError>>,
+) -> (usize, bool, Result<T, RpcError>) {
+    (i, waited, rx.await.unwrap_or_else(|_| Err(RpcError::Transport("the call ended without an answer".into()))))
+}
+
+/// The answers of `launched` that come by `deadline`, in order. `None` is no answer in time. A
+/// waited call that missed the deadline marks its node late. A call nobody waits for counts only
+/// when it answered already.
+async fn answers_by<T>(launched: Vec<Launched<T>>, deadline: tokio::time::Instant) -> Vec<Option<Result<T, RpcError>>> {
+    let ask = |l: Launched<T>| async move {
+        if !l.waited {
+            return (l.answer, None);
+        }
+        let mut rx = l.answer;
+        match tokio::time::timeout_at(deadline, &mut rx).await {
+            Ok(r) => (rx, Some(r.ok())),
+            Err(_) => {
+                l.late.store(true, std::sync::atomic::Ordering::Relaxed);
+                (rx, Some(None))
+            }
+        }
+    };
+    let got = futures_util::future::join_all(launched.into_iter().map(ask)).await;
+    got.into_iter().map(|(mut rx, a)| a.unwrap_or_else(|| rx.try_recv().ok())).collect()
+}
+
+/// Counts the outcome `r` of a submission to node `i` on `board`.
+fn note_submit(board: &Option<std::sync::Arc<crate::rpc::multi::NodeBoard>>, i: usize, r: &Result<[u8; 32], RpcError>) {
+    if let Some(b) = board {
+        // A node that already has the transaction (from a peer, or the chain) took it too.
+        let known = matches!(r, Err(RpcError::Node(m)) if classify_submit_error(m) == SubmitOutcome::AlreadyKnown);
+        b.submitted(i, r.is_ok() || known, r.as_ref().err().filter(|_| !known).map(|e| e.to_string()));
+    }
+}
+
 /// The matcher's node with more nodes for submissions (`rpc::multi`).
 ///
 /// Every call goes to the primary, and a transaction is submitted to every node at once. The first
@@ -600,24 +676,83 @@ impl NodeApi for WrpcNode {
 /// ([`NodeApi::resubmit`]), the primary's double spend or missing input wins. Otherwise a stalled or
 /// partitioned node that still holds the losing copy would keep it pending, and its funding coin
 /// reserved, forever.
+///
+/// # A bad node other than the primary
+///
+/// No call waits for the other nodes longer than [`EXTRA_NODE_WAIT`] from its start. After that the
+/// primary's answer decides. A node that missed the wait, or has [`EXTRA_NODE_CALLS`] calls open,
+/// is not waited for at all until one of its calls ends within the wait again. A node with an alarm
+/// (`rpc::judge`: it hangs, lags, is not synced, ...; `NodeBoard::cut`) gets no call at all until
+/// the alarm ends. Its timeouts in the background are what raise the alarm.
+///
+/// While a node is left out or not waited for, these are lost:
+///
+/// - its "already known" over the primary's refusal at a first submission;
+/// - its share of the broadcast (while it has an alarm);
+/// - its vote in the fee estimate and the chain's clock;
+/// - a mempool lookup that rules out every node: the lookup is unsure, so a retired transaction is
+///   held until its hold ends.
 pub struct MultiSubmit<N: NodeApi + 'static> {
     primary: std::sync::Arc<N>,
-    /// `(index in the node board, node)` of every other node.
-    others: Vec<(usize, std::sync::Arc<N>)>,
+    others: Vec<Other<N>>,
     board: Option<std::sync::Arc<crate::rpc::multi::NodeBoard>>,
 }
 
 impl<N: NodeApi + 'static> MultiSubmit<N> {
     /// A client that submits to `primary` and to `others`, with an optional board that counts the
-    /// outcomes.
+    /// outcomes and says which node has an alarm.
     pub fn new(primary: N, others: Vec<(usize, N)>, board: Option<std::sync::Arc<crate::rpc::multi::NodeBoard>>) -> Self {
-        let others = others.into_iter().map(|(i, n)| (i, std::sync::Arc::new(n))).collect();
+        let others = others
+            .into_iter()
+            .map(|(i, n)| Other {
+                i,
+                node: std::sync::Arc::new(n),
+                slots: std::sync::Arc::new(tokio::sync::Semaphore::new(EXTRA_NODE_CALLS)),
+                late: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            })
+            .collect();
         MultiSubmit { primary: std::sync::Arc::new(primary), others, board }
     }
 
     /// The primary node.
     pub fn primary(&self) -> &N {
         &self.primary
+    }
+
+    /// Starts `call` on every other node that can take it now, each in a task of its own.
+    ///
+    /// A node with an alarm (`NodeBoard::cut`) is skipped, and so is one without a free slot. A
+    /// call goes on when its caller stops waiting. When it ends, it notes whether its node answered
+    /// within [`EXTRA_NODE_WAIT`].
+    fn launch<T, F, Fut>(&self, call: F) -> Vec<Launched<T>>
+    where
+        T: Send + 'static,
+        F: Fn(usize, std::sync::Arc<N>) -> Fut,
+        Fut: Future<Output = Result<T, RpcError>> + Send + 'static,
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut out = vec![];
+        for o in &self.others {
+            if self.board.as_ref().is_some_and(|b| b.cut(o.i)) {
+                continue;
+            }
+            let Ok(slot) = o.slots.clone().try_acquire_owned() else {
+                o.late.store(true, Relaxed);
+                continue;
+            };
+            let waited = !o.late.load(Relaxed);
+            let (send, answer) = tokio::sync::oneshot::channel();
+            let (fut, late) = (call(o.i, o.node.clone()), o.late.clone());
+            tokio::spawn(async move {
+                let t0 = tokio::time::Instant::now();
+                let r = fut.await;
+                late.store(t0.elapsed() > EXTRA_NODE_WAIT, Relaxed);
+                drop(slot);
+                let _ = send.send(r);
+            });
+            out.push(Launched { i: o.i, waited, late: o.late.clone(), answer });
+        }
+        out
     }
 
     /// Submits `tx` to every node. With `primary_decides`, the primary's double spend or missing
@@ -627,28 +762,52 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
         if self.others.is_empty() {
             return self.primary.submit(tx).await;
         }
-        let (send, mut recv) = tokio::sync::mpsc::unbounded_channel();
-        let all = std::iter::once((0usize, self.primary.clone())).chain(self.others.iter().cloned());
-        for (i, node) in all {
-            let (send, tx) = (send.clone(), tx.clone());
+        let deadline = tokio::time::Instant::now() + EXTRA_NODE_WAIT;
+        // The primary in a task of its own too: it goes on when another node answers first.
+        let (send, primary_answer) = tokio::sync::oneshot::channel();
+        {
+            let (node, tx, board) = (self.primary.clone(), tx.clone(), self.board.clone());
             tokio::spawn(async move {
                 let r = node.submit(tx).await;
-                let _ = send.send((i, r));
+                note_submit(&board, 0, &r);
+                let _ = send.send(r);
             });
         }
-        drop(send);
-        let board = self.board.clone();
-        // A node that already has the transaction (from a peer, or the chain) took it too.
-        let note = move |i: usize, r: &Result<[u8; 32], RpcError>| {
-            if let Some(b) = &board {
-                let known = matches!(r, Err(RpcError::Node(m)) if classify_submit_error(m) == SubmitOutcome::AlreadyKnown);
-                b.submitted(i, r.is_ok() || known, r.as_ref().err().filter(|_| !known).map(|e| e.to_string()));
+        let launched = self.launch(|i, node| {
+            let (tx, board) = (tx.clone(), self.board.clone());
+            async move {
+                let r = node.submit(tx).await;
+                note_submit(&board, i, &r);
+                r
             }
-        };
+        });
+        let mut waiting: Vec<(usize, std::sync::Arc<std::sync::atomic::AtomicBool>)> =
+            launched.iter().filter(|l| l.waited).map(|l| (l.i, l.late.clone())).collect();
+        let mut pending: futures_util::stream::FuturesUnordered<_> =
+            launched.into_iter().map(|l| answer_of(l.i, l.waited, l.answer)).collect();
+        pending.push(answer_of(0, true, primary_answer));
         let (mut primary_err, mut other_verdict, mut first_err, mut known, mut taken) = (None, None, None, None, None);
         let mut answer: Option<Result<[u8; 32], RpcError>> = None;
-        while let Some((i, r)) = recv.recv().await {
-            note(i, &r);
+        let mut primary_answered = false;
+        loop {
+            // Once the primary has answered, only the waited nodes are waited for, until the
+            // deadline.
+            if primary_answered && waiting.is_empty() {
+                break;
+            }
+            let next = if primary_answered {
+                match tokio::time::timeout_at(deadline, pending.next()).await {
+                    Ok(n) => n,
+                    Err(_) => break,
+                }
+            } else {
+                pending.next().await
+            };
+            let Some((i, _, r)) = next else { break };
+            if i == 0 {
+                primary_answered = true;
+            }
+            waiting.retain(|(k, _)| *k != i);
             match r {
                 // At a recheck the primary decides: the transaction's inputs went elsewhere.
                 Err(RpcError::Node(m))
@@ -681,13 +840,14 @@ impl<N: NodeApi + 'static> MultiSubmit<N> {
                 }
             }
         }
+        // A waited node that missed the deadline is not waited for again until it is fast again.
+        if tokio::time::Instant::now() >= deadline {
+            for (_, late) in &waiting {
+                late.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        // The calls still open go on for propagation. Their tasks count their outcomes.
         if let Some(r) = answer {
-            // The rest go on for propagation. Their outcomes are only counted.
-            tokio::spawn(async move {
-                while let Some((i, r)) = recv.recv().await {
-                    note(i, &r);
-                }
-            });
             return r;
         }
         if let Some(id) = taken {
@@ -732,19 +892,21 @@ impl<N: NodeApi + 'static> NodeApi for MultiSubmit<N> {
     }
 
     /// The primary decides, since it holds the replaced transaction. The other nodes get the
-    /// replacement in the background, and their verdicts are only counted.
+    /// replacement in the background ([`MultiSubmit::launch`]), and their verdicts are only
+    /// counted.
     async fn submit_replacement(&self, tx: Value) -> Result<[u8; 32], RpcError> {
         let r = self.primary.submit_replacement(tx.clone()).await;
         if r.is_ok() {
-            for (i, node) in self.others.iter().cloned() {
+            drop(self.launch(|i, node| {
                 let (tx, board) = (tx.clone(), self.board.clone());
-                tokio::spawn(async move {
+                async move {
                     let r = node.submit_replacement(tx).await;
                     if let Some(b) = &board {
                         b.submitted(i, r.is_ok(), r.as_ref().err().map(|e| e.to_string()));
                     }
-                });
-            }
+                    r
+                }
+            }));
         }
         r
     }
@@ -757,21 +919,23 @@ impl<N: NodeApi + 'static> NodeApi for MultiSubmit<N> {
         self.primary.utxos_by_addresses(addresses).await
     }
 
-    /// Every node's estimate (each within 5 s), bucket by bucket the lower median, so no one node
-    /// sets the fee. A node that fails is left out. With none answering, the primary's error.
+    /// Every node's estimate, bucket by bucket the lower median, so no one node sets the fee. The
+    /// primary has 5 s, the others [`EXTRA_NODE_WAIT`] ([`MultiSubmit`], *A bad node other than
+    /// the primary*). A node that fails is left out. With none answering, the primary's error.
     async fn fee_estimate(&self) -> Result<crate::fee::FeeEstimate, RpcError> {
         if self.others.is_empty() {
             return self.primary.fee_estimate().await;
         }
-        let ask = |n: std::sync::Arc<N>| async move {
-            tokio::time::timeout(Duration::from_secs(5), n.fee_estimate())
+        let deadline = tokio::time::Instant::now() + EXTRA_NODE_WAIT;
+        let launched = self.launch(|_, n| async move { n.fee_estimate().await });
+        let primary = async {
+            tokio::time::timeout(Duration::from_secs(5), self.primary.fee_estimate())
                 .await
                 .unwrap_or_else(|_| Err(RpcError::Timeout(Duration::from_secs(5))))
         };
-        let all = std::iter::once(self.primary.clone()).chain(self.others.iter().map(|(_, n)| n.clone()));
-        let mut answers = futures_util::future::join_all(all.map(ask)).await.into_iter();
-        let first = answers.next().unwrap_or_else(|| Err(RpcError::Transport("no node".into())));
-        let ests: Vec<crate::fee::FeeEstimate> = std::iter::once(first.clone()).chain(answers).filter_map(Result::ok).collect();
+        let (first, others) = tokio::join!(primary, answers_by(launched, deadline));
+        let ests: Vec<crate::fee::FeeEstimate> =
+            std::iter::once(first.clone()).chain(others.into_iter().flatten()).filter_map(Result::ok).collect();
         if ests.is_empty() {
             return first;
         }
@@ -785,26 +949,38 @@ impl<N: NodeApi + 'static> NodeApi for MultiSubmit<N> {
     /// Held by any node the transaction was submitted to.
     ///
     /// `Ok(false)` only when every node says it does not hold it, since the transaction went to all
-    /// of them. An error from any node, with none holding it, is unsure.
+    /// of them. An error from any node, with none holding it, is unsure. So is a node left out or
+    /// not answering within [`EXTRA_NODE_WAIT`] ([`MultiSubmit`], *A bad node other than the
+    /// primary*): it may hold the transaction.
     async fn in_mempool(&self, txid: [u8; 32]) -> Result<bool, RpcError> {
-        let all = std::iter::once(self.primary.clone()).chain(self.others.iter().map(|(_, n)| n.clone()));
-        let answers = futures_util::future::join_all(all.map(|n| async move { n.in_mempool(txid).await })).await;
-        if answers.iter().any(|a| matches!(a, Ok(true))) {
+        let deadline = tokio::time::Instant::now() + EXTRA_NODE_WAIT;
+        let launched = self.launch(|_, n| async move { n.in_mempool(txid).await });
+        let left_out = self.others.len() - launched.len();
+        let (primary, others) = tokio::join!(self.primary.in_mempool(txid), answers_by(launched, deadline));
+        if matches!(primary, Ok(true)) || others.iter().any(|a| matches!(a, Some(Ok(true)))) {
             return Ok(true);
         }
-        match answers.into_iter().find_map(Result::err) {
-            Some(e) => Err(e),
-            None => Ok(false),
+        primary?;
+        if let Some(e) = others.iter().find_map(|a| a.as_ref().and_then(|r| r.as_ref().err())) {
+            return Err(e.clone());
         }
+        if left_out > 0 || others.iter().any(Option::is_none) {
+            return Err(RpcError::Transport(
+                "a node other than the primary was left out or did not answer in time: it may hold the transaction".into(),
+            ));
+        }
+        Ok(false)
     }
 
-    /// Every node's tip timestamp (each within 5 s). A node that does not answer is left out.
+    /// Every node's tip timestamp: the primary within 5 s, the others within [`EXTRA_NODE_WAIT`]. A
+    /// node that does not answer is left out.
     async fn tip_timestamps_ms(&self) -> Vec<u64> {
-        let ask = |n: std::sync::Arc<N>| async move {
-            tokio::time::timeout(Duration::from_secs(5), n.tip_timestamp_ms()).await.ok().and_then(Result::ok)
-        };
-        let all = std::iter::once(self.primary.clone()).chain(self.others.iter().map(|(_, n)| n.clone()));
-        futures_util::future::join_all(all.map(ask)).await.into_iter().flatten().collect()
+        let deadline = tokio::time::Instant::now() + EXTRA_NODE_WAIT;
+        let launched = self.launch(|_, n| async move { n.tip_timestamp_ms().await });
+        let primary =
+            async { tokio::time::timeout(Duration::from_secs(5), self.primary.tip_timestamp_ms()).await.ok().and_then(Result::ok) };
+        let (first, others) = tokio::join!(primary, answers_by(launched, deadline));
+        first.into_iter().chain(others.into_iter().flatten().filter_map(Result::ok)).collect()
     }
 }
 
