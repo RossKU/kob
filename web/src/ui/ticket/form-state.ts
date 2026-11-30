@@ -655,12 +655,12 @@ class Reader {
     return this.take(id, parsePrice(this.raw(id), side, this.ctx), required)?.price;
   }
   /**
-   * A price distance (quote per token -> the state price, nearest). With `onTick` it is also on
-   * the tick, as a trail step must be. Zero is allowed unless `allowZero` is false.
+   * A price distance (quote per token -> the state price, nearest). A step is also on the tick
+   * (`deltaOnTick`). Zero is allowed unless `allowZero` is false.
    */
-  delta(id: string, required = false, allowZero = true, onTick = false): bigint | undefined {
+  delta(id: string, required = false, allowZero = true): bigint | undefined {
     if (!this.has(id) && !required) return undefined;
-    return this.take(id, parsePrice(this.raw(id), this.form.side, this.ctx, onTick ? 'nearest' : 'exact', allowZero), required)?.price;
+    return this.take(id, parseDelta(this.raw(id), this.form.side, this.ctx, id, allowZero), required)?.price;
   }
   /** A tip: KAS per token, also on a pair -> sompi per whole token of `scale` base units, exact.
    * Zero is allowed. */
@@ -825,7 +825,7 @@ export function buildIntent(form: TicketForm, ctx: TicketCtx): BuildResult {
     return at === undefined ? undefined : { kind: 'gtdUnix', atUnixSeconds: at };
   };
   const trail = (p: string, waitId?: string, updatesId?: string): TrailSpec | undefined => {
-    const step = r.delta(`${p}.step`, true, false, true);
+    const step = r.delta(`${p}.step`, true, false);
     const gap = r.delta(`${p}.gap`, true, true);
     const wait = waitId ? r.daa(r.minutes(waitId)) : undefined;
     const expectedUpdates = updatesId ? r.whole(updatesId, false) : undefined;
@@ -931,7 +931,7 @@ export function buildIntent(form: TicketForm, ctx: TicketCtx): BuildResult {
   if (type === 'repeatIfd' || type === 'repeatIfo') {
     const levels = r.whole('ladder.levels', false);
     if (levels !== undefined && (levels < 1n || levels > MAX_LADDER_LEVELS)) r.err('ladder.levels', 'range');
-    else if (levels !== undefined && levels > 1n) r.delta('ladder.step', true, false, true);
+    else if (levels !== undefined && levels > 1n) r.delta('ladder.step', true, false);
   }
 
   // A limit ladder has 2 to 20 levels and either a step in percent or an end price. The end price
@@ -1109,6 +1109,25 @@ export function priceInfo(text: string, side: Side, ctx: Pick<TicketCtx, 'decima
 export function tipInfo(text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>): { price: bigint; perToken: string; rounded: boolean; step: string } | null {
   const p = parsePrice(text, side, ctx, 'exact', true, 'kas');
   return p.ok ? { price: p.value.price, perToken: formatPrice(p.value.price, ctx, 'kas'), rounded: p.value.rounded, step: formatPrice(1n, ctx, 'kas') } : null;
+}
+
+/** A distance field that must be on the tick: a trail step or a ladder step. A gap need not be. */
+export const deltaOnTick = (id: string): boolean => id.endsWith('.step');
+
+/** A distance field's text -> the state price, as `Reader.delta` reads it. */
+function parseDelta(text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>, id: string, allowZero = true): Parsed<PriceParse> {
+  return parsePrice(text, side, ctx, deltaOnTick(id) ? 'nearest' : 'exact', allowZero);
+}
+
+/**
+ * The distance a distance box holds (a trail step or gap, a ladder step), as `Reader.delta` reads
+ * it, with the quote per token it really is and the step it lands on. Above 9 decimals, or off the
+ * tick, a typed distance is rounded.
+ */
+export function deltaInfo(id: string, text: string, side: Side, ctx: Pick<TicketCtx, 'decimals' | 'scale' | 'tick' | 'quoteDecimals'>): { price: bigint; perToken: string; rounded: boolean; step: string } | null {
+  const p = parseDelta(text, side, ctx, id);
+  const step = deltaOnTick(id) && ctx.tick > 1n ? ctx.tick : 1n;
+  return p.ok ? { price: p.value.price, perToken: formatPrice(p.value.price, ctx), rounded: p.value.rounded, step: formatPrice(step, ctx) } : null;
 }
 
 /**

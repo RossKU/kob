@@ -11,7 +11,7 @@ import { invertedToNativePriceText, nativeToInvertedPriceText } from '../market/
 import { Checkbox, Dropdown, Field, FieldShell, Segmented, unitParts } from '../kit';
 import { AmountSlider, type AmountSliderProps } from './AmountSlider';
 import {
-  BASE_SUFFIX, FIELDS, FIELD_DEFAULTS, fieldDefault, TOUCH_MIN, TOUCH_PRESETS, amountBaseOf, amountPriceOf, baseToKas, kasTextOf, parseTouch, priceInfo, tipInfo,
+  BASE_SUFFIX, FIELDS, FIELD_DEFAULTS, fieldDefault, TOUCH_MIN, TOUCH_PRESETS, amountBaseOf, amountPriceOf, baseToKas, deltaInfo, kasTextOf, parseTouch, priceInfo, tipInfo,
   type FieldError, type FieldSpec, type Side, type TicketCtx, type TicketForm,
 } from './form-state';
 
@@ -357,6 +357,19 @@ export function TicketFields(props: TicketFieldsProps) {
                   {flipped ? <span class="tk-sub" data-testid={`${spec.testid}-native`}>{t('ticket.flip.executesAs', { price: info.perToken, ticker })}</span> : null}
                   {info.rounded ? <span class="tk-rounded" data-testid={`${spec.testid}-rounded`}>{t('ticket.priceRounded', { price: info.perToken, step: info.step, ticker, quote: props.quoteTicker ?? 'KAS' })}</span> : null}
                   {helpOf(helpShown)}
+                </>
+              );
+            }
+          }
+          if (spec.kind === 'delta' && value !== '') {
+            // A distance is sompi per `scale` base units too: above 9 decimals, or off the tick
+            // for a step, it is rounded. Say to what, as the price box does.
+            const info = deltaInfo(id, value, form.side, ctx);
+            if (info?.rounded) {
+              hint = (
+                <>
+                  <span class="tk-rounded" data-testid={`${spec.testid}-rounded`}>{t('ticket.priceRounded', { price: info.perToken, step: info.step, ticker, quote: props.quoteTicker ?? 'KAS' })}</span>
+                  {hint}
                 </>
               );
             }
