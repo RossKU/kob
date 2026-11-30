@@ -188,7 +188,8 @@ pub fn fill_delivery(before: &AnyState, r: &Reveal) -> Option<FillDelivery> {
 /// state after the transaction requires (bid-delivery-spec §1, §5).
 ///
 /// It is the order's own bought token on its pinned program, owned by the order id (scheme `0x04`),
-/// with borrowing disabled, the order's extension commitment, and exactly `bought` base units. A
+/// with borrowing disabled and a zero borrow guard (every generation pins it exactly, R10D-1), the
+/// order's extension commitment, and exactly `bought` base units. A
 /// look-alike of any other amount, token, program or commitment is a stray.
 pub fn is_bought_custody(after: &AnyState, cov: &Hash32, token: &Hash32, amount: i64, held: Option<&HeldOut>) -> bool {
     let (Some(bought), Some(want)) = (after.bought_custody(), bought_token(after)) else { return false };
@@ -199,7 +200,7 @@ pub fn is_bought_custody(after: &AnyState, cov: &Hash32, token: &Hash32, amount:
         && token.0 == want.token
         && token_template(held.program).hash == want.tpl_hash
         && s.is_covenant_owned()
-        && s.is_plain()
+        && kob_protocol::build::custody_state_ok(s, false)
         && s.owner() == cov.0
         && Some(s.family()) == want.family
         && s.extension() == want.ext

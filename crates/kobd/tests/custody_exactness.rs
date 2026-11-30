@@ -158,3 +158,80 @@ async fn a_hostile_taker_cannot_unlist_an_if_done_exit_with_an_extra_output() {
     assert_eq!(o.strays.len(), 1);
     assert_eq!(stray_count(&c), 1);
 }
+
+/// Patches the built fill of an ask: moves `moved` units of the taker's net token output (`net_before` units) into a copy of
+/// the order's continuing custody (`custody`, `custody.amount == moved`) that has a NON-zero borrow guard, placed just AHEAD of
+/// the real custody, as a hand-built fill can (R10D-1). The transaction is re-signed but not run through the engine: what is
+/// tested is how the index names the two outputs, whatever a node would have done.
+fn guarded_decoy_ahead(c: &Ctx, mut built: BuiltTx, net_before: i64, custody: Kcc20State) -> SignedTx {
+    let moved = custody.amount;
+    let taker_before = Kcc20State::p2pk(net_before, pk(TAKER), EXT);
+    let taker_after = Kcc20State::p2pk(net_before - moved, pk(TAKER), EXT);
+    let decoy = Kcc20State { borrow_guard: [7; 32], ..custody.clone() };
+    let mut program = None;
+    for p in built.plans.iter_mut() {
+        if let SigPlan::TokenLeader { template, next_states, .. } = p {
+            program = Some(*template);
+            let k = next_states.iter().position(|s| *s == taker_before).expect("taker net output is authorised");
+            next_states[k] = taker_after.clone();
+            let r = next_states.iter().position(|s| *s == custody).expect("the real custody is authorised");
+            next_states.insert(r, decoy.clone());
+        }
+    }
+    let tpl = kob_protocol::artifacts::token_template(program.expect("a token leader"));
+    let spk = |s: &Kcc20State| spk_to_string(&TokenState::Kcc20(s.clone()).spk_with(tpl));
+    let ti = built.tx.outputs.iter().position(|o| o.script_public_key == spk(&taker_before)).expect("taker output");
+    built.tx.outputs[ti].script_public_key = spk(&taker_after);
+    let ri = built.tx.outputs.iter().position(|o| o.script_public_key == spk(&custody)).expect("custody output");
+    let mut decoy_out = built.tx.outputs[ri].clone();
+    decoy_out.script_public_key = spk(&decoy);
+    built.tx.outputs.insert(ri, decoy_out.clone());
+    let ci = built.tx.outputs.iter().position(|o| o.covenant.is_none() && o.value > decoy_out.value + 5_000_000).expect("change");
+    built.tx.outputs[ci].value -= decoy_out.value + 5_000_000;
+    let (tx, entries) = built.tx.to_tx().unwrap();
+    tx.set_storage_mass(masses(&tx, &entries).storage);
+    built.tx = TxJson::from_tx(&tx, &entries);
+    c.w.resign(built, false)
+}
+
+/// R10D-1: a fill whose taker adds a guarded copy of the custody (borrowing off, a NON-zero borrow guard) AHEAD of the real one
+/// does not make the copy the order's custody. The covenant of a current template and every KOB builder take only the
+/// zero-guard custody (`kob_protocol::build::custody_state_ok`), so the index names the real one and the copy is a stray: the
+/// maker's cancel and every executor's fill keep working.
+#[tokio::test]
+async fn a_guarded_look_alike_ahead_of_the_custody_is_a_stray() {
+    let c = Ctx::new();
+    let a = ask(MAKER_A, P250);
+    let create = c.w.create_tx(AnyState::KobAsk(a.clone()), CARRIER, MAKER_A, 10 * WHOLE);
+    c.push(&[&create]).await;
+    let cov = c.w.cov(&create, 0);
+    let custody = c.w.token_at(&create, 1, Kcc20State::custody(10 * WHOLE, cov.0, EXT));
+    let leg = Leg::Ask { order: c.w.order(&create, 0, a.clone()), custody, amount: 4 * WHOLE, t: None };
+    let mut b = batch(&c.w, c.daa(), vec![leg]);
+    b.taker_tokens = vec![c.w.token(TAKER, 6 * WHOLE + 5)];
+    let built = build(&Action::Batch(b)).expect("honest fill");
+    let rest = Kcc20State::custody(6 * WHOLE, cov.0, EXT);
+    let hostile = guarded_decoy_ahead(&c, built, 10 * WHOLE + 5, rest.clone());
+    c.push(&[&hostile]).await;
+
+    let g = c.hs.ingest.lock().unwrap();
+    let mut st = g
+        .conn()
+        .prepare(
+            "SELECT role, idx FROM token_utxos WHERE order_id = (SELECT id FROM orders WHERE covenant_id = ?1) AND spent_block IS NULL \
+             ORDER BY idx",
+        )
+        .unwrap();
+    let roles: Vec<(String, u32)> = st.query_map([&cov.0[..]], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(roles.len(), 2, "{roles:?}");
+    assert_eq!(
+        (roles[0].0.as_str(), roles[1].0.as_str()),
+        ("stray", "custody"),
+        "the copy ahead is a stray, the real one the custody"
+    );
+    drop(st);
+    let listed = book::listed_orders(g.conn()).unwrap();
+    let o = listed.iter().find(|o| o.id() == cov.0).expect("the ask is still in the matcher's book");
+    assert!(o.custody_ok(), "the named custody is the zero-guard one");
+    assert_eq!(o.custody.as_ref().map(|c| c.state.clone()), Some(TokenState::Kcc20(rest)));
+}

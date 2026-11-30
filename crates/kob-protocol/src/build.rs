@@ -1115,6 +1115,26 @@ pub fn covenant_accepts_as(h: &HeldCustody, t: &TokenUtxo) -> bool {
 /// in for their custody (R9FA-1), and their ending spends must accept it.
 pub const PINNED_CHECKS_GUARD: bool = true;
 
+/// Whether the order template with this hash ignores a sell custody's borrow guard, so that a guarded unit with
+/// borrowing off stands in for its custody (R9FA-1): a retired template of the cancel-only table
+/// (`crate::retired`), or any template before [`PINNED_CHECKS_GUARD`]. The `tolerant` argument of
+/// [`check_ending_custody`] and of [`custody_state_ok`].
+pub fn template_ignores_guard(template_hash: &[u8; 32]) -> bool {
+    !PINNED_CHECKS_GUARD || crate::retired::retired_by_hash(template_hash).is_some()
+}
+
+/// The borrow setting a held custody must have for its order's covenant: borrowing off and, unless the template ignores
+/// the guard (`tolerant`, [`template_ignores_guard`]), a zero borrow guard. KRON states have no borrow setting and must
+/// not be a minter. It is the rule [`check_custody`] and [`check_ending_custody`] apply to the custody's state; an
+/// indexer naming an order's custody applies the same one, so it never names a unit the builders refuse (R10D-1). A
+/// bought-custody is pinned exactly by every generation (`KobBid.sil`), so it is checked with `tolerant = false`.
+pub fn custody_state_ok(state: &TokenState, tolerant: bool) -> bool {
+    match state {
+        TokenState::Kcc20(k) => k.borrow_scheme == 0 && (tolerant || k.borrow_guard == [0; 32]),
+        TokenState::Kron(_) => state.is_plain(),
+    }
+}
+
 /// The custody a spend that ends the order releases: [`check_custody`], with the borrow guard
 /// ignored when the order's template ignores it (`tolerant`: a retired template, or a pinned one
 /// before [`PINNED_CHECKS_GUARD`]), as that covenant does ([`covenant_accepts_as`]). A guarded unit
@@ -1129,7 +1149,7 @@ fn check_ending_custody(
     tolerant: bool,
 ) -> Result<()> {
     match &c.state {
-        TokenState::Kcc20(k) if tolerant && k.borrow_scheme == 0 && k.borrow_guard != [0; 32] => {
+        TokenState::Kcc20(k) if custody_state_ok(&c.state, tolerant) && !custody_state_ok(&c.state, false) => {
             let unguarded = TokenUtxo { state: TokenState::Kcc20(Kcc20State { borrow_guard: [0; 32], ..k.clone() }), ..c.clone() };
             check_custody(&unguarded, order_cov, token, amount, ext)
         }
@@ -5238,5 +5258,31 @@ mod leg_naming_tests {
         assert!(!e.to_string().contains("fill of leg 0"), "{e}");
         let e = leg_fill_error(2, Error::Invalid("pair continuation of 5 sompi is below".into()));
         assert!(e.to_string().contains("fill of leg 2: pair continuation"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod custody_guard_tests {
+    use super::*;
+
+    /// R10D-1: the one custody rule the builders apply and an indexer shares (`custody_state_ok`): a current template's
+    /// sell custody has borrowing off and a zero guard; a template that ignores the guard (a retired one) keeps its old
+    /// rule, borrowing off with any guard; a bought-custody is checked with `tolerant = false` by every generation.
+    #[test]
+    fn a_guarded_custody_is_the_custody_only_of_a_template_that_ignores_the_guard() {
+        let plain = TokenState::custody(Family::Kcc20, 5, [3; 32], [9; 32]);
+        let TokenState::Kcc20(k) = &plain else { unreachable!() };
+        let guarded = TokenState::Kcc20(Kcc20State { borrow_guard: [7; 32], ..k.clone() });
+        let borrowing = TokenState::Kcc20(Kcc20State { borrow_scheme: 1, ..k.clone() });
+        assert!(custody_state_ok(&plain, false) && custody_state_ok(&plain, true));
+        assert!(!custody_state_ok(&guarded, false), "a current template's custody has a zero guard");
+        assert!(custody_state_ok(&guarded, true), "a retired template ignores the guard");
+        assert!(!custody_state_ok(&borrowing, true) && !custody_state_ok(&borrowing, false));
+        // which templates ignore it: every retired one of the cancel-only table, no pinned one
+        for r in crate::retired::retired() {
+            assert!(template_ignores_guard(&r.hash), "{}", r.label());
+        }
+        assert!(!template_ignores_guard(&template(TemplateId::KobAsk).hash));
+        assert!(!template_ignores_guard(&template(TemplateId::KobPair).hash));
     }
 }

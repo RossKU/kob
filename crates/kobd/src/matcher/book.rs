@@ -101,7 +101,9 @@ impl ListedOrder {
     /// The custodies are `AnyState::custodies`, in the order `custody`, then `custody_b`. Each
     /// holds its exact amount of its token, is owned by the order id, and has the KCC-20 extension
     /// commitment the order pins for it (`AnyState::custody_ext`). A repeating `KobIfdAsk` with
-    /// nothing left has no custody, and a pair entry holds one or two.
+    /// nothing left has no custody, and a pair entry holds one or two. Each has borrowing off and a
+    /// zero borrow guard, as the builders require of a current template's custody
+    /// (`kob_protocol::build::custody_state_ok`, R10D-1); a matcher never fills a retired template.
     pub fn custody_ok(&self) -> bool {
         if crate::sanity::check(&self.order.state).is_err() {
             return false;
@@ -122,7 +124,7 @@ impl ListedOrder {
             c.state.amount() == amount
                 && c.state.owner() == self.id()
                 && c.state.is_covenant_owned()
-                && c.state.is_plain()
+                && kob_protocol::build::custody_state_ok(&c.state, !kob_protocol::build::PINNED_CHECKS_GUARD)
                 && Some(c.state.family()) == custody_family(&named, &token)
                 && (c.state.family() != Family::Kcc20 || named.custody_ext(token) == Some(c.state.extension()))
                 && c.utxo.covenant_id == Some(token)
@@ -131,7 +133,7 @@ impl ListedOrder {
     }
 
     /// Whether the bought-custody is exactly the one the state needs: none unless mode 1 with
-    /// `bought > 0`, then `bought` of the bought token, owned by the order, plain, its commitment.
+    /// `bought > 0`, then `bought` of the bought token, owned by the order, plain with a zero guard, its commitment.
     pub fn bought_ok(&self) -> bool {
         let s = &self.order.state;
         match (s.bought_custody(), &self.bought_custody) {
@@ -140,7 +142,7 @@ impl ListedOrder {
                 c.state.amount() == b
                     && c.state.owner() == self.id()
                     && c.state.is_covenant_owned()
-                    && c.state.is_plain()
+                    && kob_protocol::build::custody_state_ok(&c.state, false)
                     && Some(c.state.family()) == want.family
                     && c.state.extension() == want.ext
                     && c.utxo.covenant_id == Some(want.token)

@@ -400,6 +400,7 @@ fn is_exact_pair_custody(
     amount: i64,
     held: Option<&kob_protocol::state::TokenState>,
     state: &AnyState,
+    tolerant: bool,
 ) -> DbResult<bool> {
     let Some(tokens) = state.pair_tokens() else { return Ok(false) };
     if crate::sanity::check(state).is_err() {
@@ -410,7 +411,11 @@ fn is_exact_pair_custody(
     }
     let fam = if tokens.a.cov_id == token.0 { tokens.a.family_of() } else { tokens.b.family_of() };
     let Some(held) = held else { return Ok(false) };
-    if !(held.is_covenant_owned() && held.is_plain() && held.owner() == cov.0 && Some(held.family()) == fam) {
+    if !(held.is_covenant_owned()
+        && kob_protocol::build::custody_state_ok(held, tolerant)
+        && held.owner() == cov.0
+        && Some(held.family()) == fam)
+    {
         return Ok(false);
     }
     if held.family() == Family::Kcc20 && !pair_custody_exts(conn, cov, token, state)?.contains(&held.extension()) {
@@ -435,7 +440,7 @@ fn is_exact_custody(
 ) -> DbResult<bool> {
     let row = conn
         .prepare_cached(concat!(
-            "SELECT o.contract, o_tk.h, o_ex.h, ",
+            "SELECT o.contract, o_tk.h, o_ex.h, o_tm.h, ",
             sql_ustate!("u", "o"),
             " FROM orders o JOIN order_utxos u ON u.order_id = o.id AND u.spent_block IS NULL",
             sql_order_ids!("o"),
@@ -448,13 +453,21 @@ fn is_exact_custody(
                 r.get::<_, Option<Vec<u8>>>(1)?,
                 r.get::<_, Option<Vec<u8>>>(2)?,
                 r.get::<_, Option<Vec<u8>>>(3)?,
+                r.get::<_, Option<Vec<u8>>>(4)?,
             ))
         })
         .optional()?;
-    let Some((contract, order_token, ext, state)) = row else { return Ok(false) };
+    let Some((contract, order_token, ext, template, state)) = row else { return Ok(false) };
+    // The borrow setting the order's covenant requires of its custody, as the builders check it
+    // (`kob_protocol::build::custody_state_ok`): a zero guard, unless the order's template ignores the
+    // guard (a retired one). A guarded look-alike a taker adds ahead of the real custody is a stray (R10D-1).
+    let tolerant = template
+        .as_deref()
+        .and_then(|h| <[u8; 32]>::try_from(h).ok())
+        .is_some_and(|h| kob_protocol::build::template_ignores_guard(&h));
     if TemplateId::from_name(&contract).is_some_and(|t| t.is_pair()) {
         let Some(state) = super::reads::tip_state(&contract, state) else { return Ok(false) };
-        return is_exact_pair_custody(conn, cov, token, amount, held, &state);
+        return is_exact_pair_custody(conn, cov, token, amount, held, &state, tolerant);
     }
     if order_token.as_deref() != Some(&token.0[..]) {
         return Ok(false);
@@ -466,7 +479,11 @@ fn is_exact_custody(
         return Ok(false);
     }
     let Some(held) = held else { return Ok(false) };
-    if !(held.is_covenant_owned() && held.is_plain() && held.owner() == cov.0 && held.family() == state.family()) {
+    if !(held.is_covenant_owned()
+        && kob_protocol::build::custody_state_ok(held, tolerant)
+        && held.owner() == cov.0
+        && held.family() == state.family())
+    {
         return Ok(false);
     }
     // The commitment that the covenant of the order requires of its custody. The state names it,
