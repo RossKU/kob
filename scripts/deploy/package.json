@@ -6,5 +6,8 @@
   "engines": { "node": ">=22" },
   "dependencies": {
     "wrangler": "4.155.0"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   }
 }
