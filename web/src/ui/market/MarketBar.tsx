@@ -14,6 +14,7 @@ import { openPair } from './market-nav';
 import { KAS, assetChoices, type DisplayedPair } from './market-select';
 import { tokenTitle } from './TokenBadges';
 import { useChartExpanded } from './chart-expand';
+import { ColResize } from './ColResize';
 import { RowResize } from './RowResize';
 import { useMedia } from '../shell/narrow';
 import type { TokenRow } from './token-model';
@@ -212,7 +213,8 @@ export function MarketShell(props: {
   const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   // The drag handle under the row, with three columns and a fine pointer. It sets the row's height
-  // (RowResize.tsx).
+  // (RowResize.tsx). Two more, between the columns, set the widths of the book and the ticket
+  // (ColResize.tsx).
   const resizable = useMedia('(min-width: 1200px) and (pointer: fine)');
   // The chart's "Expand" choice (PriceChart's button). With three columns the chart takes the
   // book's column too. Otherwise the chart is taller (market.css).
@@ -276,6 +278,8 @@ export function MarketShell(props: {
         <div class="mkt-side">{props.ticket}</div>
         {props.mine ? <div class="mkt-area-mine">{props.mine}</div> : null}
         {resizable ? <RowResize grid={() => grid.current} /> : null}
+        {resizable ? <ColResize side="book" grid={() => grid.current} /> : null}
+        {resizable ? <ColResize side="ticket" grid={() => grid.current} /> : null}
       </div>
       {props.activity}
       {/* the facts take the full width under the grid (never a column of it, so no column is left empty beside them); DOM order = reading order */}

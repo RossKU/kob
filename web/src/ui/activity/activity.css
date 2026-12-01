@@ -48,7 +48,7 @@
    mono (about 30.7rem) and a 61-character address body at 0.78rem mono (about 28.5rem), with a little slack for a wider mono font; Amount and Price stop at what their figures need (a long
    amount such as 123,456,789.12 TUSD with its dollar or KAS line under it: 9rem; the price and its "Price (KAS)" title: 6rem). A track grows toward its cap together with the others, so the figure columns
    reach theirs first and Tx and Wallet take the rest. Where Tx and Wallet are full, the slack is spread evenly between the columns (founder 2026-11-16: one wide gap before Amount read as a broken Wallet column). A text
-   that still has no room ends with an ellipsis, never shortened in the middle. */
+   that still has no room ends with an ellipsis, never shortened in the middle. The Wallet cap here is one address; the log sets it to what its rows need (two owners, tags: ActivityLog.tsx). */
 .act-log { --act-tx-w: 31rem; --act-who-w: 29rem; --act-amt-w: 9rem; --act-px-w: 6rem; container: actlog / inline-size; font-size: 0.83rem; font-variant-numeric: tabular-nums; min-width: 0; scroll-margin-top: 120px; }
 .act-head, .act-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 8px; box-sizing: border-box;

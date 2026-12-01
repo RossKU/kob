@@ -11,7 +11,7 @@
 // back, and a new row pushes the oldest off. An older page is held too, so its rows do not slide
 // into the next one. The pill leads back to the first page.
 import { memo } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useServices, useWallet } from '../../app/context';
 import { displayToken } from '../../app/token-display';
 import { useDeclarationLookup } from '../../app/use-declaration';
@@ -273,6 +273,36 @@ function ActivityLogView(props: ActivityLogProps) {
   const open = useHeldUntil(firstIn, reading);
   const rising = useRising(open);
   const rowsShown = open && shown.length > 0;
+  // The Wallet column grows to what the widest row on screen needs to show its owners whole: one
+  // address, or two with the sign between them, and the row's tags (founder 2026-12-01: a fixed
+  // cap cut two owners in half however wide the window was). It is measured, because the mono
+  // font and the tags differ from one machine to another. The cap is `--act-who-w` on the log
+  // (activity.css): the column still shares a narrow card with the others and ends in an ellipsis
+  // there. Read after every draw, because the owners arrive after their rows.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    let need = 0;
+    for (const cell of el.querySelectorAll<HTMLElement>('.act-row:not(.act-skel) > .act-c-who')) {
+      let addr = 0;
+      let addrs = 0;
+      let rest = 0;
+      for (const c of Array.from(cell.children) as HTMLElement[]) {
+        if (c.classList.contains('act-w')) {
+          addrs += 1;
+          addr = Math.max(addr, c.scrollWidth);
+        } else rest += c.getBoundingClientRect().width;
+      }
+      if (!addrs || !addr) continue;
+      const gap = parseFloat(getComputedStyle(cell).columnGap) || 0;
+      need = Math.max(need, addrs * (addr + 1) + rest + gap * (cell.children.length - 1));
+    }
+    const v = need > 0 ? `${Math.ceil(need) + 1}px` : '';
+    if (el.style.getPropertyValue('--act-who-w') !== v) {
+      if (v) el.style.setProperty('--act-who-w', v);
+      else el.style.removeProperty('--act-who-w');
+    }
+  });
 
   const today = new Date().toDateString();
   // The Price column has one number of fraction digits, from the rows on the page. A log of one
