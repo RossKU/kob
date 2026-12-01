@@ -173,6 +173,13 @@ async fn a_halted_network_under_a_public_pair_costs_only_handovers() {
     let resolutions = RESOLUTIONS.load(Ordering::Relaxed) - resolutions0;
     assert!((4..=14).contains(&replaced), "an authority given up about every period: {replaced}");
     assert!(resolutions <= replaced as usize + 2, "about one resolution per handover: {resolutions} for {replaced}");
+    // The instant the halt ends can fall between an authority given up and the next one taken (seen once on a Windows runner):
+    // the pair has one again within a few steps.
+    let t1 = std::time::Instant::now();
+    while resolver::current("resolver").is_none() && t1.elapsed() < Duration::from_secs(3) {
+        f.step().await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     assert!(resolver::current("resolver").is_some(), "the pair has an authority");
 
     // blocks again: fresh within a period
