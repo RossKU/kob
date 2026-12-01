@@ -1,6 +1,11 @@
-//! Runs the kaspa-redteam library attacks (OUT-01..04, FEE-01, IN-01..02, SIG-01..02, FAM-10,
-//! BOR-01) and the token-amount attack TOK-01 on every honest shape of `shapes.rs`, from the taker,
-//! matcher and keeper seats (see `rt.rs`).
+//! Runs the kaspa-redteam library attacks (OUT-01..04, FEE-01..02, IN-01..02, SIG-01..02, FAM-10,
+//! BOR-01; kaspa-redteam 0.18.0, library 0.11.0) and the token-amount attack TOK-01 on every honest
+//! shape of `shapes.rs`, from the taker, matcher and keeper seats (see `rt.rs`).
+//!
+//! FEE-02 measures one spend of each shape (template, program, input and output count, fee) and
+//! prints one summary line per template (`RTFEE02|...`, see `Run::report`) with the largest take
+//! (what an output of another party loses to the sender of a copy, the classified amount); each
+//! test also prints its run time and FEE-02's share of it (`RTTIME|title|total ms|FEE-02 ms`).
 //!
 //! FAM-10 and BOR-01 run on every token build here (kaspa-redteam reads only the KCC-20 reference
 //! program): a stray of every token of the transaction owned by each covenant input, and every
@@ -28,15 +33,19 @@ mod shapes;
 
 use kob_protocol::artifacts::TemplateId;
 use rt::{honest, library_attempts, Run};
+use std::time::Instant;
 
 fn run(title: &str, shapes: Vec<shapes::Shape>) -> Run {
+    let t0 = Instant::now();
     let mut r = Run::default();
     for (name, b) in shapes {
         let h = honest(&name, &b);
-        let a = library_attempts(&h);
+        let mut a = library_attempts(&h);
+        a.extend(r.fee02_attempts(&h));
         r.attack(&name, &h, a);
     }
     r.report(title);
+    println!("RTTIME|{title}|total {} ms|FEE-02 {} ms", t0.elapsed().as_millis(), r.fee02_us / 1000);
     r
 }
 

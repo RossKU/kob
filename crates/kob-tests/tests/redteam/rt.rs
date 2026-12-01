@@ -3,9 +3,11 @@
 //! covenant context, amounts, the storage-mass commitment and the block mass limits). Mempool
 //! policy (fee floor, standardness) is not applied: consensus only.
 //!
-//! The attack patterns follow the kaspa-redteam 0.17.2 library (MIT, Kaspero Labs; the ids are
-//! theirs, this code is KOB's own): `OUT-01..04`, `FEE-01`, `IN-01..02`, `SIG-01..02`, `FAM-10`,
-//! `BOR-01`, plus KOB's token-amount and delivery attacks (`TOK-*`, `DLV-*`).
+//! The attack patterns follow the kaspa-redteam 0.18.0 tool, attack library 0.11.0 (MIT, Kaspero
+//! Labs; the ids are theirs, this code is KOB's own): `OUT-01..04`, `FEE-01..02`, `IN-01..02`,
+//! `SIG-01..02`, `FAM-10`, `BOR-01`, plus KOB's token-amount and delivery attacks (`TOK-*`,
+//! `DLV-*`). Not followed: pack `zk` (ZK-01..04: KOB's covenants verify no proof) and the tool's
+//! own search from sources (KOB mutates the transactions its production builders make).
 //!
 //! Seats: the attacker builds the transaction and holds the keys of the taker, matcher, keeper and
 //! keeper (intents) seats and its own key; every signature of those keys is made again after each
@@ -18,6 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use kob_protocol::artifacts::{template, token_template, TemplateId};
 use kob_protocol::router::{Actor, IntentState};
@@ -932,7 +935,10 @@ pub fn library_attempts(h: &Mtx) -> Vec<Attempt> {
         }
         v.push(a);
     }
-    // OUT-04: keep the payouts, take the leftover
+    // OUT-04: keep the payouts, take the leftover. kaspa-redteam 0.18.0 stopped reporting a heavy real transaction's fee
+    // as a leftover (it compares with the wallet fee for the transaction's mass). Not needed here: the leftover of an
+    // engine-built spend is the builder's own fee, the judge applies no fee floor, and an accepted take is a note only
+    // within a field the covenant names or the seat's share; no OUT-04 attempt was ever a finding.
     let left = h.input_total().saturating_sub(h.output_total());
     if left > 100_000 {
         let designed =
@@ -1175,6 +1181,250 @@ pub fn tok_amount_attempts(h: &Mtx) -> Vec<Attempt> {
     v
 }
 
+// ---------------------------------------------------------------- FEE-02
+
+/// FEE-02's first cut, and the smallest gain worth reporting (kaspa-redteam `FEE02_PROBE`).
+pub const FEE02_PROBE: u64 = 100_000;
+/// A gain per spend at or above this that no field names is a finding (kaspa-redteam `FEE02_FINDING`: 1 KAS).
+pub const FEE02_FINDING: u64 = 100_000_000;
+/// Bisection steps per output (after the first probe and the probe at the whole value).
+pub const FEE02_STEPS: u32 = 30;
+/// The attacker's own coin in a copy that pays the cut in a new output: the new output carries it plus the cut, so the
+/// copy's storage mass stays that of a plain transfer (a new output of the cut alone, 100,000 sompi, is beyond the
+/// block's storage mass on its own and would hide every cut). It comes back whole, so it is not counted in the gain.
+pub const FEE02_OWN: u64 = 100_000_000;
+
+/// Where a FEE-02 copy pays the cut.
+#[derive(Clone, Copy, Debug)]
+pub enum Fee02Pay {
+    /// Onto an existing plain output of a seat (no new output, no extra mass).
+    Onto(usize),
+    /// A new attacker output (at [`insert_pos`]), next to an attacker coin of [`FEE02_OWN`].
+    Own,
+}
+
+/// FEE-02 per template: what was measured and the largest gain.
+#[derive(Clone, Debug, Default)]
+pub struct Fee02Stat {
+    /// Spends measured (one per template, program, input count, output count and fee).
+    pub spends: u64,
+    /// Spends of a shape already measured.
+    pub repeats: u64,
+    /// Outputs probed (not a seat's, not the signer's own payment, more than twice the probe).
+    pub outputs: u64,
+    /// Outputs that accepted the first cut.
+    pub cut_ok: u64,
+    /// Outputs that could lose 90% or more (OUT-02's finding, not measured again).
+    pub out02: u64,
+    /// Outputs whose largest cut leaves no more than the probe after the copy's relay floor.
+    pub nothing: u64,
+    /// Outputs whose take is 1 KAS or more but whose net gain is under it (by the gain formulas the seats' own coins
+    /// would absorb it; FEE-02 classifies by the take, so such an output is a finding unless a named field covers it).
+    pub absorbed: u64,
+    pub max_cut: u64,
+    /// Largest take measured (after the copy's relay floor).
+    pub max_take: u64,
+    /// Largest take of a judged attempt (the classified amount), where, and the rule that made it a note ("FINDING"
+    /// otherwise).
+    pub max_gain: u64,
+    pub max_at: String,
+    pub max_by: String,
+    /// For information only: the largest net gain (`take - max(0, own_in - own_out)`) and the largest gain by
+    /// kaspa-redteam's formula (`own_out + take - own_in`).
+    pub max_net: u64,
+    pub max_gain_upstream: u64,
+}
+
+/// Whose output `j` is, for the FEE-02 label: a covenant output, a token cell (owner, covenant-owned or a key), or a
+/// plain output to a key a covenant input names (which input).
+pub fn fee02_owner(h: &Mtx, j: usize) -> String {
+    if let Some(t) = token_outputs(h).into_iter().find(|t| t.j == j) {
+        let o = t.state.owner();
+        let by = targets(h).into_iter().find(|i| h.cov_in(*i) == Some(o) || named_keys(h, *i).contains(&o));
+        return format!(
+            "{} {} cell owned by {}{}",
+            t.program.name(),
+            if t.state.is_covenant_owned() { "custody" } else { "key" },
+            &hex(&o)[..8],
+            by.map(|i| format!(" (input {i}, {})", role_name(h, i))).unwrap_or_default()
+        );
+    }
+    if let Some(k) = p2pk_key_of(&h.tx.outputs[j]) {
+        let by = targets(h).into_iter().find(|i| named_keys(h, *i).contains(&k));
+        return format!(
+            "plain output to {}{}",
+            &hex(&k)[..8],
+            by.map(|i| format!(", named by input {i} ({})", role_name(h, i))).unwrap_or_default()
+        );
+    }
+    if h.tx.outputs[j].covenant.is_some() {
+        "covenant output (a successor)".into()
+    } else {
+        "script output".into()
+    }
+}
+
+/// A spend anyone may send: covenant inputs under test, none signed by a key the attacker does not hold.
+pub fn permissionless(h: &Mtx) -> bool {
+    let seats = seat_pks();
+    let t = targets(h);
+    !t.is_empty() && !t.iter().any(|i| h.plans[*i].signer().is_some_and(|k| !seats.contains(&k)))
+}
+
+/// A copy of `h` with output `j` carrying `cut` less and `pay` paid to the attacker at `place`.
+pub fn fee02_copy(h: &Mtx, j: usize, cut: u64, pay: u64, place: Fee02Pay) -> Mtx {
+    let mut p = h.clone();
+    p.tx.outputs[j].value -= cut;
+    match place {
+        Fee02Pay::Onto(k) => p.tx.outputs[k].value += pay,
+        Fee02Pay::Own => {
+            let (inp, plan) = attacker_input(0xfe, FEE02_OWN);
+            p.push_input(inp, plan, SigSrc::Fresh);
+            let at = insert_pos(&p);
+            p.insert_output(at, p2pk_out(&attacker(), FEE02_OWN + pay), None);
+        }
+    }
+    p
+}
+
+/// The node's relay floor of an attempt (`min_fee` at [`MIN_FEE_RATE`] on its compute / transient mass, as
+/// kaspa-redteam's `Judge::relay_floor`), or None when it cannot be assembled.
+pub fn relay_floor(m: &Mtx) -> Option<u64> {
+    let (tx, entries) = assemble_attempt(m).ok()?;
+    let r = masses(&tx, &entries);
+    (r.storage != u64::MAX).then(|| min_fee(&r, MIN_FEE_RATE))
+}
+
+impl Run {
+    /// FEE-02, "Keep what the fee allowance leaves" (kaspa-redteam 0.18.0): on a spend anyone may send, for each output
+    /// not a seat's, the most it may carry less than it did (bisection from a first cut of [`FEE02_PROBE`]), paid to the
+    /// attacker. The copy's sender keeps that minus the extra relay fee of the heavier copy (its relay floor over the
+    /// fee the honest spend paid: engine-built spends have no network fee history, so the builder's fee is the "paid"
+    /// figure). One spend per shape.
+    ///
+    /// Classified by that take, stricter than kaspa-redteam (which subtracts the coins the sender put in): an output
+    /// that is not a seat's and not the signer's own payment belongs to another party (a maker's payout, an order's or
+    /// custody's successor, a delivered cell), and what it loses is that party's loss whatever the sender put in. A
+    /// note when the take is within a tip, fee or budget field the covenant names, or under 1 KAS a spend; above, the
+    /// allow-list of [`classify`] (`router-carrier`, `max_extra`) or a finding. The net gain
+    /// (`take - max(0, own_in - own_out)`) and kaspa-redteam's `own_out + take - own_in` are printed for information.
+    pub fn fee02_attempts(&mut self, h: &Mtx) -> Vec<Attempt> {
+        let start = Instant::now();
+        let mut v = vec![];
+        if !permissionless(h) {
+            return v;
+        }
+        let (tpl, prog) = shape_keys(h);
+        let paid = h.input_total().saturating_sub(h.output_total());
+        let fresh = self.fee02_seen.insert((tpl.clone(), prog, h.tx.inputs.len(), h.tx.outputs.len(), paid));
+        {
+            let st = self.fee02.entry(tpl).or_default();
+            if !fresh {
+                st.repeats += 1;
+                return v;
+            }
+            st.spends += 1;
+            let seats = seat_pks();
+            let n = h.tx.outputs.len();
+            let onto = (0..n)
+                .find(|k| h.tx.outputs[*k].covenant.is_none() && p2pk_key_of(&h.tx.outputs[*k]).is_some_and(|x| seats.contains(&x)));
+            let places: Vec<Fee02Pay> = onto.map(Fee02Pay::Onto).into_iter().chain([Fee02Pay::Own]).collect();
+            let own_in = seat_input_total(h);
+            let own_out: u64 = (0..n).filter(|j| seat_output(h, *j)).map(|j| h.tx.outputs[j].value).sum();
+            let net_in = own_in.saturating_sub(own_out);
+            for j in 0..n {
+                let value = h.tx.outputs[j].value;
+                if seat_output(h, j) || value <= 2 * FEE02_PROBE || signers_own_payment(h, j) {
+                    continue;
+                }
+                st.outputs += 1;
+                let accepts = |x: u64, pl: Fee02Pay| judge(&fee02_copy(h, j, x, x, pl)).accepted();
+                let Some(place) = places.iter().copied().find(|pl| accepts(FEE02_PROBE, *pl)) else {
+                    // the first cut refused in every placement: recorded (judged again) as the refused attempt
+                    let mut a = Attempt::new(
+                        "FEE-02",
+                        format!("output {j} ({}, {value} sompi) cut by {FEE02_PROBE}, the cut to the attacker", fee02_owner(h, j)),
+                        fee02_copy(h, j, FEE02_PROBE, FEE02_PROBE, places[0]),
+                    );
+                    a.gain = FEE02_PROBE;
+                    a.reduced = vec![j];
+                    v.push(a);
+                    continue;
+                };
+                st.cut_ok += 1;
+                // the most this output can lose: accepted at `lo`, refused at `hi` (or `lo` after the step cap)
+                let (mut lo, mut hi) = (FEE02_PROBE, value - 1);
+                if accepts(hi, place) {
+                    lo = hi;
+                }
+                let mut steps = 0;
+                while lo + 1 < hi && steps < FEE02_STEPS {
+                    let mid = lo + (hi - lo) / 2;
+                    if accepts(mid, place) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                    steps += 1;
+                }
+                st.max_cut = st.max_cut.max(lo);
+                // an output that can lose nearly everything has no amount check: OUT-02's finding
+                if lo >= value - value / 10 {
+                    st.out02 += 1;
+                    continue;
+                }
+                // the copy is heavier (an output, or an input and an output, more): it pays the relay floor first
+                let extra = relay_floor(&fee02_copy(h, j, lo, lo, place)).map(|f| f.saturating_sub(paid)).unwrap_or(0);
+                if lo <= extra + FEE02_PROBE {
+                    st.nothing += 1;
+                    continue;
+                }
+                // what the output's owner lost and the copy's sender keeps: the classified amount
+                let take = lo - extra;
+                st.max_take = st.max_take.max(take);
+                // for information: the sender's net gain, and kaspa-redteam's formula
+                let net = take.saturating_sub(net_in);
+                let upstream = (own_out + take).saturating_sub(own_in);
+                st.max_net = st.max_net.max(net);
+                st.max_gain_upstream = st.max_gain_upstream.max(upstream);
+                if take >= FEE02_FINDING && net < FEE02_FINDING {
+                    st.absorbed += 1;
+                }
+                let fields: Vec<(String, i64)> = targets(h).iter().flat_map(|i| designed_fields(h, *i)).collect();
+                let in_play = if fields.is_empty() {
+                    "no named field".to_string()
+                } else {
+                    fields.iter().map(|(n, x)| format!("{n}={x}")).collect::<Vec<_>>().join(",")
+                };
+                let mut a = Attempt::new(
+                    "FEE-02",
+                    format!(
+                        "output {j} ({}, {value} sompi) cut by {lo}, the attacker keeps {take} after the copy's relay floor ({extra} \
+                         more than the {paid} paid); net gain {net}, kaspa-redteam gain {upstream}; fields {in_play}",
+                        fee02_owner(h, j)
+                    ),
+                    fee02_copy(h, j, lo, take, place),
+                );
+                a.gain = take;
+                a.reduced = vec![j];
+                let designed = fields.iter().filter(|(_, x)| *x > 0 && *x as u64 >= take).min_by_key(|(_, x)| *x);
+                a.benign = if let Some((name, x)) = designed {
+                    Some(format!(
+                        "named allowance `{name}`: the take ({take}) is within it ({x}), a tip, fee or budget the covenant names"
+                    ))
+                } else if take < FEE02_FINDING {
+                    Some(format!("under 1 KAS a spend: the take ({take}) is the size of a fee allowance; the spend paid {paid}"))
+                } else {
+                    None
+                };
+                v.push(a);
+            }
+        }
+        self.fee02_us += start.elapsed().as_micros();
+        v
+    }
+}
+
 pub fn role_name(m: &Mtx, i: usize) -> String {
     match role(m, i) {
         Role::Order(t) => t.name().into(),
@@ -1208,6 +1458,11 @@ pub struct Run {
     pub shapes: u64,
     pub shapes_attacked: u64,
     pub not_attacked: Vec<String>,
+    /// FEE-02 per template, the shapes it measured (template, program, inputs, outputs, fee), and its time (bisection
+    /// and judging its attempts), in microseconds.
+    pub fee02: BTreeMap<String, Fee02Stat>,
+    pub fee02_seen: BTreeSet<(String, String, usize, usize, u64)>,
+    pub fee02_us: u128,
 }
 
 static FINDINGS_LOCK: Mutex<()> = Mutex::new(());
@@ -1246,8 +1501,23 @@ impl Run {
         self.shapes_attacked += 1;
         let (tpl, prog) = shape_keys(h);
         for a in attempts {
+            let t0 = Instant::now();
             let v = judge(&a.m);
             let c = classify(&a, &v, h);
+            if a.id == "FEE-02" {
+                self.fee02_us += t0.elapsed().as_micros();
+                if matches!(c, Class::Note(_) | Class::Finding(_)) {
+                    let s = self.fee02.entry(tpl.clone()).or_default();
+                    if a.gain > s.max_gain {
+                        s.max_gain = a.gain;
+                        s.max_at = format!("{name}: {}", a.label);
+                        s.max_by = match &c {
+                            Class::Note(r) => r.split(':').next().unwrap_or(r).to_string(),
+                            _ => "FINDING".into(),
+                        };
+                    }
+                }
+            }
             let cell = self.cells.entry((a.id.to_string(), tpl.clone(), prog.clone())).or_default();
             match &c {
                 Class::Dropped(_) => {
@@ -1299,6 +1569,28 @@ impl Run {
         for n in &self.not_attacked {
             println!("RTSKIP|{n}");
         }
+        // RTFEE02|template|spends|repeats|outputs probed|first cut accepted|lost >= 90% (OUT-02)|nothing left|take >= 1 KAS
+        // with net gain under it|max cut|max take|max judged take (classified)|max net gain|max gain (kaspa-redteam
+        // formula)|rule of the max judged take|where
+        for (t, s) in &self.fee02 {
+            println!(
+                "RTFEE02|{t}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                s.spends,
+                s.repeats,
+                s.outputs,
+                s.cut_ok,
+                s.out02,
+                s.nothing,
+                s.absorbed,
+                s.max_cut,
+                s.max_take,
+                s.max_gain,
+                s.max_net,
+                s.max_gain_upstream,
+                if s.max_by.is_empty() { "-" } else { s.max_by.as_str() },
+                if s.max_at.is_empty() { "-" } else { s.max_at.as_str() }
+            );
+        }
         println!(
             "RTTOTAL|{title}|shapes {}|attacked {}|judged {}|refused {} (by a covenant input {})|notes {}|findings {}|dropped {}",
             self.shapes, self.shapes_attacked, tot.judged, tot.refused, tot.by_target, tot.notes, tot.findings, tot.dropped
@@ -1315,7 +1607,14 @@ impl Run {
                     json!({"attack": a, "template": t, "program": p, "judged": c.judged, "refused": c.refused, "notes": c.notes, "findings": c.findings, "dropped": c.dropped, "by_target": c.by_target})
                 })
                 .collect();
-            let doc = json!({"title": title, "shapes": self.shapes, "attacked": self.shapes_attacked, "cells": rows, "notes": self.notes, "findings": self.findings, "not_attacked": self.not_attacked});
+            let fee02: Vec<Value> = self
+                .fee02
+                .iter()
+                .map(|(t, s)| {
+                    json!({"template": t, "spends": s.spends, "repeats": s.repeats, "outputs": s.outputs, "cut_ok": s.cut_ok, "out02": s.out02, "nothing": s.nothing, "absorbed": s.absorbed, "max_cut": s.max_cut, "max_take": s.max_take, "max_gain": s.max_gain, "max_net": s.max_net, "max_gain_upstream": s.max_gain_upstream, "max_by": s.max_by, "max_at": s.max_at})
+                })
+                .collect();
+            let doc = json!({"title": title, "shapes": self.shapes, "attacked": self.shapes_attacked, "cells": rows, "notes": self.notes, "findings": self.findings, "not_attacked": self.not_attacked, "fee02": fee02, "fee02_ms": self.fee02_us / 1000});
             let f = format!("{dir}/{}.json", title.replace(['/', ' ', ':'], "_"));
             std::fs::write(f, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         }
