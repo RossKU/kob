@@ -1,7 +1,7 @@
 //! The order files that the order commands read.
 //!
 //! There are three formats: the backup of the web wallet (`kob-backup`), the recovery or export
-//! file of the indexer (`docs/ops/executor.md` 7.5) and the order views of the indexer
+//! file of the indexer (`docs/ops/indexer.md` 7.5) and the order views of the indexer
 //! (`GET /v1/orders/{id}`, or a page `{"items": [..]}`).
 //!
 //! Nothing in a file is trusted beyond availability. Every state is decoded canonically under its
@@ -310,7 +310,7 @@ fn export_entry(e: &Value) -> Result<Entry, String> {
         ext: opt_h32(o.get("extension_commitment"), "extension_commitment")?,
         claimed_maker: None,
         claimed_kind: None,
-        // The export carries the current script when the exporter knew it (executor.md 7.5).
+        // The export carries the current script when the exporter knew it (indexer.md 7.5).
         later: true,
         token: None,
     })

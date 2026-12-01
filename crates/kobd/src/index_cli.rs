@@ -148,7 +148,7 @@ pub struct IndexOpts {
     #[arg(long, global = true, help_heading = "Storage", value_name = "MB")]
     pub lean_max_db_mb: Option<u64>,
     /// Disable the permanent record log (not recommended: it is the rebuild source, see
-    /// docs/ops/executor.md, Part B).
+    /// docs/ops/indexer.md, Part B).
     #[arg(long, global = true, help_heading = "Storage")]
     pub no_record_log: bool,
     /// Hours of chain blocks kept for reorgs (the finality window; default 12).
@@ -235,9 +235,9 @@ pub enum DbSub {
     /// Give the free pages of the store back to the file system (offline; stop the executor first):
     /// a copy without them is checked and takes the place of the store, whose file is deleted. Once
     /// after the first pruning of a store that kept its whole history (the opt-in archive pruning
-    /// frees most of it; docs/ops/executor.md 7.6b). Needs free disk for the copy (the pages in use).
+    /// frees most of it; docs/ops/indexer.md 7.6b). Needs free disk for the copy (the pages in use).
     Vacuum,
-    /// Compress the sealed record-log segments to zstd, losslessly (docs/ops/executor.md 7.6c).
+    /// Compress the sealed record-log segments to zstd, losslessly (docs/ops/indexer.md 7.6c).
     /// Next to a running writer it recompresses the gzips of older builds only; offline it
     /// compresses every sealed segment. Crash-safe at every step.
     CompactLog,

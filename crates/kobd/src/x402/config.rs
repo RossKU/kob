@@ -129,7 +129,7 @@ impl RateCfg {
 ///
 /// Half of each shared bucket is kept for quiet clients. A client above a quarter of its `perIp`
 /// rate and half its burst can take from a shared bucket only while that bucket is more than half
-/// full. So many busy addresses cannot drain it for the quiet ones. See `docs/ops/executor.md`,
+/// full. So many busy addresses cannot drain it for the quiet ones. See `docs/ops/indexer.md`,
 /// Part B, "Rate limiting and proxies".
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase", default)]

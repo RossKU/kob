@@ -29,6 +29,8 @@ code, not for the Kaspa network.
 | [token-programs.md](spec/token-programs.md) | Token-program profiles, with everything KOB needs per program in `crates/kob-protocol/data/programs.json`. It also covers onboarding the program of a launchpad with `kob-maint add-program`, launchpad genesis shapes, the reviewer checklist, and KForge (the delivery id_type 0 order builds) |
 | [template-retirement.md](spec/template-retirement.md) | Templates this build does not pin. They are unsupported, and their maker ends them with a raw cancel transaction |
 | [token-metadata.md](spec/token-metadata.md) | Token metadata on chain under KCC-23 (pinned Draft). It covers the payload format, the KOB field convention and size limits, the two-transaction creation with its signing and resume, and launch proofs. It also covers how the indexer and the app read the facts of a token, and what happens when the registry and the chain disagree |
+| [creator-lock-auto.md](spec/creator-lock-auto.md) | The automatic creator lock (`KobLockAuto`): a lock that opens by itself after its date. The manual lock stays as an option |
+| [indexer-lanes.md](spec/indexer-lanes.md) | Lanes (KIP-21): what the indexer reads from a transaction outside the native lane |
 
 ## Operations (`docs/ops/`)
 
@@ -36,18 +38,45 @@ code, not for the Kaspa network.
 |---|---|
 | [ops/run-from-source.md](ops/run-from-source.md) | The short path from a clone to a running `kobd` on testnet-10. It covers the prerequisites (Windows, Linux), the build, an Indexer, an Executor and what runs where |
 | [ops/executor-quickstart.md](ops/executor-quickstart.md) | Run an Indexer or an Executor from a source build or a release archive. It covers setup, node, funding, what to watch, withdraw, services, upgrade, Docker and Android. The short from-source path is [ops/run-from-source.md](ops/run-from-source.md) |
-| [ops/executor.md](ops/executor.md) | Running `kobd` as one process (`kobd --executor`). Part B covers the Indexer: node, storage, read API and runbook. Part C covers the matcher and keepers of the Executor: keys, economics and flags |
+| [ops/executor.md](ops/executor.md) | Running `kobd` as one process (`kobd --executor`). Part C covers the matcher and keepers of the Executor: keys, economics and flags. Part B is in `ops/indexer.md` |
+| [ops/indexer.md](ops/indexer.md) | Part B of the operations guide, the Indexer: node, storage, read API and runbook |
 | [ops/web-hosting.md](ops/web-hosting.md) | Hosting the web app on Cloudflare Pages. It covers the account, token, repository variables, the deploy gate, the token-names source (kascov.io: refresh policy, CSP, privacy), rollback and neutrality rules |
 | [ops/chart-server.md](ops/chart-server.md) | A public read server, `kobd --indexer` behind Cloudflare Tunnel. It covers the setup order, tunnel, backups, alerts and upgrading without downtime |
 | [ops/release.md](ops/release.md) | Cutting a mainnet release: gates, registry, reproducible build, hashes to publish, upgrade order and operator requirements |
+| [ops/api-bounds.md](ops/api-bounds.md) | Bounds of the public read API: what one computation of each route reads at most, and the test that measures it |
+| [ops/incident.md](ops/incident.md) | Incident response after the mainnet launch: what can be done about a bug in a contract, a signing path or the public indexer, and the incident banner |
 
 ## Security (`docs/security/`)
 
 | Document | What it covers |
 |---|---|
 | [security/AUDIT-2026-10.md](security/AUDIT-2026-10.md) | The internal pre-mainnet security audit (canary gate). It covers invariants, findings, ablation, fuzzing, live testnet-10 attacks and residual risks |
+| [security/REVIEW-2026-11-23.md](security/REVIEW-2026-11-23.md) | The internal security review of the release candidate before mainnet. It is not an independent audit. It records what was reviewed, how, and what came out of it |
 | [security/REDTEAM-2026-11-kaspero.md](security/REDTEAM-2026-11-kaspero.md) | Third-party red team report by Kaspero Labs (kaspa-redteam, 2026-11-09). Consensus judged 23,874 hostile transactions and no bug was found. It is not an audit |
+| [security/redteam-coverage.md](security/redteam-coverage.md) | The kaspa-redteam attack patterns mapped to the tests KOB already had and to the red-team suites added for them |
 | [security/x402-open-findings.md](security/x402-open-findings.md) | x402 is experimental and outside the launch review: its open findings (profile or implementation) and what its dedicated audit must cover |
+
+## Design records (`docs/design/`)
+
+These record how a feature was designed and why. Each states its status at the top. They are not normative: the specifications
+above are.
+
+| Document | What it covers |
+|---|---|
+| [design/bid-delivery-spec.md](design/bid-delivery-spec.md) | Bid delivery modes: the specification frozen on 2026-11-16 |
+| [design/borrow-topup.md](design/borrow-topup.md) | Consolidating bid deliveries, borrow top-up and the accumulating bid: the options, the measurements and the reasons |
+| [design/curve-ask-spec.md](design/curve-ask-spec.md) | `KobCurveAsk`: a stepped sell curve in one order |
+| [design/logo-votes.md](design/logo-votes.md) | Token-logo votes: signed up and down votes on a token's logo, and how they are counted |
+
+## Releases (`docs/releases/`)
+
+| Document | What it covers |
+|---|---|
+| [releases/mainnet-0.2.0.md](releases/mainnet-0.2.0.md) | Draft release notes of 0.2.0, the first mainnet release: what an operator must act on since `v0.1.0` |
+| [releases/mainnet-launch.md](releases/mainnet-launch.md) | The mainnet launch runbook for the web app and the public indexer: order of steps, checks, rate limits and rollback. It names the two `.patch` files of this folder, the docs changes of the release commit and of launch day |
+| [releases/changes-2026-11-26.md](releases/changes-2026-11-26.md) | The changes that reached master from 2026-11-23 to 2026-11-26 |
+| [releases/tn10-2026-11-18.md](releases/tn10-2026-11-18.md), [releases/tn10-2026-11-26.md](releases/tn10-2026-11-26.md) | Testnet-10 upgrade notes: what to do before the upgrade and what is new |
+| [releases/mm-bot-handover.md](releases/mm-bot-handover.md) | Handover for the operator who runs `tools/mm-bot` on a mainnet book |
 
 ## Test reports (`docs/reports/`)
 
@@ -81,6 +110,8 @@ exercised, on which commit, and with what result.
 | [../packages/kob-x402/examples/paid-api/README.md](../packages/kob-x402/examples/paid-api/README.md) | Example paid API using the TypeScript x402 SDK |
 | [../tools/README.md](../tools/README.md) | The tools: the role of each and whether CI and the build scripts use it |
 | [../tools/ablation/README.md](../tools/ablation/README.md) | Contract mutation testing, which shows which check rejects which attack. [RESULTS.md](../tools/ablation/RESULTS.md) has the latest runs |
+| [../tools/mm-bot/README.md](../tools/mm-bot/README.md) | A market maker for a dollar-stablecoin token on its KAS book. It drives the `kob` command line |
+| [../tools/kob-mcp/README.md](../tools/kob-mcp/README.md) | An MCP server: AI agents read and trade through the `kob` command line within local limits |
 | [../tools/soak/README.md](../tools/soak/README.md) | The testnet-10 market simulator: processes, bots, checker, operation and the latest run |
 | [../tools/wallet-gate/README.md](../tools/wallet-gate/README.md) | Checks that browser wallets can sign covenant inputs |
 

@@ -1,7 +1,7 @@
 //! Market data derived from the indexed fills: trades, OHLCV candles, 24 h statistics and depth.
 //!
 //! These are the reads behind `GET /v1/trades/{token}`, `/v1/candles/{token}`,
-//! `/v1/stats/{token}` and `/v1/depth/{token}`, see `docs/ops/executor.md`, Part B, 5.3.
+//! `/v1/stats/{token}` and `/v1/depth/{token}`, see `docs/ops/indexer.md`, Part B, 5.3.
 //!
 //! # Trades
 //!

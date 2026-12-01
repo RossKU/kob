@@ -6,7 +6,7 @@ types in `indexer/` (`reads.rs`, `market.rs`, `pairs.rs`, `status.rs`) at the ti
 
 KOB is in **open review** (no external audit). Paths, field names and shapes are a pre-release interface and can still change.
 
-Related: running an indexer, sizing and runbooks are in [ops/executor.md](ops/executor.md) (Part B, section 5 for the read
+Related: running an indexer, sizing and runbooks are in [ops/indexer.md](ops/indexer.md) (Part B, section 5 for the read
 API); a public read server behind Cloudflare Tunnel is [ops/chart-server.md](ops/chart-server.md). The `KOB1` payload that
 makes orders visible is [spec/kob1-payload.md](spec/kob1-payload.md); order kinds and terms are
 [spec/order-types.md](spec/order-types.md); what a matcher may fill is [spec/matcher.md](spec/matcher.md).
@@ -191,7 +191,7 @@ advanced by the wall clock since the cursor block's header at the network's DAA 
 (`reads::present_daa`, `PRESENT_AHEAD_MAX_SECS`): never the node's `virtual_daa_score`, which is a claim nothing verifies.
 The `node_daa` of a book answer is that present. Consumers choose their
 tier: tentative (any accepted event, may still reorg) or settled. Facilitators should default to settled
-([ops/executor.md](ops/executor.md), section 5).
+([ops/indexer.md](ops/indexer.md), section 5).
 
 ## 3. Endpoints
 
@@ -284,7 +284,7 @@ Every key the handler returns:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `state` | string | `starting` (opening the database, connecting to the node), `catching_up` (applying batches: the window ended, or the cursor block is more than 10 s old by its verified time; the node's claimed position is not used), `following` (at the tip: the cursor block at most 10 s old, polling), `node_unavailable` (the node is unreachable, not synced or in a transitional IBD state; the cursor does not advance), `gap` (the stored chain cannot be continued from the node: downtime beyond the node's pruning; operator action needed; a node on another network is `node_unavailable`, [ops/executor.md](ops/executor.md) Part B 7.4; a lane proof out of the nodes' reach at a cursor older than the pruning depth is shown as `gap` too, asked again, and left by itself once a node serves it), `stopped` (halted, for example a record-log write failed or the chain authority lacks a call the indexer needs; `halt_reason` says why), `storage_error` (the database cannot be written or is corrupt; `last_error` says what to do). |
+| `state` | string | `starting` (opening the database, connecting to the node), `catching_up` (applying batches: the window ended, or the cursor block is more than 10 s old by its verified time; the node's claimed position is not used), `following` (at the tip: the cursor block at most 10 s old, polling), `node_unavailable` (the node is unreachable, not synced or in a transitional IBD state; the cursor does not advance), `gap` (the stored chain cannot be continued from the node: downtime beyond the node's pruning; operator action needed; a node on another network is `node_unavailable`, [ops/indexer.md](ops/indexer.md) Part B 7.4; a lane proof out of the nodes' reach at a cursor older than the pruning depth is shown as `gap` too, asked again, and left by itself once a node serves it), `stopped` (halted, for example a record-log write failed or the chain authority lacks a call the indexer needs; `halt_reason` says why), `storage_error` (the database cannot be written or is corrupt; `last_error` says what to do). |
 | `halt_reason` | string, **omitted** while it runs | Why the follower is halted or cannot write, as an alarm shows it; set in the states `stopped`, `gap` and `storage_error`. |
 | `api_error` | string, **omitted** while it serves | Why the read API stopped serving (it could not keep its listener); `kobd --executor` exits on it. |
 | `network` | string | The configured network (for example `testnet-10`). |
@@ -348,7 +348,7 @@ Every key the handler returns:
 | `history_from_daa` | number, **omitted** | Where this store's history begins when it does not begin at the node's pruning point; `0` when the start block's score was not known yet. Orders created before it are not in this store. Absent for a store that read the node's whole retained history. |
 | `catch_up` | object, **omitted** | While `catching_up`: `{"rate_daa_per_sec": number, "eta_seconds": number or null}`, the pace over the last minute (chain moves at about 10 DAA per second) and the seconds until caught up (`null` while the lag does not shrink). Absent once following, and until two samples a second apart exist. |
 | `backfill` | object, **omitted** | The fast start's full store, absent once the book is complete: `state` (follower state of the full store), `cursor_daa`, `lag_daa` / `lag_seconds` (or `null`), `rate_daa_per_sec` (or `null`), `eta_seconds` (or `null`), `tip_since_unix` (when the fast store started following), `gaps` (omitted when empty). |
-| `gaps` | array, **omitted** when empty | Stretches of chain the store skipped on purpose since the start (the node pruned history before it was read), oldest first: `from_daa`, `to_daa`, `to_hash`, `at_unix`, `orders_closed` (outputs closed with reason `gap`), `orders_adopted`. Orders created inside a skipped stretch and still open are not in the store until their maker imports them ([ops/executor.md](ops/executor.md) 7.4, 7.5). |
+| `gaps` | array, **omitted** when empty | Stretches of chain the store skipped on purpose since the start (the node pruned history before it was read), oldest first: `from_daa`, `to_daa`, `to_hash`, `at_unix`, `orders_closed` (outputs closed with reason `gap`), `orders_adopted`. Orders created inside a skipped stretch and still open are not in the store until their maker imports them ([ops/indexer.md](ops/indexer.md) 7.4, 7.5). |
 
 **Nodes**
 
@@ -457,7 +457,7 @@ KOB makes no per-token judgement: there is no standing or "official" flag.
 The token's KCC-23 launch proof (`kob-kcc23-proof/1`): the preparation and genesis transactions in the fields their ids commit
 to. The indexer keeps a proof only after verifying it, and a client verifies it again: an indexer can withhold a declaration,
 never forge one. The stored JSON is served as it is (`application/json`). One primary-key lookup on the light lane. Field detail
-and capture rules: [ops/executor.md](ops/executor.md), section 5 (table row for this route) and
+and capture rules: [ops/indexer.md](ops/indexer.md), section 5 (table row for this route) and
 [spec/token-metadata.md](spec/token-metadata.md).
 
 | Status | When |
@@ -549,7 +549,7 @@ side) and the KAS route of a pair book read the same rows.
 A pair `base/quote` (two token covenant ids) is **oriented**: its pair orders are those whose base token A is `base` and quote
 token B is `quote`; an order of B/A is in the B/A views and never inverted into these. `base == quote` is `400`
 ("base and quote must be different tokens"). Details and the pricing rules (resting liquidity only, rounding): 
-[ops/executor.md](ops/executor.md), section 5.4. All four routes are heavy; the pair list and the pair book are cached
+[ops/indexer.md](ops/indexer.md), section 5.4. All four routes are heavy; the pair list and the pair book are cached
 (section 5.6), the pair candles and fills are not.
 
 **`GET /v1/pairs?token=`** returns a JSON **array** (not an object; its shape is unchanged) of pairs with at least one listed live pair order, from the oldest 20,000 fillable pair orders (of the token, as base and as quote). When that scan reached its cap the answer carries the header **`x-kob-truncated: 1`**: pairs whose orders all came later may be missing (a pair's own book and orders routes answer whatever the list holds). The CDN keeps the header with the cached answer. Sorted by
@@ -656,7 +656,7 @@ curl -s "$API/v1/orders?cursor=812345:$ORDER"
 ```
 
 **What a call costs.** The unfiltered list reads one page in index order (`(genesis_block, covenant_id)` is the whole sort
-order), so its cost grows with the page asked for, not with the store ([ops/executor.md](ops/executor.md), section 5.5). The
+order), so its cost grows with the page asked for, not with the store ([ops/indexer.md](ops/indexer.md), section 5.5). The
 combinations that read more than a page are `maker` + `token`, and a `status` that many orders have combined with a `maker` or
 `token` that has none of them (the read walks that maker's or token's orders to find the page); a status few orders have
 (`active`, `open`, `partial`) is read from the live set instead. A status read in history order reads at most 10,000 orders of the
@@ -731,7 +731,7 @@ curl -s $API/v1/orders/$ORDER
 | `possibly_frozen`, `possibly_frozen_basis`, `frozen_reason` | bool, string or null, string **omitted** | The operator's own engine pre-simulation was rejected by the token program (a judgement of this operator's matcher, not chain data); such an order is not listed as liquidity. `frozen_reason` is omitted when not flagged. |
 | `children` | array, **omitted** | Covenant ids of orders created by this order (if-done exits): the newest 100, oldest first. Single lookups only. |
 | `children_total` | number, **omitted** | Present only when the order has more children than `children` lists: how many it has, counted up to 10,000 (`10000` means that many or more). |
-| `pair` | object, **omitted** | Pair orders (`KobPair`, `KobCondPair`, `KobIfdPair`): `base`, `quote`, `base_family`, `quote_family`, `base_template_hash`, `quote_template_hash`, `base_scale`, `quote_scale`, `side` (`ask`/`bid`), `price`, `price_num`, `price_den`, `stop_price` (omitted), `quote_now`, `amount_left`, `custodies` (`token`, `role` `base`/`quote`, `expected_amount`, and `utxo` and `ok`, both omitted outside single lookups and the live orders of a `maker=` list), `prefund` (omitted), `delivery_carrier`. See [ops/executor.md](ops/executor.md) 5.4. |
+| `pair` | object, **omitted** | Pair orders (`KobPair`, `KobCondPair`, `KobIfdPair`): `base`, `quote`, `base_family`, `quote_family`, `base_template_hash`, `quote_template_hash`, `base_scale`, `quote_scale`, `side` (`ask`/`bid`), `price`, `price_num`, `price_den`, `stop_price` (omitted), `quote_now`, `amount_left`, `custodies` (`token`, `role` `base`/`quote`, `expected_amount`, and `utxo` and `ok`, both omitted outside single lookups and the live orders of a `maker=` list), `prefund` (omitted), `delivery_carrier`. See [ops/indexer.md](ops/indexer.md) 5.4. |
 | `curve` | object, **omitted** | A `KobCurveAsk` (`docs/design/curve-ask-spec.md`), from its current state: `level` (the current level, number), `levels` (number), `level_size`, `total`, `price_now` (the current level's price, null when sold out), `max_fill` (the most one fill takes from here: the rest of 8 levels), `unbound` (bool: created in its token's genesis and not yet filled or amended; `tokenCovId` is zero in `state`, `token` is the custody's), `remaining` (array of `level` number, `price`, `amount`: the levels left, the current first, at most 50; `state` has them all). Its `price` and `quote` are `price_now`; `expiry_daa` and `refund_due_daa` are null (it rests until sold out or cancelled). |
 | `warnings` | array of string | Show these with the order: `genesis_unverified` unless every token it trades is `genesis_verified`, `live_mint_authority`. |
 
@@ -833,7 +833,7 @@ tokens can never move; `contracts/third-party/kusdt/UPSTREAM.md`), or `Blake2b(6
 indexer recorded before a build knew a burn owner stay listed until it re-indexes them.
 Heavy. The limits of what is indexed (genesis outputs of other issuers, tokens sent before the indexer started, spends inside a
 gap) and why a consumer must still check a UTXO against the node before spending it are in
-[ops/executor.md](ops/executor.md), section 5.1.
+[ops/indexer.md](ops/indexer.md), section 5.1.
 
 | Param | Type | Default | Meaning |
 |---|---|---|---|
@@ -857,7 +857,7 @@ false`) lists **every** spent holding: it keeps them all by default (`archive_pr
 than the 12 h reorg window): an older spent holding is deleted once its spend is final (out of the reorg window), unless it is the custody
 of an order that is still live (open or partly filled). An executor's lean store keeps `lean_retention_days` (30 by default) of them the
 same way, and under its size cap less.
-([ops/executor.md](ops/executor.md), *Storage policy*: on such an indexer every other answer of the API is the whole history.)
+([ops/indexer.md](ops/indexer.md), *Storage policy*: on such an indexer every other answer of the API is the whole history.)
 
 ```
 curl -s "$API/v1/token-utxos?owner=$KEY&token=$TOKEN&limit=100"
@@ -1012,7 +1012,7 @@ from the address its creator gave. A report is how that image is taken down: **t
 (the web app shows the letter avatar instead), the operator reviews it, and the token can be restored. Present only with
 `[logo_reports] enabled = true` (section 6; otherwise `404`, "no such route"). One of the two write routes of the API (votes, 3.19b, are the other); there is no
 administrative route on the network (the operator restores and hides with `kobd logo-reports`,
-[ops/executor.md](ops/executor.md)).
+[ops/indexer.md](ops/indexer.md)).
 
 Body (JSON, at most 1024 bytes; `content-type` is not checked; unknown fields are refused, so no free text is taken or stored):
 
@@ -1628,7 +1628,7 @@ What the code and the docs support, and no more:
   scales, counts, DAA scores, block sequence numbers and indices are JSON numbers; views derived from a chain position carry
   `confirmations` and `settled`. This document relies on exactly these.
 * **Shapes can change.** They have before (the WebSocket `fill` amounts became decimal strings; `/v1/receipts` is retired
-  and answers `404`; [ops/executor.md](ops/executor.md), section 5.0). Treat any release as able to change a shape, check `version`, `commit` and
+  and answers `404`; [ops/indexer.md](ops/indexer.md), section 5.0). Treat any release as able to change a shape, check `version`, `commit` and
   `payload_version` of `/v1/health` against the release you integrate with ([ops/release.md](ops/release.md), section 7), and
   pin your client to a tested build.
 * **Defensive client habits** (advice, not a promise): ignore fields you do not know; treat an absent optional field as `null`

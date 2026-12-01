@@ -1,10 +1,10 @@
-// Response shapes of the KOB indexer read API (`/v1`, crates/kobd, docs/ops/executor.md Part B 5).
+// Response shapes of the KOB indexer read API (`/v1`, crates/kobd, docs/ops/indexer.md Part B 5).
 //
 // Conventions of the API:
 // - JSON with snake_case keys. Ids, hashes and keys are lower-case hex.
 // - Every sompi and token amount is a decimal string. DAA scores, counts and scales are plain
 //   numbers.
-// - Protocol v3 (docs/ops/executor.md 5.0) gives quantities in token base units, and prices and
+// - Protocol v3 (docs/ops/indexer.md 5.0) gives quantities in token base units, and prices and
 //   tips in sompi per whole token, which is `scale` base units of the order's token.
 // - Every chain-derived view carries `confirmations` and `settled` (>= settle_depth_daa).
 // Fields that not every indexer serves are optional here, and the client tolerates their absence.
@@ -175,7 +175,7 @@ export interface BookOrderView {
 }
 
 /**
- * Where a level of a pair book comes from (docs/ops/executor.md 5.4).
+ * Where a level of a pair book comes from (docs/ops/indexer.md 5.4).
  * - `direct`: resting `KobPair` orders.
  * - `entry`: `KobIfdPair` entries resting at their limit, including a stop entry once armed.
  * - `route`: quotes implied through the two KAS books. They are indicative, without minimum fills,

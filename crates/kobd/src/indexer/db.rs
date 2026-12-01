@@ -20,7 +20,7 @@ use tokio::sync::Semaphore;
 /// `kobd db migrate` has rebuilt it ([`refuse_old_layout`]). A store written before protocol v3
 /// (schema 4 or older) cannot be migrated ([`refuse_pre_v3`]), and `kobd db replay` rebuilds it
 /// from the record log. What each version changed is in the "Schema" paragraph of
-/// docs/ops/executor.md.
+/// docs/ops/indexer.md.
 pub const SCHEMA_VERSION: i64 = 14;
 const SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -97,7 +97,7 @@ fn pragmas(conn: &Connection, writer: bool) -> rusqlite::Result<()> {
         conn.pragma_update(None, "cache_size", -65_536)?;
         // The WAL file keeps its largest size, because a checkpoint resets it only while no read
         // holds an older snapshot. Once a reset happens, the file is cut back to this limit
-        // (docs/ops/executor.md, B 5.5).
+        // (docs/ops/indexer.md, B 5.5).
         conn.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
     }
     conn.pragma_update(None, "temp_store", "MEMORY")?;
@@ -111,7 +111,7 @@ fn pragmas(conn: &Connection, writer: bool) -> rusqlite::Result<()> {
     // Every statement of the write path and the reads is prepared once and kept: about 60 distinct
     // ones per KOB transaction cycle. The default capacity of 16 evicts them in turn, so nearly
     // every execution re-prepares its statement. Parsing and planning cost more than the statement
-    // itself, about 40 % of the per-transaction time on a KOB-heavy chain (docs/ops/executor.md,
+    // itself, about 40 % of the per-transaction time on a KOB-heavy chain (docs/ops/indexer.md,
     // "Processing capacity").
     conn.set_prepared_statement_cache_capacity(256);
     Ok(())
@@ -1226,7 +1226,7 @@ pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20)
 ///
 /// There are two lanes. [`ReadPool::with`] serves every read. [`ReadPool::with_light`] has a
 /// connection of its own for the reads that cost a few index lookups (the health counters, one
-/// order), so they never queue behind the heavy ones. The measurements are in docs/ops/executor.md,
+/// order), so they never queue behind the heavy ones. The measurements are in docs/ops/indexer.md,
 /// "Read pool".
 #[derive(Clone)]
 pub struct ReadPool {
@@ -1251,7 +1251,7 @@ pub const CLIENT_SITE_IN_FLIGHT: usize = 32;
 /// Longest a request past its client's [`CLIENT_IN_FLIGHT`] waits for one of them (and for its site's, the same), holding
 /// no server permit. One honest page sends 12 to 20 reads at once (R5B-L1); the 20th waits for 12 to end, about 6
 /// heavy reads in turn on the client's 2 heavy permits: 6 x 70 ms (the slowest common read, `/v1/stats`, on the TN10 soak
-/// copy, `docs/ops/executor.md` 5.5) is 0.4 s, so 2 s leaves room for a cold cache. Past it: `503 overloaded`.
+/// copy, `docs/ops/indexer.md` 5.5) is 0.4 s, so 2 s leaves room for a cold cache. Past it: `503 overloaded`.
 pub const CLIENT_QUEUE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Requests one client may have waiting for its in-flight permits; one more is answered `503 overloaded` at once. With
 /// the 8 in flight it covers a page's burst of 20 and a second page opened beside it.

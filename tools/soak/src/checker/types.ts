@@ -1,4 +1,4 @@
-// Minimal structural views of the indexer read API (docs/ops/executor.md Part B §5, protocol v3:
+// Minimal structural views of the indexer read API (docs/ops/indexer.md Part B §5, protocol v3:
 // base units, no lots) used by the checker's pure logic.
 // They are subsets of web/src/data/indexer-types.ts, declared here so the pure modules have no `@/`
 // import and are unit-testable with plain `node --test`.

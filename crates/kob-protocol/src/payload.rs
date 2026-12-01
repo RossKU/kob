@@ -1302,7 +1302,7 @@ pub fn amendable(t: TemplateId) -> bool {
 ///   commitment,
 /// - the `scale`, so that the prices of one lineage stay comparable,
 /// - `amountLeft`, so that the custody the order already holds stays exactly `amountLeft` (the
-///   exact-custody rule, C7 in `docs/ops/executor.md`).
+///   exact-custody rule, C7 in `docs/ops/indexer.md`).
 ///
 /// It may change `price`, `tip`, `minFill`, `tif`, `activeFrom`, `expiryDaa`, `refundTip`,
 /// `interval`, `maxFill`, `slope`, `priceEnd` and `decayStep`. A quantity change re-custodies, so

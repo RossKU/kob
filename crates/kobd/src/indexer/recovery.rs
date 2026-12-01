@@ -4,7 +4,7 @@
 //! pruned the store's cursor. That happens after a downtime longer than the node's retention, or
 //! when a store began at the node's pruning point and was too slow, so the node moved the point
 //! past the cursor. A plain follower halts at that gap for good ([`Follower::run`],
-//! docs/ops/executor.md Part B 7.4).
+//! docs/ops/indexer.md Part B 7.4).
 //!
 //! The recovering follower does what an operator does by hand with `kobd db rebase`:
 //! - It waits until the node is synced and asks it for the cursor again. A cursor the node knows
@@ -59,7 +59,7 @@ pub(super) async fn follow<S: ChainSource>(p: Parts<S>, mut stop: watch::Receive
         if rebases >= MAX_GAP_REBASES {
             tracing::error!(
                 "indexer halted: {reason}. The store was moved past {rebases} gaps in this run and the node keeps pruning it from \
-                 under the follower; it is not moved again. See docs/ops/executor.md (Part B, 7.4)."
+                 under the follower; it is not moved again. See docs/ops/indexer.md (Part B, 7.4)."
             );
             let _ = stop.wait_for(|s| *s).await;
             return;
@@ -149,7 +149,7 @@ async fn move_past_gap<S: ChainSource>(p: &Parts<S>, reason: &str, attempt: u32)
         orders_closed = gap.orders_closed,
         orders_adopted = gap.orders_adopted,
         "GAP skipped: the chain between the store's cursor and the node's pruning point is gone from the node; orders created in \
-         it and still open are not in the store until their makers import them (docs/ops/executor.md, Part B 7.4/7.5)"
+         it and still open are not in the store until their makers import them (docs/ops/indexer.md, Part B 7.4/7.5)"
     );
     p.health.update(|h| {
         h.gaps.push(gap);

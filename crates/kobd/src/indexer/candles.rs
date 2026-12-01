@@ -3,7 +3,7 @@
 //! The candles are kept in the table `candles` for the four intervals the API serves ([`IVS`]). A
 //! bucket is a row, written in the transaction that writes the fills it holds, so a read of 500
 //! candles is 500 rows however long the history is. Folding every fill of the window on each
-//! request would cost time that grows with the whole chart (measurements: `docs/ops/executor.md`,
+//! request would cost time that grows with the whole chart (measurements: `docs/ops/indexer.md`,
 //! section 5.3).
 //!
 //! # Maintenance

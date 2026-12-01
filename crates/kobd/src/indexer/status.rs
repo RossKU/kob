@@ -28,7 +28,7 @@ pub enum FollowerState {
     /// The cursor does not advance.
     NodeUnavailable,
     /// The stored chain cannot be continued from the node, after downtime beyond pruning or on a
-    /// different network. The operator must act, see `docs/ops/executor.md` (Part B, 7.4).
+    /// different network. The operator must act, see `docs/ops/indexer.md` (Part B, 7.4).
     Gap,
     /// The follower halted, for example because its record log could not be written.
     ///
@@ -384,7 +384,7 @@ pub struct CatchUp {
 /// The node pruned it before the store had read it. The orders the store already had were
 /// reconciled with the node's UTXO set: closed with reason `gap`, or adopted. An order created
 /// inside the stretch and still open is not in the store until its maker imports it
-/// (`docs/ops/executor.md`, 7.4 and 7.5).
+/// (`docs/ops/indexer.md`, 7.4 and 7.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SkippedGap {
     /// DAA score of the cursor the store stood at.
@@ -602,7 +602,7 @@ impl HealthSnapshot {
     /// VSPC bytes on the wire per accepted transaction since the start.
     ///
     /// The bandwidth an indexer needs is this times the chain's transaction rate, see
-    /// `docs/ops/executor.md`.
+    /// `docs/ops/indexer.md`.
     pub fn bytes_per_tx(&self) -> Option<u64> {
         (self.txs_fetched_total > 0).then(|| self.wire_bytes_total / self.txs_fetched_total)
     }
@@ -1016,7 +1016,7 @@ impl HealthSnapshot {
             FollowerState::CatchingUp => "catching up",
             FollowerState::Following => "following",
             FollowerState::NodeUnavailable => "waiting for the node",
-            FollowerState::Gap => "STOPPED at a gap (docs/ops/executor.md, Part B 7.4)",
+            FollowerState::Gap => "STOPPED at a gap (docs/ops/indexer.md, Part B 7.4)",
             FollowerState::Stopped => "STOPPED",
             FollowerState::StorageError => "CANNOT WRITE ITS DATABASE",
         };
@@ -1139,7 +1139,7 @@ impl HealthSnapshot {
         if !self.gaps.is_empty() {
             let skipped: u64 = self.gaps.iter().map(SkippedGap::daa).sum();
             s.push_str(&format!(
-                " | WARNING: {} of chain was skipped ({} time{}): the node had pruned it; orders created in it are not in the store (docs/ops/executor.md, Part B 7.4)",
+                " | WARNING: {} of chain was skipped ({} time{}): the node had pruned it; orders created in it are not in the store (docs/ops/indexer.md, Part B 7.4)",
                 human_secs(skipped / 10),
                 self.gaps.len(),
                 if self.gaps.len() == 1 { "" } else { "s" }
@@ -1222,7 +1222,7 @@ mod dec_str {
 /// A committed fill, as pushed to WebSocket subscribers.
 ///
 /// `price`, `amount` and `payout` are decimal strings, like every quantity of the REST API
-/// (`docs/ops/executor.md`, 5.0). `side` and `daa` are numbers.
+/// (`docs/ops/indexer.md`, 5.0). `side` and `daa` are numbers.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct FillNotice {
     /// Covenant id of the order.

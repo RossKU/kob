@@ -25,7 +25,7 @@ const A = '70'.repeat(32);
 const B = '71'.repeat(32);
 
 /**
- * An indexer view of a pair order snapshot, with the `pair` object of docs/ops/executor.md 5.4
+ * An indexer view of a pair order snapshot, with the `pair` object of docs/ops/indexer.md 5.4
  * (custodies in record order).
  */
 function pairView(snap: OrderSnapshot, over: Partial<OrderView> & Record<string, unknown> = {}): OrderView {

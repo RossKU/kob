@@ -217,7 +217,7 @@ function specs() {
     // (`rpcTimeoutSecs`, per executor or global), because an edit of executor.toml is lost on the
     // next start.
     const rpcTimeout = ex.rpcTimeoutSecs ?? cfg.rpcTimeoutSecs;
-    // Parallel window fetch while catching up (docs/ops/executor.md, "Parallel fetch"): connections
+    // Parallel window fetch while catching up (docs/ops/indexer.md, "Parallel fetch"): connections
     // and the memory budget of the windows held ahead.
     const fetchParallel = ex.fetchParallel ?? cfg.fetchParallel;
     const prefetchMaxMb = ex.prefetchMaxMb ?? cfg.prefetchMaxMb;

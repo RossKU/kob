@@ -326,7 +326,7 @@ impl SetupFile {
              #\n\
              # Started without arguments (or as `kobd {flags}`), kobd reads this file from its own directory and starts\n\
              # its roles (`kobd {flags} --config {CONFIG_FILE} ...`, printed at the start). Relative paths are relative\n\
-             # to this file's directory. Every key of docs/ops/executor.md (Part B, 4) may be added; [launch] args takes\n\
+             # to this file's directory. Every key of docs/ops/indexer.md (Part B, 4) may be added; [launch] args takes\n\
              # further start options, e.g. args = [\"--sweep-own-strays\"]. `kobd setup` again replaces this file.\n\n{body}",
             roles.display(),
             flags = roles.flags().join(" ")
@@ -340,7 +340,7 @@ impl SetupFile {
 /// embedded entries name mainnet tokens. A registry document with templates makes the allowlist
 /// open, so every order of a supported program is listed, as on the mainnet build with its
 /// embedded registry. No token is listed by name and none is refused for what it is. A bare list
-/// of chosen tokens would be a listing decision. See docs/ops/executor.md, *Token allowlist*.
+/// of chosen tokens would be a listing decision. See docs/ops/indexer.md, *Token allowlist*.
 pub fn program_registry(network: &str) -> Result<String> {
     let mut v: serde_json::Value = serde_json::from_str(kob_protocol::registry::DEFAULT_REGISTRY_JSON)?;
     let o = v.as_object_mut().ok_or_else(|| anyhow!("the embedded registry is not an object"))?;

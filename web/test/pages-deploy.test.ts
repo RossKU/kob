@@ -829,7 +829,7 @@ describe('"ci passed for this commit" means every job ran and passed on it (audi
     for (const f of rs) {
       for (const m of read(f).matchAll(/(?:include_str!\(|include_bytes!\(|read_to_string\(|\.join\()[^;\n]*?"(?:\.\.\/)*((?:docs|web|android)\/[^"]+)"/g)) read_.add(m[1]!);
     }
-    expect([...read_].sort()).toEqual(['docs/argent/argent.md', 'docs/ops/executor.md', 'docs/spec/kob1-payload.md', 'web/src/kob/orders/c6-economics.vectors.json']);
+    expect([...read_].sort()).toEqual(['docs/argent/argent.md', 'docs/ops/indexer.md', 'docs/spec/kob1-payload.md', 'web/src/kob/orders/c6-economics.vectors.json']);
     const cases = job(ci, 'changes').split('\n').filter((l) => /rust=true/.test(l) && /\) /.test(l));
     for (const p of read_) expect(cases.some((l) => l.trim().split(')')[0]!.split('|').includes(p)), p).toBe(true);
   });

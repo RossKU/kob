@@ -6,7 +6,7 @@
 //! because every ask-side fill changes `amountLeft` and so the script. An ask that was partially
 //! filled inside the gap is therefore closed although it lives on under a new script.
 //!
-//! `docs/ops/executor.md` 7.4 and 7.5 then send the maker to `import-orders`.
+//! `docs/ops/indexer.md` 7.4 and 7.5 then send the maker to `import-orders`.
 //! `Processor::apply_op(LogOp::Import)` goes through `create_order`, which answers
 //! `duplicate_covenant` for any known covenant id (`order_exists`) and is reported as
 //! `already_known`. The import must instead revive the order: otherwise it stays `closed`, has

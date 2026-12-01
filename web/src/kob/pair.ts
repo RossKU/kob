@@ -2,7 +2,7 @@
 // holds the pair book and own-order helpers of the pair planner. It is DOM-free and bigint only.
 //
 // Prices of a pair are exact rationals. The indexer quotes `price_num / price_den` QUOTE base units
-// per BASE base unit (`GET /v1/pairs/{base}/{quote}/book`, docs/ops/executor.md 5.4). A pair
+// per BASE base unit (`GET /v1/pairs/{base}/{quote}/book`, docs/ops/indexer.md 5.4). A pair
 // order's state price is QUOTE base units per whole BASE, meaning per `scale(A)` base units of A.
 // Per whole A it is `num x scale(A) / den`. It rounds up for what one pays, which is an ask level
 // and the price a buyer meets. It rounds down for what one receives, which is a bid level. The UI

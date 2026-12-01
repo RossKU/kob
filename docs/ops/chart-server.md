@@ -1,7 +1,7 @@
 # A public read server for the web app (`kobd --indexer` behind Cloudflare Tunnel)
 
 The hosted web app (`docs/ops/web-hosting.md`) reads the order books, charts, trades and orders from an indexer: the read API of
-`kobd --indexer` (`docs/ops/executor.md`, Part B). This page runs one for the public on a single host (a PC or a VPS) and publishes
+`kobd --indexer` (`docs/ops/indexer.md`, Part B). This page runs one for the public on a single host (a PC or a VPS) and publishes
 it through Cloudflare Tunnel (free), without opening a port on the router.
 
 **What this server is not.** It runs the Indexer role only (`kobd --indexer`): it holds **no key**, has **no funds**, does **no matching**, keeps
@@ -255,7 +255,7 @@ enabled = true
 
 The two routes (`POST /v1/logo-reports`, `GET /v1/logo-blocklist`) then sit behind the same tunnel; the per-client limit uses the
 visitor address of this section, so keep `trusted_proxies` and `client_ip_header` right. You review with
-`kobd logo-reports --config kobd.toml list | restore | hide` in the server's folder (`executor.md`, Part B). Set the GitHub repository variable
+`kobd logo-reports --config kobd.toml list | restore | hide` in the server's folder (`indexer.md`, Part B). Set the GitHub repository variable
 `KOB_LOGO_REPORT_URL` to `https://chart.example.org/v1/logo-reports` so the Issue form feeds the same list.
 
 **The KAS price for the USD display (`usd_price`).** With `[api] usd_price = true` (or `--usd-price` / `KOB_USD_PRICE=1`) the same server also serves `GET /v1/price/kas-usd` (`api-reference.md`, 3.22):
@@ -296,12 +296,12 @@ What the free plan allows changes; check the dashboard.
 `kob-data` holds the SQLite database (`index.sqlite3`) and the record log (`records/`). The record log is the asset to back
 up: it is append-only, all but the newest segment never change, and it is the only source of the history once the node has
 pruned it. The database can always be rebuilt from it (`kobd db replay`). Details, a consistent database copy while
-the indexer runs, and restoring: `docs/ops/executor.md`, Part B, section 8.
+the indexer runs, and restoring: `docs/ops/indexer.md`, Part B, section 8.
 
 **Size.** The design estimate was 2.6 KB of database and 1 KB of log per order. The testnet-10 soak measured more, because an order
 also carries its events and fills: 1.6 GB of database for 295,000 orders and 2.85 GB for 501,000 (5.4 to 5.7 KB per order), and a
 record log of 1.2 GB for 306,000 orders (3.9 KB per order). Plan on **about 10 KB per order in all**, plus a constant 42 MB window
-of chain blocks, and keep the drive at least half empty (the disk alarm of `executor.md` Part B 6 fires above 70 %). How many
+of chain blocks, and keep the drive at least half empty (the disk alarm of `indexer.md` Part B 6 fires above 70 %). How many
 orders a day mainnet will bring is not known yet: read the growth of `kob-data` after a week and extrapolate.
 
 **Time to restore** (testnet-10 drill of 2026-10-20, `docs/reports/TN10-TEST-2026-10.md` section 14): `VACUUM INTO` of the running
@@ -309,7 +309,7 @@ orders a day mainnet will bring is not known yet: read the growth of `kob-data` 
 took minutes; a full `kobd db replay` of a 1.2 GB log (367,916 frames, 306,552 orders) took 2,634 seconds (about 44 minutes) and
 prints nothing until it is done. The chart is dark that long if you rebuild in place; section 6 shows how to avoid that.
 
-**Backups on a Windows host.** The recipe of `executor.md` 8 uses the `sqlite3` command line for `VACUUM INTO`, which Windows
+**Backups on a Windows host.** The recipe of `indexer.md` 8 uses the `sqlite3` command line for `VACUUM INTO`, which Windows
 does not ship. Either download SQLite's command-line tools from sqlite.org, or skip the database: it is rebuildable from the log, so
 the log is the backup that matters. Copy it with a scheduled task (a segment never changes once the next one has started):
 
@@ -370,7 +370,7 @@ third-party indexers in the deployment helps them.
 ## 6. Upgrading, and rebuilding without chart downtime
 
 **A new release of the program.** Read the release notes (`docs/ops/release.md`, 7) for the payload version and for whether the
-database is brought up to date in place, migrated offline with `kobd db migrate` (`executor.md`, 7.6a) or rebuilt. Then:
+database is brought up to date in place, migrated offline with `kobd db migrate` (`indexer.md`, 7.6a) or rebuilt. Then:
 
 1. `kobd --version` and `curl -s http://127.0.0.1:8090/v1/health` (`version`, `commit`, `payload_version`) say what runs now.
 2. Download the new archive, check its hash (`executor-quickstart.md`, 1) and unzip it into a new folder next to the old one.
@@ -389,7 +389,7 @@ database is brought up to date in place, migrated offline with `kobd db migrate`
       frame in the copy is dropped when the log is opened). Then run `kobd db replay --config kobd.toml` in `B`: it
       builds a new database from the log under the new program's rules and prints a summary at the end (rejected placements by
       reason). Faster, when the release does not change how the database is derived: put a `VACUUM INTO` copy of the running
-      database (section 4) in as `B/kob-data/index.sqlite3` and run `kobd db replay --onto-database` instead (`executor.md`, 8).
+      database (section 4) in as `B/kob-data/index.sqlite3` and run `kobd db replay --onto-database` instead (`indexer.md`, 8).
    3. Start `B` (`kobd --indexer` with `B`'s copy of the program). It catches up the time since the last logged frame from the node.
       Wait until `curl -s http://127.0.0.1:8091/v1/health` shows the new `version` and `commit`, `state = following` and
       `book_complete = true`, and compare a few answers with the running one (`/v1/tokens`, `/v1/orders?...`).

@@ -32,7 +32,7 @@ jobs:
     # commit as "every test passed on this commit", and a diff from the previous push would skip the jobs that push failed. On such a run
     # (output all) ci-ok fails when any job was skipped.
     #   rust      crates/, vendor/, contracts/, registry/, scripts/, tools/, packages/, Cargo.*, toolchain files, and the files outside them
-    #             that a Rust test reads (docs/spec/kob1-payload.md, docs/ops/executor.md, docs/argent/argent.md and
+    #             that a Rust test reads (docs/spec/kob1-payload.md, docs/ops/indexer.md, docs/argent/argent.md and
     #             web/src/kob/orders/c6-economics.vectors.json; web/test/pages-deploy.test.ts checks the list): fmt, clippy, test, budget-table,
     #             wasm, x402-sdk, tools, contracts, deps, reproducible, and web (the web build embeds kob-wasm and reads crates/, contracts/ and registry/)
     #   web       web/ and the root README.md (a web unit test reads it): web, web-build, web-e2e
@@ -82,7 +82,7 @@ jobs:
               web/package.json|web/package-lock.json) web=true; pkg=true ;;
               web/src/kob/orders/c6-economics.vectors.json) web=true; rust=true ;;
               web/*) web=true ;;
-              docs/spec/kob1-payload.md|docs/ops/executor.md|docs/argent/argent.md) rust=true ;;
+              docs/spec/kob1-payload.md|docs/ops/indexer.md|docs/argent/argent.md) rust=true ;;
               docs/*|LICENSE|NOTICE) docs=true ;;
               README.md) docs=true; web=true ;;
               crates/*|vendor/*|contracts/*|registry/*|scripts/*|tools/*|packages/*|.cargo/*) rust=true ;;

@@ -53,7 +53,7 @@ for testnet-10 and mainnet.
    and the web app issue by default since 2026-11-04.
 3. Internal review: no open high or critical finding.
 4. The TN10 soak completed by the operator, including the incident, `recover` and backup / restore drills
-   (`docs/ops/executor.md` 7.8).
+   (`docs/ops/indexer.md` 7.8).
 5. Legal review of the OSS-provider position.
 
 ## 3. Registry for launch
@@ -274,10 +274,10 @@ would list none of the orders the new wallets place.
 
 1. Operators upgrade their **executors / indexers** first. A database schema change says in the release notes whether
    the database is brought up to date in place, migrated offline with `kobd db migrate` (any older schema to the current one in one run, for
-   example 9 or 13 to 14; `docs/ops/executor.md` 7.6a has the steps of each; `kobd db info` shows a store's schema: free disk about
+   example 9 or 13 to 14; `docs/ops/indexer.md` 7.6a has the steps of each; `kobd db info` shows a store's schema: free disk about
    the size of the store, the old file kept as `index.sqlite3.before-migrate`, and an older build refuses the migrated store) or rebuilt with `kobd db replay`
-   (`docs/ops/executor.md` 7.6 and 7.6a). Since 2026-11-19 the sealed record-log segments are zstd, which an older build cannot read:
-   a rollback decompresses them first (`executor.md` 7.6c).
+   (`docs/ops/indexer.md` 7.6 and 7.6a). Since 2026-11-19 the sealed record-log segments are zstd, which an older build cannot read:
+   a rollback decompresses them first (`indexer.md` 7.6c).
    Check `GET /v1/health` and that a placement made with `kob` is listed.
    `GET /v1/health` reports the build that answers: `version` (the crate version, the tag without the `v`), `commit` (the git
    commit of the build, `null` when the build did not say), `payload_version` (the `KOB1` payload version it reads and
@@ -356,7 +356,7 @@ check a release against its tag and its published hashes (section 6) before inst
 
 ## 8. Operator requirements
 
-| | Requirement | Basis (`docs/ops/executor.md`) |
+| | Requirement | Basis (`docs/ops/executor.md`; B: `docs/ops/indexer.md`) |
 |---|---|---|
 | Node | **default: the public Kaspa nodes through the resolvers, a cross-checked pair** (`rpc_url = "resolver"`, also what a configuration without `rpc_url` uses; nothing to install; `executor-quickstart.md`, 2): slower than an own node, with a longer first catch-up, and dependent on the public node network. **Option for a serious operator: an own node**, rusty-kaspa v2.1.0, `--utxoindex --retention-period-days=7 --disable-upnp`, JSON wRPC on loopback (`:18110` mainnet), never `--unsaferpc`; official minimum hardware 8 cores, 16 GB RAM, 640 GB SSD (up to ~1.6 TB worst case at 7-day retention) | Part B 2, Part C "Node" |
 | Placement | with an own node, **the indexer runs on the node's host (loopback) or LAN** (the chain traffic is large and latency slows catching up), and an Indexer on it sets `[failover]` `fallback = "resolver"` so the public pair carries it while the node is down (Part C, *Node failover*; the Executor refuses it and runs on the pair instead when it must outlive its node). A server others rely on never depends on one node it does not control | B 3 "Bandwidth", Part C "Node" |

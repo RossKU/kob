@@ -600,12 +600,12 @@ token in KAS and come ONLY from fills of KAS-book orders (`KobAsk`, `KobBid` and
 kinds, both families). A pair order's fill records a fill event and pair volume (A and B traded). When it is routed, its
 KAS-book counterparties' fills are KAS trades as usual; a pair fill whose counterparty is not a KAS-book order (netting,
 inventory) sets no price, no candle and no last price, and the read API flags it as volume only, with how the
-transaction settled it (`docs/ops/executor.md`). A pair's chart (B per A) is derived from the two KAS series. A resting
+transaction settled it (`docs/ops/indexer.md`). A pair's chart (B per A) is derived from the two KAS series. A resting
 `KobPair` fill may arm a pair stop (§4.7), but its price never enters the price record.
 
 Every other book of the batch trades freely next to the pair orders. The pair view A/B shows the pair orders (asks at
 `price / scale(B)` whole B per whole A, a decaying ask at its current price; bids likewise) and the route levels implied
-by the two KAS books (`docs/ops/executor.md`: `GET /v1/pairs/{a}/{b}/book`).
+by the two KAS books (`docs/ops/indexer.md`: `GET /v1/pairs/{a}/{b}/book`).
 
 **x402 swap-and-pay.** A swap-and-pay route (`x402-swap-and-pay.md`) is built and signed by its payer (SIGHASH_ALL over
 the whole transaction) and submitted by the facilitator; a matcher cannot fold it into its own batch. A matcher that

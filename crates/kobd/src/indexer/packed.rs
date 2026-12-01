@@ -5,7 +5,7 @@
 //! UTXO carries `orders.genesis_state` byte for byte. The state of a token holding
 //! (`token_holdings.state`) is the 112-byte (KCC-20) or 46-byte (KRON) layout of columns the row
 //! already has (`amount`, `owner`, `owner_kind`) plus zero fields. Stored whole, these spans were
-//! 40 % of a busy store, see "Compact layout" in `docs/ops/executor.md`, Part B.
+//! 40 % of a busy store, see "Compact layout" in `docs/ops/indexer.md`, Part B.
 //!
 //! # Stored forms
 //!

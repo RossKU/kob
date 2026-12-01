@@ -2,7 +2,7 @@
 //!
 //! It speaks `http://` and `https://` (rustls, see [`crate::tls`]) and reads JSON bodies, with
 //! `Content-Length` or chunked responses. Every message shows URLs redacted, with no credentials
-//! and no API keys. The API is described in `docs/ops/executor.md`, Part B.
+//! and no API keys. The API is described in `docs/ops/indexer.md`, Part B.
 
 use std::io::{Read, Write};
 use std::time::Duration;

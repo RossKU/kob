@@ -45,7 +45,7 @@
 //!
 //! The file does not shrink by itself, because a store that keeps its history is not created with
 //! incremental vacuum. New rows reuse the freed pages, so the file stops growing for a while.
-//! `kobd db vacuum` gives the pages back once (docs/ops/executor.md).
+//! `kobd db vacuum` gives the pages back once (docs/ops/indexer.md).
 
 use super::db::{meta_get, meta_set, DbResult};
 use super::lean::{cutoffs, live_order_holding, LeanReport};

@@ -1,5 +1,5 @@
 // Adapter over the `pair` object of an indexer order view, see `GET /v1/orders/{id}` in
-// docs/ops/executor.md 5.4. Read it through `pairOfView` only, so a missing field or a view without
+// docs/ops/indexer.md 5.4. Read it through `pairOfView` only, so a missing field or a view without
 // `pair` is handled in one place.
 import type { OrderView, TokenUtxoView } from '../data/indexer-types';
 import type { Hex } from './types';

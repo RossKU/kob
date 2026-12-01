@@ -79,7 +79,7 @@ afford to lose, and back the file up where only you can read it.
 | Pause, stop | the file `kob-pause` next to `kobd.toml` pauses an Executor's trading (older setups: `kob-data/pause`); Ctrl+C stops either role cleanly; the next start continues where it stopped |
 
 Next: services (Task Scheduler, systemd), Docker, upgrades and withdrawals in `docs/ops/executor-quickstart.md`; every flag,
-the configuration keys, the economics and the runbook in `docs/ops/executor.md`. `kobd --help` is the short top page (the kinds of
+the configuration keys, the economics and the runbook in `docs/ops/executor.md` and `docs/ops/indexer.md`. `kobd --help` is the short top page (the kinds of
 start, the commands, the log options, the exit status), `kobd --executor --help` and `kobd --indexer --help` list the start options,
 `kobd help <command>` a command's; `kobd config check` reads a configuration offline and `kobd db info` a store. The mainnet build is `--features deploy-mainnet`; mainnet is a canary
 with no external audit (`docs/ops/release.md`).

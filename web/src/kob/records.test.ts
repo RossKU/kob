@@ -135,7 +135,7 @@ describe('indexer recovery format', () => {
   it('exports and re-imports every order kind', () => {
     const recs = ['create.ask', 'create.bid', 'create.condAsk', 'create.condBid', 'create.ifdBid', 'create.ifdAsk'].map((n) => recordOf(n).rec);
     const file = exportIndexerRecovery(recs, 'testnet-10');
-    // Version 2 (docs/ops/executor.md 7.5): an ask carries its custody token's extension
+    // Version 2 (docs/ops/indexer.md 7.5): an ask carries its custody token's extension
     // commitment, else its custody cannot be rebuilt.
     expect(file.version).toBe(2);
     expect(file.orders[0]).toEqual({ template_hash: recs[0].templateHash, state: recs[0].state, covenant_id: recs[0].covenantId, extension_commitment: TOKEN.ext });

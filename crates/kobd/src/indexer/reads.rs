@@ -361,7 +361,7 @@ const FIRST_KCC20_HOLDING: &str = concat!(
 /// The read is a skip-scan over `holding_programs` (`MIN(program)`, then the next above it). The
 /// triggers keep that table from the holdings (`schema.sql`). It costs one seek per distinct
 /// program, however many holdings the token has, and at most one seek per program this build
-/// knows. Measured costs: `docs/ops/executor.md`, 5.5.
+/// knows. Measured costs: `docs/ops/indexer.md`, 5.5.
 pub fn proven_programs(conn: &Connection, token: &[u8]) -> DbResult<Vec<Vec<u8>>> {
     let mut st = conn.prepare_cached(concat!(
         "SELECT MIN(program) FROM holding_programs WHERE token_id = ",
@@ -1022,7 +1022,7 @@ pub(crate) const HAS_AMOUNT: &str = "COALESCE(s.remaining_amount, 1) > 0";
 /// `s.status IN ('open','partial')`, so the rows come from `order_state_status` (the few live
 /// orders) and are joined to their orders. `CROSS JOIN` keeps that order, because SQLite does not
 /// reorder it. Joined the other way, the planner reads every order of the token (`orders_book`)
-/// or of the whole history to find them. Measured costs: `docs/ops/executor.md`, 5.5.
+/// or of the whole history to find them. Measured costs: `docs/ops/indexer.md`, 5.5.
 #[cfg(test)]
 pub(crate) const LIVE_FROM: &str = "FROM order_state s CROSS JOIN orders o ON o.id = s.order_id";
 
@@ -3329,7 +3329,7 @@ pub fn orders(
     if let Some(s) = &f.status {
         // Read in history order, the status is a filter on the rows (`+`). The planner, left to
         // choose, reads every order of the status through `order_state_status` and sorts them.
-        // Measured: `docs/ops/executor.md`, 5.5.
+        // Measured: `docs/ops/indexer.md`, 5.5.
         let col = if by_status { "s.status" } else { "+s.status" };
         if s == "active" {
             conds.push(format!("{col} IN ('open','partial')"));
@@ -3934,7 +3934,7 @@ pub fn holdings(
         // An owner's unspent holdings are read through `token_holdings_live_owner` (its live rows
         // only, in page order). The token is a filter on them (`+`: no index may take it). They
         // are never read through `token_holdings_owner` (owner, token), which holds every spent
-        // row of the pair as well. Measured: `docs/ops/executor.md`, 5.5.
+        // row of the pair as well. Measured: `docs/ops/indexer.md`, 5.5.
         let col = if f.owner.is_some() { "+x.token_id" } else { "x.token_id" };
         conds.push(format!("{col} = (SELECT id FROM ids WHERE h = ?{})", args.len()));
     }

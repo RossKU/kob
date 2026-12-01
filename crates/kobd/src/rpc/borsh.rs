@@ -7,7 +7,7 @@
 //! The JSON wRPC answer of a VSPC window spends most of its bytes on field names, hex and decimal
 //! numbers. Hex doubles the size of every hash, script and signature. The same answer in Borsh is
 //! a fraction of that. On a link of a few MB/s the bytes per transaction decide whether the
-//! indexer keeps up with a busy chain. See `docs/ops/executor.md`, *Borsh windows*.
+//! indexer keeps up with a busy chain. See `docs/ops/indexer.md`, *Borsh windows*.
 //!
 //! # Frames
 //!

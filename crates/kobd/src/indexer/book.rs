@@ -1,5 +1,5 @@
 //! The matcher's view of the indexer's store, so the matcher and the keepers plan against exactly
-//! the orders the API serves (`docs/ops/executor.md`).
+//! the orders the API serves (`docs/ops/indexer.md`).
 //!
 //! [`StoreBook`] implements [`OrderBookView`](crate::matcher::book::OrderBookView) over the SQLite
 //! tables.
@@ -260,7 +260,7 @@ pub fn unlisted_orders(conn: &Connection) -> DbResult<Vec<ListedOrder>> {
 /// The SQL of the live orders, with `?1` selecting listed or unlisted ones.
 ///
 /// It reads the live set, the `order_state` rows `open` and `partial` through `order_state_status`,
-/// and never walks the order history (`docs/ops/executor.md`, section 5.5). An order has a current
+/// and never walks the order history (`docs/ops/indexer.md`, section 5.5). An order has a current
 /// UTXO (`cur_txid`) exactly when its status is `open` or `partial`, and
 /// `processor::refresh_order_state` derives both from the same unspent UTXO. The status filter
 /// therefore only says which rows the join to the current UTXO can match. Only orders under a

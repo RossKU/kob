@@ -4,7 +4,7 @@
 //
 // Two rules are pinned here.
 // - S1. A SOLD-OUT buy-first REPEAT entry that waits for its exits has `amount_left: '0'`. The
-//   indexer keeps a repeating entry that sold out as `partial` with nothing left (executor.md).
+//   indexer keeps a repeating entry that sold out as `partial` with nothing left (indexer.md).
 //   `unfundable` must exclude repeat entries (`repeat?.role === 'entry'`). Otherwise the row says
 //   "cannot buy a minimum fill ... Refund the KAS", and the banner button of OrderRow runs a plain
 //   CANCEL of the entry alone. Booked exits then cannot take profit until their rptUntil

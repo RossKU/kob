@@ -11,7 +11,7 @@
 //   continuation, because a sweep never ends the order.
 // - `RecordStore` has memory and localStorage implementations. Every localStorage access is guarded
 //   against private mode, quota errors and corrupt data.
-// - Export and import use the indexer's maker-recovery format (docs/ops/executor.md, section 7.5)
+// - Export and import use the indexer's maker-recovery format (docs/ops/indexer.md, section 7.5)
 //   and a fuller KOB backup that also keeps the placed txs. Every import is re-validated with
 //   kob-wasm, so an import never adds a record the maker could not have placed.
 // - `resolveRecord` asks a node what became of an order.
@@ -381,7 +381,7 @@ export async function sweptRecords(kob: KobWasm, built: { tx: TxJson; plans: Sig
 /** The indexer's maker-recovery file. */
 export interface IndexerRecovery {
   /**
-   * Version 2 entries carry the custody token's extension commitment (docs/ops/executor.md, section
+   * Version 2 entries carry the custody token's extension commitment (docs/ops/indexer.md, section
    * 7.5). Version 1 files carry none and are still imported.
    */
   version: 1 | 2;
@@ -400,7 +400,7 @@ export interface ImportOpts { maker: Hex; network: string }
 export const recordExt = (r: PlacementRecord): Hex | null => r.ext ?? (r.custody?.tokenState ? extensionOfState(r.custody.tokenState) : null);
 
 /**
- * The maker's order receipt in the indexer recovery format, version 2 (docs/ops/executor.md,
+ * The maker's order receipt in the indexer recovery format, version 2 (docs/ops/indexer.md,
  * section 7.5).
  *
  * The state is the current script when the record knows a proven later state (`last`), else the

@@ -227,7 +227,7 @@ pub const AUTHORITY_LAG_TOLERANCE: Duration = Duration::from_secs(90);
 /// No node can stretch a gap that long: every wait on a node is an await, during which the ticks
 /// go on. What the follower's task does without yielding between two ticks is the decode of one
 /// answer, at most `rpc::WINDOW_MAX_BYTES` (256 MiB); the TN10 catch-up measured 48 ms to parse a
-/// 997-block batch of 9,890 transactions (`docs/ops/executor.md`, about 4 ms per MB), so about a
+/// 997-block batch of 9,890 transactions (`docs/ops/indexer.md`, about 4 ms per MB), so about a
 /// second at the cap. The store's work (a commit with `maintain_live_books`, a reorg or rewind
 /// of the deepest window, lean pruning) runs on the blocking pool through `Follower::blocking`
 /// and is the follower's own: it does not count, and one longer than this starts the period
@@ -2990,11 +2990,11 @@ impl<S: ChainSource> Follower<S> {
                     if recover && is_pruned_gap(r) {
                         return Some(r.clone());
                     }
-                    tracing::error!("indexer halted: {r}. See docs/ops/executor.md (Part B, 7.4).");
+                    tracing::error!("indexer halted: {r}. See docs/ops/indexer.md (Part B, 7.4).");
                     Duration::from_secs(5)
                 }
                 StepOutcome::Halted(r) => {
-                    tracing::error!("indexer halted: {r}. See docs/ops/executor.md (Part B, 8).");
+                    tracing::error!("indexer halted: {r}. See docs/ops/indexer.md (Part B, 8).");
                     Duration::from_secs(5)
                 }
             };
@@ -3007,7 +3007,7 @@ impl<S: ChainSource> Follower<S> {
                     tokio::select! {
                         _ = shutdown.changed() => break,
                         _ = tokio::time::sleep(HALT_REMIND) => {
-                            tracing::error!("indexer still halted, nothing is indexed or traded: {r}. See docs/ops/executor.md (Part B, 7.4 and 8).");
+                            tracing::error!("indexer still halted, nothing is indexed or traded: {r}. See docs/ops/indexer.md (Part B, 7.4 and 8).");
                         }
                     }
                 }

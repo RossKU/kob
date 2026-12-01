@@ -275,7 +275,7 @@ function pairCustodyParts(chain, o, ctx, withUtxos) {
 }
 
 /**
- * The `pair` object of a pair order's `OrderView` (docs/ops/executor.md 5.4, reads.rs `PairView`):
+ * The `pair` object of a pair order's `OrderView` (docs/ops/indexer.md 5.4, reads.rs `PairView`):
  * both tokens, the side, the price in B base units per whole A (a KobPair's price, a KobIfdPair's
  * limit, a KobCondPair's take-profit / limit leg or null), its stop, the quote now, the custodies.
  */

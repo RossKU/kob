@@ -225,14 +225,14 @@ impl ApiConfig {
     ///
     /// `None` for a loopback listener, the default and what `kobd setup` writes. Only the programs
     /// of this host reach it, and one shared set of limits is right for them. An operator who puts
-    /// a proxy in front of it on the same host lists it as docs/ops/executor.md, Part B, 4, says.
+    /// a proxy in front of it on the same host lists it as docs/ops/indexer.md, Part B, 4, says.
     /// `None` too with the API off or a trusted proxy configured.
     pub fn proxy_warning(&self) -> Option<String> {
         (self.enabled && !self.listen.ip().is_loopback() && self.trusted_proxies.is_empty()).then(|| {
             format!(
                 "the read API listens on {}, reachable from other hosts, with no trusted_proxies: behind a reverse proxy or CDN \
                  every client shares the per-client limits of the proxy's address; list its addresses in api.trusted_proxies \
-                 (docs/ops/executor.md, Part B, 4)",
+                 (docs/ops/indexer.md, Part B, 4)",
                 self.listen
             )
         })
@@ -369,7 +369,7 @@ pub enum NodeRole {
     Secondary,
 }
 
-/// One more node (docs/ops/executor.md, Part B 3, *Several nodes*).
+/// One more node (docs/ops/indexer.md, Part B 3, *Several nodes*).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NodeConfig {
@@ -577,16 +577,16 @@ pub struct IndexerConfig {
     pub rpc_timeout_secs: u64,
     /// While far behind the node, the follower fetches this many VSPC windows at once, one
     /// connection each, and applies them in chain order (1: one batch at a time). See
-    /// docs/ops/executor.md, Part B 3, *Parallel fetch*.
+    /// docs/ops/indexer.md, Part B 3, *Parallel fetch*.
     pub fetch_parallel: usize,
     /// Fetch the windows of transaction bodies and the primary's accepted transaction ids over each
     /// node's Borsh wRPC endpoint (the JSON URL's `/json` path as `/borsh`, or its default port
     /// `18xxx` as `17xxx`; a node's `borsh_url` overrides): about a third of the JSON bytes. Every
-    /// other call stays JSON. See docs/ops/executor.md, *Borsh windows*.
+    /// other call stays JSON. See docs/ops/indexer.md, *Borsh windows*.
     pub borsh: bool,
     /// Threads for the pure per-batch work before the single database pass (signature-script
     /// parsing, script hashing, placement verification; `indexer::record::precompute`). 0: the
-    /// available parallelism, at most 4. See docs/ops/executor.md, *Processing capacity*.
+    /// available parallelism, at most 4. See docs/ops/indexer.md, *Processing capacity*.
     pub verify_threads: usize,
     /// Upper bound in MiB of the VSPC windows held in memory ahead of the cursor (fetched, or
     /// reserved in flight: a hard bound, see `indexer::prefetch`). The process holds about three
@@ -597,7 +597,7 @@ pub struct IndexerConfig {
     /// each at 10 BPS) behind the node's sink; closer, the follower takes single steps on one
     /// connection. 1,200 by default (two minutes). Under a flood that one connection cannot carry
     /// (one step slower than the chain it covers), the lag settles near this value: lower it (e.g.
-    /// 30) to keep the windows parallel up to the tip. See docs/ops/executor.md, *Parallel fetch*.
+    /// 30) to keep the windows parallel up to the tip. See docs/ops/indexer.md, *Parallel fetch*.
     pub prefetch_min_lag_blue: u64,
     /// Lag tolerance of the "wait until caught up" gates: the matcher, the keepers and the
     /// maintenance jobs of the Executor plan while the store is at most this many seconds
@@ -1146,11 +1146,11 @@ ipv6_site_prefix_bits = 0",
         assert_eq!(a.proxy_warning(), None);
     }
 
-    /// The example configuration of docs/ops/executor.md (Part B, 4) parses, and its API sits
+    /// The example configuration of docs/ops/indexer.md (Part B, 4) parses, and its API sits
     /// behind a proxy it trusts.
     #[test]
     fn the_documented_example_configuration_parses() {
-        let doc = include_str!("../../../docs/ops/executor.md");
+        let doc = include_str!("../../../docs/ops/indexer.md");
         let start = doc.find("### 4. Running it").expect("section");
         let body = &doc[start..];
         let open = body.find("```toml\n").expect("toml block") + "```toml\n".len();

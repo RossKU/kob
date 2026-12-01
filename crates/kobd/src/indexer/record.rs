@@ -1,7 +1,7 @@
 //! Extracted transaction records: the only chain data the indexer keeps.
 //!
 //! A raw VSPC response is about 15 GB per day on TN10 at `High` verbosity, because signature
-//! scripts carry whole KCC-20 programs (docs/ops/executor.md, "Storage"). Nothing of it is stored.
+//! scripts carry whole KCC-20 programs (docs/ops/indexer.md, "Storage"). Nothing of it is stored.
 //! For every transaction that touches KOB the extractor keeps a *reduced transaction*:
 //!
 //! - outpoints, output values and covenant bindings,

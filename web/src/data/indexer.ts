@@ -319,7 +319,7 @@ export interface IndexerApi {
    */
   activity(q?: { since?: number }, o?: RequestOptions): Promise<ActivityStatsView | null>;
   /**
-   * Token/token pairs (docs/ops/executor.md 5.4), oriented with base A and quote B.
+   * Token/token pairs (docs/ops/indexer.md 5.4), oriented with base A and quote B.
    * - `GET /v1/pairs/{base}/{quote}/book?depth=`: levels of source `direct` (resting KobPair
    *   orders), `entry` (KobIfdPair entries at their limit) and `route` (quotes implied through the
    *   two KAS books). Prices are quote base units per base base unit.

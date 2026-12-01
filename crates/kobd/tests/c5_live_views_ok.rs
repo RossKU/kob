@@ -6,7 +6,7 @@
 //!    exactly that DAA (not one DAA earlier).
 //! 2. An order of a token that is NOT on the allowlist is unlisted (never offered to the matcher /
 //!    keepers) but still indexed: its view carries the proven custody state and the maker's cancel
-//!    built from the view alone validates in the script engine (docs/ops/executor.md: "Unlisted
+//!    built from the view alone validates in the script engine (docs/ops/indexer.md: "Unlisted
 //!    orders are still indexed and queryable by covenant id").
 
 mod common;

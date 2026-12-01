@@ -575,7 +575,7 @@ pub enum RecordLogError {
          most one, which the indexer applies itself when it continues the database's cursor, so the database is older than \
          the log (restored from a backup?). The log is left as it is: apply the missing frames with `kobd db \
          replay --onto-database`, or move the database aside and rebuild it with `kobd db replay` \
-         (docs/ops/executor.md, Part B, 8)"
+         (docs/ops/indexer.md, Part B, 8)"
     )]
     AheadOfDatabase { log_next: u64, db_next: u64 },
     /// The first frame past the database position does not continue the database's cursor.

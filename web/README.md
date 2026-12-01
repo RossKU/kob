@@ -3,7 +3,7 @@
 Static, client-side, non-custodial order book UI. TypeScript + Preact on top of `kob-wasm` (our Rust `kob-protocol`: order builders,
 signing split build -> digests -> finalize, fees, budgets, KOB1 codec, state codec) and the official kaspa-wasm v2.1.0 SDK (wRPC, addresses).
 TypeScript is only UI and wallet glue: no protocol logic is re-implemented. Wallets: KasWare, Kaspire, Kastle (behind `features.kastle`).
-Data: the indexer REST/WebSocket API (`crates/kobd`, `docs/ops/executor.md` Part B) and node RPC.
+Data: the indexer REST/WebSocket API (`crates/kobd`, `docs/ops/indexer.md` Part B) and node RPC.
 
 ## Setup
 
@@ -324,7 +324,7 @@ on a desktop, Chrome on Android), and a phone browser is not told to install an 
 
 ## Indexer, token families, fees
 
-* **Token holdings.** `GET /v1/token-utxos?owner=&token=&spent=` (`docs/ops/executor.md` 5.1: proven states of KCC-20 and KRON holdings, paged) is the first source of the
+* **Token holdings.** `GET /v1/token-utxos?owner=&token=&spent=` (`docs/ops/indexer.md` 5.1: proven states of KCC-20 and KRON holdings, paged) is the first source of the
   wallet's token UTXOs (`src/data/token-tracker.ts`). Every UTXO is still verified on the node (its P2SH is derived from the claimed state) before it is spent. A
   genesis built by KOB names the states of its token outputs in its payload (`docs/spec/token-metadata.md` 3), so the indexer lists the issuer's outputs from the
   block of the genesis and the same key finds them in any browser (and `kob place` on any machine). The indexer cannot list the genesis outputs of an older creation

@@ -1,7 +1,7 @@
 //! Parallel window prefetch for a follower that is far behind the sink.
 //!
 //! The follower fetches several upcoming VSPC windows at once, each on its own connection, and
-//! applies them strictly in chain order. docs/ops/executor.md, Part B 3, "Parallel fetch: catching
+//! applies them strictly in chain order. docs/ops/indexer.md, Part B 3, "Parallel fetch: catching
 //! up over several connections", has the operator view and the measurements.
 //!
 //! # Plan and windows

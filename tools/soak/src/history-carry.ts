@@ -289,7 +289,7 @@ export function chartProblems(market: string, firstTrade: number | null, firstCa
 // `ext_id`, `quote_id`; `maker_id` is NULL). The source may be of any layout: schema 9 (the same columns, read back through `ids`),
 // schema 8 (integer children, blob columns in `orders`) or schema 5 to 7 (blob-keyed `order_events` / `order_state`).
 // `genesis_state` and `detail` are copied as they are (packed in schema 7 and later, so rows from a schema 5 / 6 source are not read by
-// the SQL decoders of this build: docs/ops/executor.md 7.6a).
+// the SQL decoders of this build: docs/ops/indexer.md 7.6a).
 // A database of the lot layouts (protocol v2, schema 4 or older: `orders.lot_units`) is converted exactly: a fill's amount is
 // `lots * lot_units * unit` base units and its price stays sompi per `unit` base units, which is the imported order's `scale`.
 // One transaction; the import is recorded in `meta` (`history_import:<label>`), so a re-run is a no-op. The executor must be

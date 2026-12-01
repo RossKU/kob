@@ -192,7 +192,7 @@ async fn follows_testnet_10_and_decodes_real_vspc_v2_batches() {
     assert!(rejects as u64 <= relevant, "a reject is a relevant transaction");
     assert!(orders <= relevant, "an order comes from a relevant transaction");
     // storage policy: nothing raw is kept. The record log holds only the checkpoint frame(s) and the block rows
-    // are the reorg window; report the sizes (docs/ops/executor.md quotes this run)
+    // are the reorg window; report the sizes (docs/ops/indexer.md quotes this run)
     let blocks: i64 = ingest.lock().unwrap().conn().query_row("SELECT COUNT(*) FROM blocks", [], |r| r.get(0)).unwrap();
     let applied = health.snapshot().blocks_applied_total;
     let log_bytes = kobd::indexer::recordlog::log_bytes(&log_dir).unwrap();

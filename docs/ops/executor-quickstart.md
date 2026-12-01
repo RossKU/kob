@@ -157,7 +157,7 @@ kaspad --testnet --netsuffix=10 --utxoindex --rpclisten-json=default --retention
 
 `--rpclisten-json=default` listens on `127.0.0.1:18110` (mainnet) or `127.0.0.1:18210` (testnet-10), the addresses the
 setup offers for an own node (`rpc_url` in `kobd.toml`). Keep the RPC on loopback; never `--unsaferpc`. A new node needs some hours to sync; the executor
-waits for it. Sizing and the reasons for each flag: `docs/ops/executor.md`, Part B 2 and 3. An own node is one point of
+waits for it. Sizing and the reasons for each flag: `docs/ops/indexer.md`, Part B 2 and 3. An own node is one point of
 failure: an **Indexer** on it can fall back to the public pair while it is down and return to it afterwards (`[failover]`
 with `fallback = "resolver"` in `kobd.toml`; `docs/ops/executor.md`, Part C, *Node failover*). The Executor does not fail
 over: run it on the public pair if it must outlive its node.
@@ -279,7 +279,7 @@ below `INFO` stays out of the console: the per-batch (`applied batch`) and per-t
   machine needs its own `--listen` port **and its own data folder** (a separate folder from `kobd setup --dir <folder>`, with its own
   data directory), and `kob ... --indexer http://127.0.0.1:<port>` queries it.
 
-**What it costs to run.** Measured and estimated figures for sizing a machine or a metered line (`docs/ops/executor.md`, Part B 3 and A.1.2):
+**What it costs to run.** Measured and estimated figures for sizing a machine or a metered line (`docs/ops/indexer.md`, Part B 3; `docs/ops/executor.md`, A.1.2):
 
 | | Executor (lean, fast start) | Indexer (full history, record log) | Executor and Indexer (`--executor --indexer`: one process, full history, record log, matching) |
 |---|---|---|---|
@@ -308,7 +308,7 @@ topping up the fees of kills and refunds; `--keeper-subsidy-budget-kas` raises i
   stops within a few seconds even when the node does not answer, flushes the database and exits; press Ctrl+C a second
   time to exit at once. The database survives either way; the next start continues where it stopped. A start after more
   than the node's retention (7 days with the flags above) continues from the node's pruning point on its own and says so
-  (`gaps` in `/v1/health`, the log; `docs/ops/executor.md`, Part B 7.4).
+  (`gaps` in `/v1/health`, the log; `docs/ops/indexer.md`, Part B 7.4).
 * **Exit codes of `kobd`** (what a supervisor reads):
 
   | Code | Meaning | A supervisor |
@@ -412,7 +412,7 @@ hours, indexed in the background). To move an executor:
 The setup printed the line that starts it, for example `%LOCALAPPDATA%\kob\kobd.exe --executor` (`--indexer` for the Indexer, both
 flags for both roles; it adds `--config <file>` when the configuration is not in the program's folder). The program reads
 `kobd.toml` from its own folder, and relative paths are relative to that file. To change options, edit
-`kobd.toml` (every key of `docs/ops/executor.md`, Part B 4; `[launch] args` takes further start options, e.g.
+`kobd.toml` (every key of `docs/ops/indexer.md`, Part B 4; `[launch] args` takes further start options, e.g.
 `args = ["--sweep-own-strays"]`), add them after the flags, or run the setup again (`kobd setup`).
 
 **Windows**: the archive holds `kobd-supervise.cmd`, the supervisor: it runs `kobd.exe` (next to it) with the arguments you
@@ -496,7 +496,7 @@ a configuration file that is missing or does not parse, or a stop that did not f
 cannot fix while it runs: when its indexer stays stopped or cannot write its database (a full disk, a corrupt file) for three
 minutes, or its read API stops serving, it logs why (`exiting so that a supervisor restarts the executor`) and exits with status
 1. Run it under a supervisor that restarts it (systemd as above, Docker's `--restart`, `kobd-supervise.cmd` on Windows as
-above, the Android app). A store halted at a gap that needs you (`docs/ops/executor.md`, Part B 7.4) does not end the process:
+above, the Android app). A store halted at a gap that needs you (`docs/ops/indexer.md`, Part B 7.4) does not end the process:
 a restart would not cure it, so it stays up, halted, and the status line says so. The hardened unit of the operations guide, with the key as a systemd credential, is `docs/ops/executor.md`, A.3.
 
 **Docker (Linux)**: `crates/kobd/Dockerfile` builds the executor of one network from the source (pinned base images, a
@@ -558,13 +558,13 @@ program changes. The program is not replaced while it runs, and it does not upda
    the stored cursor. Check `kobd --version`, then `/v1/health`: `version`, `commit` and `payload_version` must be the
    release's, `state` becomes `following`, and the status line shows no `WARNING:`.
 6. **When the release notes ask for a rebuild** (the database is refused as old): an Executor on lean storage has no record log to
-   replay (`docs/ops/executor.md`, 7.6), but it does not need one: stop it (best with `0 pending` on the status line: the
+   replay (`docs/ops/indexer.md`, 7.6), but it does not need one: stop it (best with `0 pending` on the status line: the
    transactions in flight are kept in `kob-data`), move `kob-data` aside (or delete it) and start;
    the fast start rebuilds the live book within seconds. Make sure neither the key file nor the pause file is inside `kob-data`
    (the setup puts both next to the program; a configuration from an older setup has `pause_file = "kob-data/pause"`:
    change it to `"kob-pause"` first: the pause would go with the folder, so the executor refuses to start with a pause file inside a
    missing data directory, and it refuses a key file inside the data directory always). An Indexer's archive of schema 5 to 13 is brought
-   to the current schema (`docs/ops/executor.md`, 7.6a) offline with `kobd db --config kobd.toml migrate` in its folder (stop it
+   to the current schema (`docs/ops/indexer.md`, 7.6a) offline with `kobd db --config kobd.toml migrate` in its folder (stop it
    first: it takes the writer lock). A store of schema 9 to 12 is first brought to schema 13 in `index.sqlite3.migrating13`, which is
    deleted once the schema 14 store is built from it; a store of schema 13 is compacted directly. Free disk: the new store (about
    three quarters of the old one), plus the schema 13 file for an older store. The old file stays as `index.sqlite3.before-migrate`
@@ -719,7 +719,7 @@ to a newer build is uninstalling, which deletes the key. Withdraw first.
 
 **Database update.** Each time you switch the executor on, the app first runs `kobd db migrate` on its database (the
 status says `updating the database`). On a current database this takes a moment and changes nothing. A database of an
-earlier version (v0.1.0 wrote schema 5; this build reads the current schema, `docs/ops/executor.md`, 7.6a) is rebuilt beside the old one, checked row by row and
+earlier version (v0.1.0 wrote schema 5; this build reads the current schema, `docs/ops/indexer.md`, 7.6a) is rebuilt beside the old one, checked row by row and
 only then swapped in; the key file is not touched and the orders are kept. It needs free storage about the size of the
 database (the Executor's is at most 500 MB) and can take some minutes. The old file stays in the app's storage as
 `index.sqlite3.before-migrate` until the executor has run on the new database: the app deletes it by itself once the

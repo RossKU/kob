@@ -44,7 +44,7 @@ below).
 
 - `--extra-node URL` adds a further node (also `KOB_INDEX_NODES`, or `[[nodes]]` in the config).
 - An extra node that hangs no longer holds the executor: it gets 3 s per call and four open calls, and it is left out while it
-  is slow or has an alarm (`docs/ops/executor.md`). The status line calls such a node `extra`; `cross-check` is only the
+  is slow or has an alarm (`docs/ops/indexer.md`). The status line calls such a node `extra`; `cross-check` is only the
   second node of a resolver pair.
 - The node itself is `--rpc-url` (`rpc_url` in the config). The default is `resolver`, a cross-checked pair of public nodes.
 - A bare `--node` on a start or a database tool is a usage error: exit 2. A supervisor does not restart it.
@@ -71,7 +71,7 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 - Instead of migrating: `kobd db replay` rebuilds the store from the record log. Move the old `index.sqlite3` aside first.
 - An Executor's lean store migrates in seconds. Deleting it and letting the fast start rebuild it works too.
 - **An older build refuses a schema 14 store.** To go back, restore `index.sqlite3.before-migrate` and the log as it was.
-- Details: `docs/ops/executor.md` 7.6a.
+- Details: `docs/ops/indexer.md` 7.6a.
 
 ### First start of this build: the live books are filled once
 
@@ -79,7 +79,7 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
   older build and returns) fills the live-book tables (`book_live`, `pair_live`) from the live listed orders and sets every
   row's fillable window, in one transaction, before the API listens. Later starts only check them (about 0.1 s).
 - Time, measured on a synthetic store of 100,000 live listed orders on the build PC (Windows, the test profile `opt-level = 1`, so a release
-  build is faster): 22 s, about 0.2 ms per live order. The TN10 soak copy (320 live orders, `docs/ops/executor.md` 5.5)
+  build is faster): 22 s, about 0.2 ms per live order. The TN10 soak copy (320 live orders, `docs/ops/indexer.md` 5.5)
   takes well under a second. The earlier code set each row in a commit of its own, 0.8 ms per row measured (80 s for
   100,000) before the API listened (R5F-2). While it runs
   the API is not up: the web goes to standalone mode and an Executor plans nothing.
@@ -118,7 +118,7 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 - **A build before 2026-11-19 cannot read `.zst` segments.**
 - **Rollback:** stop the indexer, run `zstd -d --rm seg-*.kobrec.zst` in `records` (the `zstd` command-line tool, not part of
   KOB), and put back the newest segment you saved. There is no `kobd` command that decompresses.
-- Details: `docs/ops/executor.md` 7.6c, `mainnet-launch.md` 7 *Rollback*.
+- Details: `docs/ops/indexer.md` 7.6c, `mainnet-launch.md` 7 *Rollback*.
 
 ### `archive_pruning` now defaults to `false`
 

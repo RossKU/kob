@@ -1,4 +1,4 @@
-// Adapter of the indexer's pair API (docs/ops/executor.md 5.4, "Pair orders"). Every pair view the
+// Adapter of the indexer's pair API (docs/ops/indexer.md 5.4, "Pair orders"). Every pair view the
 // client returns goes through here, so nothing malformed reaches bigint math. Every guess about a
 // detail the document does not fix lives in this one file.
 //

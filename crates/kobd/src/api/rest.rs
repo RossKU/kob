@@ -760,7 +760,7 @@ fn parse_owner(s: &str) -> Result<Vec<u8>, ApiError> {
 
 /// `GET /v1/token-utxos`: the token UTXOs of tracked tokens with proven states.
 ///
-/// They are selected by owner, by token or by both. See `docs/ops/executor.md`, Part B 5.1.
+/// They are selected by owner, by token or by both. See `docs/ops/indexer.md`, Part B 5.1.
 pub async fn token_utxos(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
     let owner = q.get("owner").map(|s| parse_owner(s)).transpose()?;
     let token = opt_hash(&q, "token")?;
@@ -800,7 +800,7 @@ pub async fn token_utxos(State(app): State<Arc<App>>, Query(q): Params) -> ApiRe
     json_ok(v)
 }
 
-// Market data, see `docs/ops/executor.md`, Part B 5.3.
+// Market data, see `docs/ops/indexer.md`, Part B 5.3.
 
 // The price basis of the market views is the standard scale of the token. It is the decimals
 // from its KCC-23 declaration, else its registry entry, else the default of its program (see

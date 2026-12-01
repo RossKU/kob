@@ -1,5 +1,5 @@
 // Token/token pair orders in the mock indexer + node (mock/pairs.mjs, mock/pair-fill.mjs): the pair seed (KobPair, KobCondPair, KobIfdPair),
-// the pair endpoints of docs/ops/executor.md 5.4 (book with direct / entry / route levels, pairs summary, candles DERIVED from the two KAS series,
+// the pair endpoints of docs/ops/indexer.md 5.4 (book with direct / entry / route levels, pairs summary, candles DERIVED from the two KAS series,
 // fills as volume with counterparty and price_source none), order views with the `pair` object, and simulated fills / arms / trails that are
 // REAL transactions (kob-wasm batches signed by the mock's filler and validated by the script engine): inventory, netting and route fills, IOC
 // return, stops armed in both evidence modes and triggered, a trailing ratchet, if-done entries creating their exits (both sides), a repeat

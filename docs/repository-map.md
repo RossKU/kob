@@ -14,7 +14,7 @@
 | `packages/kob-x402` | TypeScript x402 SDK and an example paid API |
 | `registry/` | Token registry: the supported programs and a pinned snapshot of token facts, with no curation |
 | `vendor/` | SilverScript v1.0.0 (patched for rusty-kaspa v2.1.0), the Argent artifact crate, and `argent-upstream/` (the pinned Argent commit, our two patches and the reproducible `argentc` build) |
-| `tools/` | `ablation`, `sil2argent`, `router-gen`, `soak` and `wallet-gate`. [tools/README.md](../tools/README.md) gives the role of each and whether CI uses it |
+| `tools/` | `ablation`, `sil2argent`, `router-gen`, `soak`, `wallet-gate`, `mm-bot` and `kob-mcp`, and `fixtures/` (the shapes of the `kob` CLI's `--json` output that the tools read). [tools/README.md](../tools/README.md) gives the role of each and whether CI uses it |
 | `android/` | The testnet-10 Android app: `kobd` in a foreground service with a setup and status screen, see `docs/ops/executor-quickstart.md`, section 9 |
 | `scripts/` | Builds (`build-contracts.sh`, `build-argent.sh`, `build-wasm.sh`, `build-deploy.sh`, `build-state-dicts.mjs`, and their shared helpers in `lib/`), checks (`check-pins.mjs`, `check-wallet-gate.mjs`, `check-comment-only.cjs`) and release tooling (`release-hashes.sh`, `package-release.mjs`, `make-android-keystore.mjs`, see `docs/ops/release.md`) |
-| `docs/` | Organised by audience, see [README.md](README.md). Guides are at the top, then `spec/`, `ops/`, `security/`, `argent/` and the dated `reports/` |
+| `docs/` | Organised by audience, see [README.md](README.md). Guides are at the top, then `spec/`, `ops/`, `security/`, `design/`, `releases/`, `argent/` and the dated `reports/` |

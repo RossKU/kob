@@ -1,6 +1,6 @@
 // Token/token pairs of the MOCK indexer: the pair orders (KobPair, KobCondPair, KobIfdPair; token A
 // for token B at B base units per whole A, one template each for both sides and both token
-// families), their state builder and seed, and the four pair endpoints of docs/ops/executor.md 5.4
+// families), their state builder and seed, and the four pair endpoints of docs/ops/indexer.md 5.4
 // (crates/kobd/src/indexer/pairs.rs):
 //   GET /v1/pairs/{base}/{quote}/book?depth=     direct (KobPair), entry (KobIfdPair resting at its
 //                                                limit / armed stop entry) and route levels

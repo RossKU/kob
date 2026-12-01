@@ -1,7 +1,7 @@
 // View model of the order book. It turns indexer levels into display rows with cumulative depth,
 // spread and mid price. The module is pure and uses bigint arithmetic only.
 //
-// Price convention (protocol v3, docs/ops/executor.md 5.2): an indexer level's `price` is sompi
+// Price convention (protocol v3, docs/ops/indexer.md 5.2): an indexer level's `price` is sompi
 // per `scale` base units of the token, where `scale` is a number, and its `amount` is in base
 // units. The book shows prices per whole token of the token's standard scale (`10^decimals`, the
 // wallet's scale). A row of another scale, as an open-list token's orders may have, is converted

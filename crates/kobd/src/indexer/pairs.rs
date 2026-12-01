@@ -58,7 +58,7 @@
 //!   (`maxFill`).
 //!
 //! A taker waits for a matcher for about the lag of the indexer. Shown as a level, it would cross
-//! the pair book for that long. The measured size of this is in `docs/ops/executor.md`, 5.4.
+//! the pair book for that long. The measured size of this is in `docs/ops/indexer.md`, 5.4.
 //!
 //! # Pair prices
 //!
@@ -701,7 +701,7 @@ fn finish(mut levels: Vec<Lvl>, asks: bool, depth: usize) -> Vec<PairLevel> {
 /// Whether the token has any listed order: an index seek on the token, then the first listed row.
 ///
 /// The live-set scans below walk every open order of the store whatever the token, so a leg
-/// without a listed order must not start one. The cost of a scan is in `docs/ops/executor.md`,
+/// without a listed order must not start one. The cost of a scan is in `docs/ops/indexer.md`,
 /// 5.4.
 fn has_listed(conn: &Connection, token: &Hash32) -> DbResult<bool> {
     Ok(conn

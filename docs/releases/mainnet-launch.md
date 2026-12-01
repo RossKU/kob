@@ -228,7 +228,7 @@ A published `kobd` / `kob` release that turns out to be bad:
 
 index-main runs an older build with a **schema 9** store that knows only some of the current templates. It must run the release build before the launch. `kobd db migrate` takes a schema-9 store to 14 in one offline run: it first
 builds the schema-13 layout in `index.sqlite3.migrating13`, then schema 14 in `index.sqlite3.migrating`, checks it and swaps
-(`docs/ops/executor.md`, 7.6a). The old store is never altered.
+(`docs/ops/indexer.md`, 7.6a). The old store is never altered.
 
 1. **The binary.** Download the mainnet archive of the release for the host's platform (`kobd-<version>-mainnet-<target>`), check it
    against the release's `SHA256SUMS` and with `gh attestation verify` (`docs/ops/release.md` 6), and unpack it into a folder of its own

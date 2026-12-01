@@ -629,7 +629,7 @@ const DEC = /^\d+$/;
 
 /**
  * The pair facts of a row. They come from the described state, with exact custodies and trigger
- * rule, or, when the state is unknown, from the indexer view's `pair` object (docs/ops/executor.md
+ * rule, or, when the state is unknown, from the indexer view's `pair` object (docs/ops/indexer.md
  * 5.4). The current quote of an auction is the indexer's, which is `quote_now` or a `pair_*`
  * auction's `current_price`.
  */

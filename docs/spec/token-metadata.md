@@ -194,7 +194,7 @@ Whether the issued tokens can be found again depends on whether the genesis name
 * **A creation of this build or later** (the web app's Create token page, `kob token create`): nothing. The genesis names the states
   of its outputs and an upgraded indexer lists them to the owner, so the same key, in any browser or on any machine, sees the
   tokens (the web app's balances and ticket, `kob place`, `kob send`, `kob merge`) from the block of the genesis. An indexer that was
-  not running then needs a rebuild from an earlier start (`docs/ops/executor.md`, Part B 5.1). Keep the key; keep `supply.json`
+  not running then needs a rebuild from an earlier start (`docs/ops/indexer.md`, Part B 5.1). Keep the key; keep `supply.json`
   (the Create token result panel offers it; the CLI writes it to the output directory) as the record of what was issued where.
 * **A creation of an earlier build, or a genesis made by another tool, whose payload is empty.** The state of each issued output was
   known to the issuing browser only (its token tracker, in local storage; the CLI's record keeps a day) until the output is first
@@ -254,7 +254,7 @@ is disabled on the output. The declaration publishes the script as `"lock": "<88
   as decimal strings). `LaunchProof::verify` (kob-wasm `kcc23Verify`, CLI `kob token verify-declaration`) recomputes both ids and
   the covenant id: whoever supplies a proof (the indexer, a list, a file) can withhold a declaration, never forge one. A proof is
   also how a token whose genesis predates an indexer is verified (`launch_proof.json` of the creation).
-* **Indexer** (`docs/ops/executor.md`): the executor keeps every candidate preparation it sees accepted, and when a genesis spends
+* **Indexer** (`docs/ops/indexer.md`): the executor keeps every candidate preparation it sees accepted, and when a genesis spends
   one it stores the launch proof after verifying it; `GET /v1/tokens` marks declared tokens (`declaration: true`) and
   `GET /v1/tokens/{covenant_id}/declaration` serves the proof. Nodes keep no transaction index and prune, so the declaration is
   captured as the genesis is accepted; candidates no genesis spent within `declaration_window_hours` (72) are dropped.
