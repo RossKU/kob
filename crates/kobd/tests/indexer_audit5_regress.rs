@@ -262,9 +262,11 @@ fn i17_a_token_with_a_holding_is_not_evicted_by_junk_tokens() {
     kobd::indexer::ids::intern(&conn, &owner).unwrap();
     insert_order(&conn, &[0xee; 32], &real, &tpl, 1000, 1);
     kobd::testkit::named_holdings_writable(&conn);
+    // The helper stores the state as given (no `kob_hpack`): its first byte must not be the packed tag 0x00, or `kob_hstate`
+    // takes it for a packed value that does not unpack and reads NULL (a wholly random state failed this test once in 256 runs).
     conn.execute(
         "INSERT INTO token_holdings_named (txid, idx, token_id, program, family, owner_id, owner_kind, amount, value, state, role, created_block, created_daa) \
-         VALUES (randomblob(32), 0, (SELECT id FROM ids WHERE h = ?1), ?2, 1, (SELECT id FROM ids WHERE h = ?3), 0, 5, 100000000, randomblob(112), 'owned', 1, 1)",
+         VALUES (randomblob(32), 0, (SELECT id FROM ids WHERE h = ?1), ?2, 1, (SELECT id FROM ids WHERE h = ?3), 0, 5, 100000000, x'08' || randomblob(111), 'owned', 1, 1)",
         params![real, program.name(), owner],
     )
     .unwrap();
