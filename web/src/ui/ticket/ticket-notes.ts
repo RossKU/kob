@@ -4,6 +4,8 @@
 import { isKind } from '../../kob/order-facts';
 import type { OrderPlan, PlanIssue } from '../../kob/plan-types';
 import type { OrderState } from '../../kob/types';
+import { CODEC_OF_PROGRAM, isTokenProgram } from '../../kob/programs.generated';
+import { KRON_ID_ADDR, holderOwnerOf } from '../../kob/token-state';
 import { quoteOf } from '../../kob/units';
 import type { SignerNote } from '../../signer/protocol';
 
@@ -170,4 +172,15 @@ export function confirmSignerNotes(
   if (far && Number.isFinite(pct) && pct >= 0) out.push({ kind: 'farThrough', bps: Math.round(pct * 100) });
   if (o.contended) out.push({ kind: 'congestion' });
   return out;
+}
+
+/**
+ * Whether the private-key signer refuses the plan's take: a buy that fills asks of a KRON token
+ * whose holders are authorised by address presence. Each ask's custody is then an unsigned KRON
+ * input next to the coin that pays, which the signer cannot tell from the wallet's own unit
+ * (signer/shapes.ts `kronByPresence`).
+ */
+export function signerRefusesTake(walletId: string | null | undefined, program: string | null | undefined, take: Pick<NonNullable<OrderPlan['take']>, 'side'> | null | undefined): boolean {
+  if (walletId !== 'local-key' || !take || take.side !== 'buy' || !program || !isTokenProgram(program)) return false;
+  return CODEC_OF_PROGRAM[program] === 'kron' && holderOwnerOf(program, 'kron') === KRON_ID_ADDR;
 }

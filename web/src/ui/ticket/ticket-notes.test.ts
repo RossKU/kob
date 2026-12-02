@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanIssue } from '../../kob/plan-types';
 import type { OrderState } from '../../kob/types';
-import { DEFAULT_MIN_ORDER_VALUE_SOMPI, confirmNotes, confirmSignerNotes, isTicketNote, listingValueOf, minOrderValueOf, minValueNote, ticketNotes } from './ticket-notes';
+import { DEFAULT_MIN_ORDER_VALUE_SOMPI, confirmNotes, confirmSignerNotes, isTicketNote, listingValueOf, minOrderValueOf, minValueNote, signerRefusesTake, ticketNotes } from './ticket-notes';
 
 const w = (code: string, message = code): PlanIssue => ({ code, severity: 'warning', message });
 const e = (code: string): PlanIssue => ({ code, severity: 'error', message: code });
@@ -179,5 +179,20 @@ describe('the notes of the final confirmation as codes for the signer frame', ()
     expect(confirmSignerNotes(withIssues([{ code: 'PRICE_AGGRESSIVE_VS_MARKET', severity: 'error', message: '', params: { percent: '12' } }]), { plain: true, min })).toEqual([]);
     expect(confirmSignerNotes(withIssues([far('SLIPPAGE_HIGH', '5')]), { plain: true, min })).toEqual([]);
     expect(confirmSignerNotes(withIssues([], true), { plain: false, min })).toEqual([]);
+  });
+});
+
+describe('a take the private-key signer refuses', () => {
+  it('a buy from the book of a KRON token held by address presence, in the private-key signer only', () => {
+    for (const program of ['KronToken2433', 'KronToken2732']) {
+      expect(signerRefusesTake('local-key', program, { side: 'buy' })).toBe(true);
+      expect(signerRefusesTake('local-key', program, { side: 'sell' })).toBe(false);
+      expect(signerRefusesTake('local-key', program, null)).toBe(false);
+      expect(signerRefusesTake('kasware', program, { side: 'buy' })).toBe(false);
+    }
+    // holders that sign their own inputs, and KCC-20
+    expect(signerRefusesTake('local-key', 'KForgeToken1785', { side: 'buy' })).toBe(false);
+    expect(signerRefusesTake('local-key', 'KCC20Ref', { side: 'buy' })).toBe(false);
+    expect(signerRefusesTake('local-key', null, { side: 'buy' })).toBe(false);
   });
 });

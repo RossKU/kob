@@ -27,6 +27,7 @@ import type { PlacementRecord } from '../../kob/records';
 import { withExtraToken, type TokenInfo, type TokenRegistry } from '../../kob/registry';
 import type { BuiltTx } from '../../kob/types';
 import type { SignerNote } from '../../signer/protocol';
+import { kronByPresence } from '../../signer/shapes';
 import { shortId } from '../kit/format';
 import { openTokenIdentity, type Finding } from './confirm-model';
 
@@ -205,6 +206,9 @@ export async function checkBeforeSigning(services: Services, wallet: WalletFacts
   const found: Finding | undefined = [...summary.blocking, ...openTokenIdentity(summary, registry).blocking][0];
   if (found) return { blocked: { code: found.code, text: found.text ?? issueText(found) } };
   if (!summary.ok) return { blocked: { code: 'decode', text: t('send.decodeFailed') } };
+  // The private-key frame refuses a KRON input it cannot tell from the wallet's own unit
+  // (signer/shapes.ts). It is said here, before the frame opens.
+  if (wallet.adapter!.id === 'local-key' && kronByPresence(summary, built, wallet.info!.pubkey)) return { blocked: { code: 'signer-kron-presence', text: t('send.signerKronPresence') } };
   return { job: final, decoded: summary };
 }
 

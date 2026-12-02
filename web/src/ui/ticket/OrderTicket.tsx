@@ -59,7 +59,7 @@ import {
   type OrderTypeId, type Side, type TicketCtx, type TicketForm,
 } from './form-state';
 import { expectedFromPlan } from './plan-expected';
-import { confirmNotes, confirmSignerNotes, minOrderValueOf, minValueNote } from './ticket-notes';
+import { confirmNotes, confirmSignerNotes, minOrderValueOf, minValueNote, signerRefusesTake } from './ticket-notes';
 import { expandLadder, expandLimitLadder, ladderOfForm, ladderTotals, limitLadderOfForm, limitLadderValues, type LadderLevel } from './ladder';
 import { maxBuyAmount } from './max-amount';
 import { MERGE_ANSWERS, useMergeBeforeSale } from './merge-before-sale';
@@ -1035,6 +1035,9 @@ export function OrderTicket(props: OrderTicketProps) {
   const stillReading: EnvWait[] = enabled && !envError ? (rawEnv ? (holdingsShort ? ['holdings'] : []) : waiting) : [];
   if (stillReading.length) reasons.push({ code: 'loading', text: t('ticket.need.loading', { what: stillReading.map((w) => t(`ticket.wait.${w}`)).join(', ') }), kind: 'need' });
   if (enabled && !gate.ready) reasons.push({ code: 'covenant', text: t('ticket.need.covenant'), kind: 'need' });
+  // The private-key signer does not sign a buy that fills KRON asks from the book. The ticket says
+  // so before the click.
+  if (enabled && signerRefusesTake(wallet.adapter?.id, token.program, shownPlan?.take)) reasons.push({ code: 'signer-kron-take', text: t(form.type === 'limit' ? 'ticket.need.signerKronTake.limit' : 'ticket.need.signerKronTake.direct'), kind: 'need', testid: 'order-note-signer-kron' });
   if (enabled && maxNote) reasons.push({ code: 'max', text: maxNote, kind: 'need' });
   const issues = (shownPlan?.issues ?? []).filter((i) => !(holdingsShort && TOKEN_SHORT.has(i.code)));
   // What is wrong in the form: a typed value that does not parse first, then what is still empty.

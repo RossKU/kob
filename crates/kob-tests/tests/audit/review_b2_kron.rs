@@ -910,3 +910,100 @@ fn r_kr_15_a_minter_output_needs_a_minter_input() {
         assert!(run(tpl, &k, "a minter alone clones itself (control)", &t));
     }
 }
+
+// ---------------------------------------------------------------- a wallet unit as a custody
+
+/// A type-3 unit of a key is authorised by the presence of any P2PK input of that key.
+///
+/// The private-key frame signs the wallet's P2PK coin with SIGHASH_ALL, which binds of the other
+/// inputs only their outpoints. An app can put the outpoint of the wallet's own type-3 unit where
+/// the transaction claims a custody (id_type 2, owned by an order covenant). On chain the unit is
+/// authorised by the presence of that signed coin (witness byte -> the coin), whatever the claimed
+/// entry said. The frame therefore refuses such an input next to a coin of the key
+/// (`web/src/signer/shapes.ts`, `kronByPresence`).
+///
+/// Take. Input 0 is the app's own covenant posing as an ask (OP_TRUE: it accepts any spend and is
+/// continued). Input 1 is the wallet's 10000 units, input 2 the wallet's KAS coin. The outputs:
+/// - the "ask" continuation;
+/// - 6000 units to the app's covenant (id_type 2, "the remaining custody");
+/// - 4000 to the wallet ("what you buy");
+/// - the "maker payout" to the app's key, and the change.
+///
+/// Cancel. Input 0 stands for the wallet's own order A. In the web test it is the genuine
+/// KobAskKron cancel, which checks only the maker's signature. Input 1 is the wallet's 10000 units
+/// in place of A's custody, input 2 the wallet's fee coin. The output is 10000 units back to the
+/// wallet. A ends, so its real custody (owned by A) needs an input of A that no transaction can
+/// carry again.
+///
+/// The web side of the same transactions, run through kob-wasm's engine with the signatures the
+/// frame would give: `web/src/signer/frame-kron-presence.test.ts`.
+#[test]
+fn r_kr_16_a_wallet_unit_spent_by_presence_stands_in_for_a_custody() {
+    for (tpl, k) in templates() {
+        let (wallet, app) = (keypair(), keypair());
+        let x = ORDER_COV;
+        // the take
+        let next = vec![ks(x.as_bytes(), T_COVID, 6000), ks(pk(&wallet), T_ADDR, 4000)];
+        let take = |held: KS, wit: Vec<u8>| {
+            let mut outs = vec![TransactionOutput {
+                value: KAS as u64,
+                script_public_key: pay_to_script_hash_script(&[OpTrue]),
+                covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: x }),
+            }];
+            outs.extend(tok_outs(&k, &next, 1));
+            outs.push(TransactionOutput { value: (5 * KAS) as u64, script_public_key: p2pk_spk(&pk(&app)), covenant: None });
+            outs.push(TransactionOutput { value: (2 * KAS) as u64, script_public_key: p2pk_spk(&pk(&wallet)), covenant: None });
+            Tx { ins: vec![cov_in(x), tok(held), p2pk(&wallet)], outs, next: next.clone(), wit, sig_keys: vec![] }
+        };
+        assert!(run(
+            tpl,
+            &k,
+            "take: the wallet's unit as an ask's custody, authorised by the wallet's coin",
+            &take(ks(pk(&wallet), T_ADDR, 10000), vec![2])
+        ));
+        // controls: the presence rule is what authorises it
+        assert!(!run(tpl, &k, "take control: a unit of another key", &take(ks(pk(&app), T_ADDR, 10000), vec![2])));
+        assert!(!run(tpl, &k, "take control: the witness names the covenant input", &take(ks(pk(&wallet), T_ADDR, 10000), vec![0])));
+        assert!(!run(tpl, &k, "take control: the amounts do not conserve", &take(ks(pk(&wallet), T_ADDR, 9999), vec![2])));
+        // the custody the frame was told about is authorised by the covenant input instead
+        assert!(run(
+            tpl,
+            &k,
+            "take reference: the claimed custody itself, witness -> the covenant",
+            &take(ks(x.as_bytes(), T_COVID, 10000), vec![0])
+        ));
+
+        // the cancel
+        let back = vec![ks(pk(&wallet), T_ADDR, 10000)];
+        let cancel = |held: KS| {
+            let mut outs = tok_outs(&k, &back, 1);
+            outs.push(TransactionOutput { value: (9 * KAS) as u64, script_public_key: p2pk_spk(&pk(&wallet)), covenant: None });
+            Tx { ins: vec![cov_in(x), tok(held), p2pk(&wallet)], outs, next: back.clone(), wit: vec![2], sig_keys: vec![] }
+        };
+        assert!(run(
+            tpl,
+            &k,
+            "cancel: the wallet's unit in place of the order's custody, authorised by the fee coin",
+            &cancel(ks(pk(&wallet), T_ADDR, 10000))
+        ));
+        // the real custody, once its order has ended, is not authorised by the wallet's coin
+        let left = Tx {
+            ins: vec![tok(ks(x.as_bytes(), T_COVID, 10000)), p2pk(&wallet)],
+            outs: tok_outs(&k, &back, 0),
+            next: back.clone(),
+            wit: vec![1],
+            sig_keys: vec![],
+        };
+        assert!(!run(tpl, &k, "cancel: the left-behind custody, witness -> the wallet's coin", &left));
+        // without a coin of the wallet's key, the wallet's unit cannot be spent at all, so a KRON
+        // cancel paid from the order's own KAS cannot carry it
+        let bare = Tx {
+            ins: vec![cov_in(x), tok(ks(pk(&wallet), T_ADDR, 10000))],
+            outs: tok_outs(&k, &back, 1),
+            next: back.clone(),
+            wit: vec![0],
+            sig_keys: vec![],
+        };
+        assert!(!run(tpl, &k, "cancel control: no coin of the wallet's key in the transaction", &bare));
+    }
+}

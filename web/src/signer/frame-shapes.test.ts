@@ -80,8 +80,20 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
   const refusedLabel = 'This signer does not sign this transaction';
   // every golden action the frame signs as the wallet's own, by family
   const honest = golden().transactions.map((g) => g.name).filter((n) => /^(kron\d*\.|pair\.[a-z0-9-]*\.?)?(create|cancel|cancelReplace|amend|refund|send|take)\./.test(n) || /^(pair\.)?[a-z0-9-]*\.?(ask|bid)\.(ioc|fok|market|close)$/.test(n));
-  it('none of them is refused by its shape', () => {
+  // The goldens the frame refuses by design, with the reason (signer/shapes.ts `kronByPresence`).
+  // An unsigned KRON input that is not the wallet's own holding, next to a coin of the key, may be
+  // the wallet's own unit on chain (signer/frame-kron-presence.test.ts).
+  // A row marked `may` is refused only where its golden pays from a coin of the key.
+  const refusedByDesign = (n: string): { why: string; may?: true } | null => {
+    if (/^kron\d*\.take\.ask\./.test(n)) return { why: 'a buy from KRON asks: each ask custody is an unsigned KRON input next to the coin that pays' };
+    if (n === 'kron.cancelReplace.askToOco.partial') return { why: 'a KRON replace whose new orders are funded from a coin of the key, next to the old custody' };
+    if (n === 'kron.cancelReplace.ask.topUp') return { why: "a KRON replace topped up from the wallet's KRON units and a coin of the key, next to the old custody" };
+    if (/^pair\.(kron-kron|kron-kcc20|kcc20-kron)\.(cancel|refund)\./.test(n) || n === 'kron.refund.ask.idle90d.keeperChange') return { why: "the golden pays the fee from a coin of the key: built without it, as the app's cancel planner does first, it passes or needs no signature", may: true };
+    return null;
+  };
+  it('none of them is refused by its shape, but those refused by design', () => {
     const refused: string[] = [];
+    const designed: string[] = [];
     for (const n of honest) {
       let b: BuiltTx;
       try {
@@ -91,9 +103,16 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
       }
       if (!b.sign.some((r) => r.pubkey === MAKER.pk)) continue;
       const s = frame(b);
+      const design = refusedByDesign(n);
+      if (design) {
+        designed.push(n);
+        if (!design.may) expect(s.problemCodes, `${n}: ${design.why}`).toContain('frame-shape');
+        continue;
+      }
       if (s.problemCodes.includes('frame-shape') && s.problemCodes.length === 1) refused.push(n);
     }
     expect(refused).toEqual([]);
+    expect(designed.length).toBeGreaterThan(0);
   });
 
   it('a take lists each payment to a maker and the bound net, not the claimed fills', () => {

@@ -24,13 +24,17 @@
 //   one output each under their TRUE covenant id; no payment to another key; no order ends; no new
 //   order. A token output owned by a covenant is the continuing order's custody.
 //
-// What the frame refuses ("this action needs a wallet extension"): a fill next to an own order or a
-// placement; an order ending next to one continuing; a transaction with a signed input that is not a
-// coin, token or order of the wallet's key.
+// What the frame refuses ("this action needs a wallet extension"):
+// - a fill next to an own order or a placement;
+// - an order ending next to one continuing;
+// - a transaction with a signed input that is not a coin, token or order of the wallet's key;
+// - an unsigned KRON token input that is not the wallet's own holding, next to a signed coin of the
+//   wallet's key (`kronByPresence`).
 import { isGenesisBinding } from '../kob/covenant-id';
 import type { DecodedInput, DecodedOutput, SigningSummary } from '../kob/decode';
 import { custodiesOf } from '../kob/order-facts';
-import type { BuiltTx, Hex, OrderState } from '../kob/types';
+import { KRON_ID_ADDR, holderOwnerOf } from '../kob/token-state';
+import type { BuiltTx, Hex, OrderState, TokenProgram } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
 import { formatKas } from '../kob/units';
 import { t } from '../i18n';
@@ -49,6 +53,28 @@ const refuse = (reason: string): ShapeVerdict => ({ ok: false, reason });
  */
 const recipientOf = (o: DecodedOutput): string => (o.recipient ? t('signer.shape.key', { key: o.recipient }) : t('signer.net.unknownScript'));
 
+/**
+ * The first unsigned KRON token input that is not the wallet's own holding, in a transaction that
+ * also spends a signed coin of the wallet's key (a P2PK coin or a creator lock coin), or null.
+ *
+ * A KRON program whose holders are authorised by address presence (holder type 3) lets any P2PK
+ * input of the owner authorise every type 3 unit of that owner, with no signature of its own. Of an
+ * unsigned input the wallet's signature binds only the outpoint. So next to a signed coin of the
+ * key, an input the app calls a custody or another's unit may be the wallet's own unit on chain,
+ * and the frame would count it as received or released. An input the app calls the wallet's own
+ * holding is counted as spent by the wallet, which is the worst case for the wallet. A program
+ * whose holders sign their own inputs (holder type 0) is not concerned.
+ */
+export function kronByPresence(s: SigningSummary, built: BuiltTx, maker: Hex): DecodedInput | null {
+  if (!s.inputs.some((d) => d.willSign && d.type === 'kas' && d.ownedBy === 'maker')) return null;
+  return s.inputs.find((d) => {
+    const plan = built.plans[d.index] as { kind?: string; template?: TokenProgram } | undefined;
+    if (d.willSign || plan?.kind !== 'kronToken') return false;
+    if (holderOwnerOf(plan.template, 'kron') !== KRON_ID_ADDR) return false;
+    return !(d.type === 'token' && d.ownedBy === 'maker' && d.token?.owner === maker && d.token.ownerScheme === KRON_ID_ADDR);
+  }) ?? null;
+}
+
 /** Judges a decoded transaction's shape for the frame. */
 /** A token amount as the screen names it: scaled with its stated source, else smallest units of the whole id. */
 export type TokenFmt = (covenantId: Hex, amount: bigint) => string;
@@ -63,6 +89,8 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   const isOwnOrder = (d: DecodedInput) => d.type === 'order' && !!d.order?.makerIsWallet;
   const stray = signed.find((d) => !isCoin(d) && !isOwnToken(d) && !isOwnOrder(d));
   if (stray) return refuse(t('signer.shape.signedOther', { input: stray.index }));
+  const presence = kronByPresence(s, built, maker);
+  if (presence) return refuse(t('signer.shape.kronByPresence', { input: presence.index }));
   const own = signed.filter(isOwnOrder);
   // an order input the wallet does not sign is a fill of a resting order, whoever its claimed maker
   const others = unsigned.filter((d) => d.type === 'order');

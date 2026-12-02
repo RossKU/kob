@@ -94,6 +94,7 @@ export default {
   'signer.shape.refused': 'This signer does not sign this transaction',
   'signer.shape.signedOther': 'Input {input} that you would sign is not a coin, token or order of your key.',
   'signer.shape.unknownOutput': 'An output is not one this action makes.',
+  'signer.shape.kronByPresence': 'Input {input} is a KRON token input that is not your own holding, next to a coin of your key. That coin also unlocks your own KRON tokens, so this signer cannot tell whose tokens input {input} really is: this action needs a wallet extension.',
   'signer.shape.custodyElsewhere': 'Output {output} gives tokens to a covenant that is neither a new order nor one that continues here.',
   'signer.shape.fillWithOwn': 'It fills orders of others together with a spend of one of your own orders: this action needs a wallet extension.',
   'signer.shape.fillWithPlace': 'It fills orders of others and places an order in the same transaction: this action needs a wallet extension.',

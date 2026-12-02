@@ -96,6 +96,8 @@ export default {
   'ticket.enter.other': 'Enter {field}',
   'ticket.need.checking': 'Checking the order...',
   'ticket.need.covenant': 'Run the wallet signing test above first: it is needed once before the first order.',
+  'ticket.need.signerKronTake.limit': 'The private key signer does not fill KRON sell orders from the book: that needs a wallet extension (KasWare or Kaspire). Under "If it crosses the book now", choose "Auction to my limit" or "Plain limit".',
+  'ticket.need.signerKronTake.direct': 'The private key signer does not fill KRON sell orders from the book: that needs a wallet extension (KasWare or Kaspire). Under "If it crosses the book now", choose "Send an order for executors".',
   'ticket.need.loading': 'Reading {what}: the order can be placed as soon as it is in.',
   'ticket.switching': 'Switching to your node…',
   'ticket.merge.offer.one': 'Your {ticker} is split into many UTXOs: 1 merge transaction first, one wallet approval.',

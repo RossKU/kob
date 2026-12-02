@@ -18,6 +18,7 @@ import { expectedFromPlan } from '../ticket/plan-expected';
 import { CTX, form, ticketEnv } from '../ticket/ticket-fixtures';
 import { pendingSpends } from '../../app/pending-spends';
 import { checkBeforeSigning, type Blocked, type SendJob } from './send';
+import { goldenRequest, keyUtxo as goldenKeyUtxo, MAKER } from '../../testing/chain-fixtures';
 
 /** The finding that stopped the job, or null when it may be signed. */
 const blockedBy = (r: { blocked: Blocked } | { job: SendJob }): Blocked | null => ('blocked' in r ? r.blocked : null);
@@ -161,5 +162,20 @@ describe('checkBeforeSigning', () => {
     // spent by a pending transaction.
     pendingSpends.add([built.tx.inputs[0]!]);
     expect(blockedBy(await checkBeforeSigning(servicesFor(built), wallet(), job))?.code).toBe('input-pending-spent');
+  });
+
+  it('stops, before the private-key signer opens, a KRON cancel paid from a coin of the key (the signer refuses it); a wallet extension signs it', async () => {
+    const req = goldenRequest<Record<string, any>>('kron.cancel.ask', MAKER.pk);
+    req.funding = [goldenKeyUtxo(MAKER.pk, 2_000_000_000n, 201)];
+    const built = K.build(req as never);
+    const job = { built, expected: { cancelIds: ['a1'.repeat(32)] } };
+    const local = { ...wallet({ pubkey: MAKER.pk }), adapter: { id: 'local-key' } as WalletAdapter };
+    const stopped = blockedBy(await checkBeforeSigning(servicesFor(built), local, job));
+    expect(stopped?.code).toBe('signer-kron-presence');
+    expect(stopped?.text).toMatch(/wallet extension/);
+    expect(blockedBy(await checkBeforeSigning(servicesFor(built), wallet({ pubkey: MAKER.pk }), job))).toBeNull();
+    // the same cancel paid from the order's own KAS goes to the private-key signer
+    const free = K.build(goldenRequest('kron.cancel.ask', MAKER.pk) as never);
+    expect(blockedBy(await checkBeforeSigning(servicesFor(free), local, { built: free, expected: { cancelIds: ['a1'.repeat(32)] } }))).toBeNull();
   });
 });
