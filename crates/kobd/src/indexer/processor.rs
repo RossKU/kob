@@ -203,6 +203,81 @@ fn load_order_utxo(conn: &Connection, txid: &Hash32, idx: u32) -> DbResult<Optio
         .optional()?)
 }
 
+/// Whether the order `cov` is of a template this build pins, every one of which refuses a KIP-21
+/// user lane in every entry (`docs/spec/indexer-lanes.md`).
+pub(crate) fn order_pins_native_lane(conn: &Connection, cov: &Hash32) -> DbResult<bool> {
+    static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let sql = SQL.get_or_init(|| format!("SELECT {} FROM orders o WHERE o.covenant_id = ?1", super::reads::pinned_template()));
+    Ok(conn.prepare_cached(sql)?.query_row([&cov.0[..]], |r| r.get::<_, bool>(0)).optional()?.unwrap_or(false))
+}
+
+/// The order whose live custody or bought-custody `txid:idx` is, when that order has a live
+/// output.
+///
+/// Such an output has borrowing disabled ([`is_exact_custody`], [`delivery::is_bought_custody`]),
+/// so its token program releases it only next to an input of the order's covenant (KCC-20 owner
+/// scheme 4, KRON holder type 2). While the order has a live output, that input is the order's.
+fn live_custody_owner(conn: &Connection, txid: &Hash32, idx: u32) -> DbResult<Option<Hash32>> {
+    let row = conn
+        .prepare_cached(concat!(
+            "SELECT o.covenant_id FROM token_utxos t JOIN orders o ON o.id = t.order_id \
+             WHERE t.txid = ?1 AND t.idx = ?2 AND t.spent_block IS NULL AND t.role IN ('custody', ?3) \
+             AND EXISTS (SELECT 1 FROM order_utxos u WHERE u.order_id = o.id AND u.spent_block IS NULL) \
+             UNION ALL SELECT o.covenant_id FROM token_holdings h JOIN ids w ON w.id = h.owner_id JOIN orders o ON o.covenant_id = w.h \
+             WHERE h.tx_id = ",
+            tx_of!("?1"),
+            " AND h.idx = ?2 AND h.spent_block IS NULL AND h.role_code IN (?4, ?5) \
+             AND EXISTS (SELECT 1 FROM order_utxos u WHERE u.order_id = o.id AND u.spent_block IS NULL) LIMIT 1"
+        ))?
+        .query_row(params![&txid.0[..], idx, ROLE_BOUGHT, role_code("custody"), role_code(ROLE_BOUGHT)], |r| hash_at(r, 0))
+        .optional()?;
+    Ok(row)
+}
+
+/// Why the user-lane transaction `rec` cannot exist on chain, if it cannot.
+///
+/// - It spends an output of an order whose template pins the native lane.
+/// - It spends the live custody or bought-custody of an order without that order's live output.
+///
+/// The node that served it made it up. Strays and key-owned holdings are not checked: a stray may
+/// allow borrowing, which spends it without its owner, and a key's spend needs only the key.
+fn cannot_exist_on_other_lane(conn: &Connection, rec: &TxRecord) -> DbResult<Option<&'static str>> {
+    let mut orders = HashSet::new();
+    for inp in &rec.inputs {
+        if let Some(u) = load_order_utxo(conn, &inp.txid, inp.index)? {
+            if order_pins_native_lane(conn, &u.covenant_id)? {
+                return Ok(Some("it spends an order whose template pins the native lane"));
+            }
+            orders.insert(u.covenant_id);
+        }
+    }
+    for inp in &rec.inputs {
+        if live_custody_owner(conn, &inp.txid, inp.index)?.is_some_and(|owner| !orders.contains(&owner)) {
+            return Ok(Some("it spends an order's custody without the order's output"));
+        }
+    }
+    Ok(None)
+}
+
+/// Logs, at most once a minute, the user-lane transactions ignored because they cannot exist on
+/// chain ([`cannot_exist_on_other_lane`]), with the count since the last line.
+fn note_impossible_other_lane(txid: &Hash32, why: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static IGNORED: AtomicU64 = AtomicU64::new(0);
+    static LOGGED_AT: AtomicU64 = AtomicU64::new(0);
+    IGNORED.fetch_add(1, Relaxed);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let last = LOGGED_AT.load(Relaxed);
+    if now >= last.saturating_add(60) && LOGGED_AT.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
+        tracing::warn!(
+            ignored = IGNORED.swap(0, Relaxed),
+            last = %txid,
+            reason = why,
+            "user-lane transactions that cannot exist on chain were ignored: the chain authority served them"
+        );
+    }
+}
+
 /// Marks the holding `txid:idx` spent by transaction `by` in block `seq`, if it is a live one.
 ///
 /// The spending transaction's id is interned only when a holding is spent by it, so `txs` holds no
@@ -3534,6 +3609,9 @@ impl Processor {
     /// for a native continuation, [`Processor::derive_after`]). That is what the maker hands to `kobd db import-orders`
     /// or `kob recover` to take it back. The order's live custody and holdings are closed with it, as at a gap. A token
     /// UTXO or holding spent on its own is marked spent by the transaction.
+    ///
+    /// A transaction that cannot exist on chain ([`cannot_exist_on_other_lane`]) changes nothing and is logged. Its lane
+    /// is not proven, so only the node vouches for it.
     fn apply_other_lane(
         &self,
         conn: &Connection,
@@ -3543,6 +3621,10 @@ impl Processor {
         delta: &mut Delta,
     ) -> DbResult<()> {
         let txid = rec.txid;
+        if let Some(why) = cannot_exist_on_other_lane(conn, rec)? {
+            note_impossible_other_lane(&txid, why);
+            return Ok(());
+        }
         let seq = ctx.seq;
         let daa = ctx.header.daa_score;
         for (i, inp) in rec.inputs.iter().enumerate() {

@@ -1164,21 +1164,20 @@ outpoint.
 
 **Lane load** (finding R9C1-H1).
 - **The lane rule.** KOB state is created only by native-lane transactions. A transaction on a KIP-21 user lane can only end
-  what the index tracks (`docs/spec/indexer-lanes.md`), so a user lane is proven only where it spends a tracked output. A
-  flood of junk transactions on lanes of their own costs the index no lane proofs.
-- **What still costs proofs.** Each proven user lane ends one tracked output made earlier on the native lane, at two lane
-  proofs. The bound is in `docs/ops/api-bounds.md`, *Lanes*.
+  what the index tracks (`docs/spec/indexer-lanes.md`). A user lane is proven only where it spends an order output whose
+  template does not pin the native lane, which on the pinned templates never happens. Junk transactions on lanes of
+  their own, and spends of plain outputs, strays or holdings, cost the index no lane proofs. A user-lane spend that
+  cannot exist on chain (an order of a pinned template, or a live order's custody without the order) changes nothing,
+  and kobd logs it at WARN, at most once a minute.
+- **What still costs proofs.** Only orders of retired templates that a store still holds, each ending at most once, at two
+  lane proofs. The bound is in `docs/ops/api-bounds.md`, *Lanes*.
 - **Against a remote node** (the supported setup: RPC only, someone else's server).
   - The node has no batched lane-proof call today, so each lane costs two calls of its own.
   - kobd proves what still needs proofs at about `8 / (2 × call time)` lanes a second: about 13 a second at 0.3 s a call, 4
-    a second at 1 s.
-  - So each lane an attacker makes proven delays the index by 75 ms at 0.3 s, or 250 ms at 1 s. Each such lane ends one
-    tracked output the attacker made beforehand (the cost table of `docs/ops/api-bounds.md`, *Lanes*).
-  - Delaying it past the node's pruning depth (30 h) takes about 1.4 M such outputs at 0.3 s (about 1.4 M KAS at 1 KAS
-    each, refundable), or about 0.43 M at 1 s.
+    a second at 1 s, so each proven lane delays the index by 75 ms or 250 ms.
   - A shorter burst falls behind (`catching_up`, the cursor's true age shown) and recovers at the same rate.
-- **Calls in the normal case go down.** A window that shows no spend of a tracked output on a user lane proves the native
-  lane alone: two lane proofs. Before, it proved every lane it showed, two each.
+- **Calls in the normal case go down.** A window that shows no user-lane spend of an order of a retired template proves
+  the native lane alone: two lane proofs. Before, it proved every lane it showed, two each.
 - **Optional: a node next to the index.** An operator may run one on the same host or LAN. Its lane-proof rate is an
   estimate until measured: 2,000 to 8,000 lanes a second at 0.5 to 2 ms a call.
 - Consensus allows at most 500 new lanes a second.

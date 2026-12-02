@@ -15,8 +15,10 @@
 //!   order script under a covenant binding (`record::places_order`). Any other KOB1 payload is
 //!   read from the payload alone. An amend or a sweep acts only next to a tracked order input,
 //!   which makes it matter by the next rule.
-//! - An input spends an output the store tracks (an order, a token output or a holding), or an
-//!   output of such a transaction earlier in the same window.
+//! - An input spends an output the store tracks (an order, a token output or a holding), or a
+//!   covenant output of such a transaction earlier in the same window. Every tracked kind is a
+//!   covenant output. A spend of a plain output thus adds nothing the processor reads: such an
+//!   input is never tracked, and an untracked input is read only as trigger evidence, below.
 //! - An output carries the covenant binding of a token that some order trades or the allowlist
 //!   tracks.
 //!
@@ -25,12 +27,19 @@
 //!   indexer flags them for information only, and a lying node could hide one.
 //! - The trigger evidence of untracked fills. The indexer reads it only from transactions that
 //!   matter by the rules above, and compares those then.
+//!
+//! # User lanes
+//!
+//! [`TrustContext::user_lanes`] names the KIP-21 user lanes the chain proof proves: those on
+//! which the window spends an order output of a template that does not pin the native lane
+//! (`docs/spec/indexer-lanes.md`). Every other user-lane spend KOB reads is of a stray or of a
+//! key-owned holding, left to the node, or cannot exist on chain and is ignored by the processor.
 
 use super::db::DbResult;
 use crate::hex::Hash32;
 use crate::rpc::types::RawChainBlock;
 use crate::tokens::TokenAllowlist;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -63,44 +72,64 @@ pub struct TrustContext {
     outpoints: HashSet<(Hash32, u32)>,
     tokens: HashSet<Hash32>,
     allowlist: Arc<TokenAllowlist>,
+    /// The unspent order outputs among the window's outpoints whose template does not pin the
+    /// native lane.
+    unpinned_outputs: HashSet<(Hash32, u32)>,
+    /// The covenant ids among the window's outputs that are orders of such a template.
+    unpinned_orders: HashSet<Hash32>,
 }
 
 impl TrustContext {
-    /// Reads which outpoints of `keys` are unspent tracked outputs, and which of its covenant ids
-    /// are tokens that some order trades.
+    /// Reads which outpoints of `keys` are unspent tracked outputs, which of them are order
+    /// outputs of a template that does not pin the native lane, and which of its covenant ids are
+    /// tokens that some order trades or orders of such a template.
     ///
     /// Each key is one primary-key or index lookup per table, so a window costs what it holds
-    /// whatever the size of the store. (An earlier build read every unspent tracked output and
-    /// every order of the store for each window from another node.)
+    /// whatever the size of the store.
     pub fn load(conn: &Connection, allowlist: Arc<TokenAllowlist>, keys: &WindowKeys) -> DbResult<TrustContext> {
-        let mut outpoints = HashSet::new();
+        let pinned = super::reads::pinned_template();
+        let mut order = conn.prepare_cached(&format!(
+            "SELECT {pinned} FROM order_utxos u JOIN orders o ON o.id = u.order_id WHERE u.txid = ?1 AND u.idx = ?2 AND u.spent_block IS NULL"
+        ))?;
         let mut tracked: Vec<_> = [
-            "SELECT 1 FROM order_utxos WHERE txid = ?1 AND idx = ?2 AND spent_block IS NULL",
             "SELECT 1 FROM token_utxos WHERE txid = ?1 AND idx = ?2 AND spent_block IS NULL",
             concat!("SELECT 1 FROM token_holdings WHERE tx_id = ", super::ids::tx_of!("?1"), " AND idx = ?2 AND spent_block IS NULL"),
         ]
         .iter()
         .map(|sql| conn.prepare_cached(sql))
         .collect::<rusqlite::Result<_>>()?;
+        let (mut outpoints, mut unpinned_outputs) = (HashSet::new(), HashSet::new());
         for (txid, idx) in &keys.outpoints {
+            let key = rusqlite::params![&txid.0[..], idx];
+            if let Some(pins) = order.query_row(key, |r| r.get::<_, bool>(0)).optional()? {
+                outpoints.insert((*txid, *idx));
+                if !pins {
+                    unpinned_outputs.insert((*txid, *idx));
+                }
+                continue;
+            }
             for st in tracked.iter_mut() {
-                if st.exists(rusqlite::params![&txid.0[..], idx])? {
+                if st.exists(key)? {
                     outpoints.insert((*txid, *idx));
                     break;
                 }
             }
         }
-        let mut tokens = HashSet::new();
+        let (mut tokens, mut unpinned_orders) = (HashSet::new(), HashSet::new());
         let mut traded = conn.prepare_cached(
             "SELECT 1 FROM ids i WHERE i.h = ?1 AND (EXISTS (SELECT 1 FROM orders WHERE token_id = i.id) \
              OR EXISTS (SELECT 1 FROM orders WHERE quote_id = i.id))",
         )?;
+        let mut unpinned = conn.prepare_cached(&format!("SELECT 1 FROM orders o WHERE o.covenant_id = ?1 AND NOT {pinned}"))?;
         for c in &keys.covenants {
             if traded.exists([&c.0[..]])? {
                 tokens.insert(*c);
             }
+            if unpinned.exists([&c.0[..]])? {
+                unpinned_orders.insert(*c);
+            }
         }
-        Ok(TrustContext { outpoints, tokens, allowlist })
+        Ok(TrustContext { outpoints, tokens, allowlist, unpinned_outputs, unpinned_orders })
     }
 
     /// Per chain block of `blocks`: whether it holds a transaction that can matter to KOB.
@@ -110,20 +139,37 @@ impl TrustContext {
         self.matters(blocks).into_iter().map(|t| !t.is_empty()).collect()
     }
 
-    /// The user lanes of `blocks` the chain proof proves (R9-K): those that hold a transaction that matters to KOB,
-    /// which on a user lane is a spend of an output the store tracks. The native lane is always proven, and a user
-    /// lane with nothing tracked on it need not be: a lane the window does not show is left to the node anyway, so
-    /// proving one whose transactions KOB never reads would add no safety, only the cost of its two lane proofs.
+    /// The user lanes of `blocks` the chain proof proves: those on which a transaction spends an
+    /// order output of a template that does not pin the native lane.
+    ///
+    /// Such an output is an unspent one of the store, or one made earlier in the window on the
+    /// native lane under the covenant id of such an order (a continuation). Only that order's
+    /// covenant makes an output with its id. The native lane is always proven.
+    ///
+    /// A user-lane spend of a stray or of a key-owned holding is read on the node's word, like a
+    /// lane the window does not show at all. A spend of an order of a pinned template, or of a
+    /// custody without its order, cannot exist on chain, and the processor ignores it.
     pub fn user_lanes(&self, blocks: &[RawChainBlock]) -> HashSet<[u8; 20]> {
+        let mut made: HashSet<(Hash32, u32)> = HashSet::new();
         let mut out = HashSet::new();
-        for (b, ks) in blocks.iter().zip(self.matters(blocks)) {
-            for k in ks {
-                let t = &b.accepted_transactions[k];
-                if super::record::user_lane(t).is_some() {
-                    if let Some(s) = t.subnetwork_id.as_ref().and_then(|s| <[u8; 20]>::try_from(s.0.as_slice()).ok()) {
-                        out.insert(s);
-                    }
-                }
+        for t in blocks.iter().flat_map(|b| &b.accepted_transactions) {
+            if super::record::user_lane(t).is_none() {
+                let id = t.verbose_data.transaction_id;
+                made.extend(
+                    t.outputs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, o)| o.covenant.is_some_and(|c| self.unpinned_orders.contains(&c.covenant_id)))
+                        .map(|(j, _)| (id, j as u32)),
+                );
+                continue;
+            }
+            let ends = t.inputs.iter().any(|i| {
+                let op = (i.previous_outpoint.transaction_id, i.previous_outpoint.index);
+                self.unpinned_outputs.contains(&op) || made.contains(&op)
+            });
+            if let Some(s) = t.subnetwork_id.as_ref().and_then(|s| <[u8; 20]>::try_from(s.0.as_slice()).ok()).filter(|_| ends) {
+                out.insert(s);
             }
         }
         out
@@ -131,6 +177,9 @@ impl TrustContext {
 
     /// Per chain block of `blocks`: the positions of its transactions that can matter to KOB.
     pub fn matters(&self, blocks: &[RawChainBlock]) -> Vec<Vec<usize>> {
+        // The covenant outputs of the native transactions that matter earlier in the window, which
+        // the store read before the window lacks. Only a covenant output can become tracked (an
+        // order UTXO, a token UTXO of an order, a holding), so no plain output is in it.
         let mut created: HashSet<(Hash32, u32)> = HashSet::new();
         blocks
             .iter()
@@ -158,7 +207,9 @@ impl TrustContext {
                         any.push(k);
                         if !other_lane {
                             let id = t.verbose_data.transaction_id;
-                            created.extend((0..t.outputs.len() as u32).map(|k| (id, k)));
+                            created.extend(
+                                t.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(j, _)| (id, j as u32)),
+                            );
                         }
                     }
                 }
@@ -217,9 +268,9 @@ mod tests {
     }
 
     /// The store is read for the keys of the window only, and decides the same as the rules of the
-    /// module: a spend of an unspent tracked output, a spend of an output of such a transaction
-    /// earlier in the window, and an output of a traded token matter; a spend of a spent output, an
-    /// untracked spend and an untraded token do not.
+    /// module: a spend of an unspent tracked output, a spend of a covenant output of such a
+    /// transaction earlier in the window, and an output of a traded token matter; a spend of a
+    /// spent output, an untracked spend and an untraded token do not.
     #[test]
     fn a_window_is_flagged_from_lookups_of_its_own_keys() {
         let conn = crate::indexer::db::open_memory("testnet-10").unwrap();
@@ -235,7 +286,7 @@ mod tests {
         )
         .unwrap();
         let blocks = vec![
-            block(vec![tx(0xa1, vec![input(0x11, 0)], None)]),
+            block(vec![tx(0xa1, vec![input(0x11, 0)], Some(0x88))]),
             block(vec![tx(0xa2, vec![input(0x22, 0)], None), tx(0xa3, vec![input(0x33, 0)], Some(0x88))]),
             block(vec![tx(0xa4, vec![input(0xa1, 0)], None)]),
             block(vec![tx(0xa5, vec![input(0x44, 1)], Some(0x77))]),
@@ -257,13 +308,14 @@ mod tests {
         t
     }
 
-    /// A store tracking the order outputs `0x10 + i : 0` for `i < n` (unspent).
+    /// A store tracking the order outputs `0x10 + i : 0` for `i < n` (unspent) of the order `01 × 32`,
+    /// whose template (`00 × 32`) this build does not pin.
     fn tracking(n: u8) -> rusqlite::Connection {
         let conn = crate::indexer::db::open_memory("testnet-10").unwrap();
         conn.execute_batch(
             "INSERT INTO ids (h) VALUES (x'0000000000000000000000000000000000000000000000000000000000000000'); \
              INSERT INTO orders (covenant_id, contract, template_id, family, side, token_id, in_book, genesis_state, genesis_block, genesis_daa, listed) \
-             VALUES (x'01', 'KobAsk', 1, 1, 1, 1, 1, x'00', 1, 1, 1);",
+             VALUES (x'0101010101010101010101010101010101010101010101010101010101010101', 'KobAsk', 1, 1, 1, 1, 1, x'00', 1, 1, 1);",
         )
         .unwrap();
         for i in 0..n {
@@ -318,10 +370,10 @@ mod tests {
         assert!(lanes.contains(&first));
     }
 
-    /// R9-K, the expensive variant: each link spends a tracked output of its own, so each lane is proven, two lane
-    /// proofs a link. The work is then bounded by the tracked outputs the attacker made on the native lane beforehand
-    /// (each a covenant output costing `4·C/v` grams of storage mass, `docs/ops/api-bounds.md`), and each link ends one
-    /// of them: n tracked outputs make at most n proven lanes, once.
+    /// R9-K, the remaining variant: each link spends an order output of its own whose template does
+    /// not pin the native lane, so each lane is proven, two lane proofs a link. n such outputs make
+    /// at most n proven lanes, once. On the pinned templates no such output exists
+    /// (`docs/spec/indexer-lanes.md`).
     #[test]
     fn user_lanes_that_each_end_a_tracked_output_are_each_proven_once() {
         let conn = tracking(50);
@@ -332,6 +384,149 @@ mod tests {
         conn.execute("UPDATE order_utxos SET spent_block = 2", []).unwrap();
         let again: Vec<Tx> = (0..50u8).map(|i| on_lane(tx(0xb0 + i, vec![input(0x10 + i, 0)], None), 200 + i as u32)).collect();
         assert!(lanes_of(&conn, &[block(again)]).is_empty());
+    }
+
+    /// A native root that matters (it spends the tracked `0x10:0`), with an output of the traded
+    /// token `00 × 32` at index 0 and `plain` plain outputs at indexes 1 to `plain`.
+    fn root(plain: u32) -> Tx {
+        let mut t = tx(0xd0, vec![input(0x10, 0)], Some(0x00));
+        t.outputs.extend((0..plain).map(|_| TxOutput { value: 1_000_000_000, script_public_key: Default::default(), covenant: None }));
+        t
+    }
+
+    /// A transaction spending `of:index`, with the id `0xe0 ‖ n` (big endian) so that thousands are
+    /// distinct.
+    fn spend(n: u32, of: Hash32, index: u32) -> Tx {
+        let mut t = tx(0xe0, vec![TxInput { previous_outpoint: Outpoint { transaction_id: of, index }, ..input(0, 0) }], None);
+        t.verbose_data.transaction_id.0[1..5].copy_from_slice(&n.to_be_bytes());
+        t
+    }
+
+    /// The plain outputs of a native transaction that matters are never tracked, so user-lane
+    /// spends of them prove no lane and fetch no merged block. Each would otherwise cost two lane
+    /// proofs for the fee of a one-input transaction.
+    #[test]
+    fn a_root_with_plain_outputs_proves_no_user_lane() {
+        let conn = tracking(1);
+        let r = root(100);
+        let id = r.verbose_data.transaction_id;
+        let children: Vec<Tx> = (1..=100u32).map(|k| on_lane(spend(k, id, k), 300 + k)).collect();
+        let blocks = vec![block(vec![r]), block(children)];
+        assert!(lanes_of(&conn, &blocks).is_empty());
+        let ctx = TrustContext::load(&conn, Arc::new(TokenAllowlist::from_entries([])), &WindowKeys::of(&blocks)).unwrap();
+        assert_eq!(ctx.flag(&blocks), [true, false]);
+    }
+
+    /// A native spend of a covenant output made earlier in the window by a transaction that matters
+    /// still matters, so its merged block is compared. A native spend of a plain output of it does
+    /// not.
+    #[test]
+    fn a_native_spend_of_a_covenant_output_made_in_the_window_matters() {
+        let conn = tracking(1);
+        let r = root(3);
+        let id = r.verbose_data.transaction_id;
+        let blocks = vec![block(vec![r]), block(vec![spend(1, id, 0)]), block(vec![spend(2, id, 2)])];
+        let ctx = TrustContext::load(&conn, Arc::new(TokenAllowlist::from_entries([])), &WindowKeys::of(&blocks)).unwrap();
+        assert_eq!(ctx.flag(&blocks), [true, true, false]);
+    }
+
+    /// A key-owned holding `txid:idx` of the token `00 × 32` in the store.
+    fn holding(conn: &rusqlite::Connection, txid: u8, idx: u32) {
+        let tx = crate::indexer::ids::intern_tx(conn, &[txid; 32]).unwrap();
+        let program = crate::indexer::ids::intern_program(conn, "KCC20Ref").unwrap();
+        let owner = crate::indexer::ids::intern(conn, &[0x09; 32]).unwrap();
+        conn.execute(
+            "INSERT INTO token_holdings (tx_id, idx, token_id, program_id, family, owner_id, owner_kind, amount, value, state, role_code, \
+             created_block, created_daa) VALUES (?1, ?2, 1, ?3, 1, ?4, 0, 5, 1, x'08', 0, 1, 1)",
+            rusqlite::params![tx, idx, program, owner],
+        )
+        .unwrap();
+    }
+
+    /// A native transaction that places a bid of a pinned template at output 0 (covenant `99 × 32`)
+    /// and makes `change` token outputs of the traded token `00 × 32` at indexes 1 to `change`.
+    fn placing_root(change: u32) -> Tx {
+        use kob_protocol::payload::{encode, Record};
+        use kob_protocol::state::AnyState;
+        let state = AnyState::KobBid(crate::testkit::bid(1, 250_000_000));
+        let id = state.template_id();
+        let order = Record::Order {
+            output: 0,
+            family: state.family().code(),
+            template: id,
+            template_hash: kob_protocol::artifacts::template(id).hash,
+            state: state.encode(),
+            custody: None,
+            prefund: None,
+            deadline: None,
+        };
+        let spk = state.spk();
+        let mut t = tx(0xd2, vec![input(0x56, 0)], Some(0x99));
+        t.outputs[0].script_public_key = crate::hex::HexBytes([&spk.version().to_be_bytes()[..], spk.script()].concat());
+        t.payload = crate::hex::HexBytes(encode(std::slice::from_ref(&order)).unwrap());
+        let token = TxOutput {
+            value: 100_000_000,
+            script_public_key: Default::default(),
+            covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: Hash32([0; 32]) }),
+        };
+        t.outputs.extend((0..change).map(|_| token.clone()));
+        t
+    }
+
+    /// User-lane spends of holdings prove no lane, whether the store tracks them or a native
+    /// transaction that matters made them earlier in the window: a token transfer, or a placement
+    /// with token change. Neither does a spend of the placed order, whose template pins the native
+    /// lane. A holding ended on a user lane is read on the node's word.
+    #[test]
+    fn a_flood_of_user_lane_spends_of_holdings_proves_no_lane() {
+        let conn = tracking(1);
+        for k in 0..50 {
+            holding(&conn, 0x70, k);
+        }
+        let mut transfer = root(0);
+        let first = transfer.outputs[0].clone();
+        transfer.outputs.extend((1..100).map(|_| first.clone()));
+        let place = placing_root(100);
+        let (t_id, p_id) = (transfer.verbose_data.transaction_id, place.verbose_data.transaction_id);
+        let mut children: Vec<Tx> = (0..50u32).map(|k| on_lane(spend(k, Hash32([0x70; 32]), k), 1_000 + k)).collect();
+        children.extend((0..100u32).map(|k| on_lane(spend(100 + k, t_id, k), 2_000 + k)));
+        children.extend((0..=100u32).map(|k| on_lane(spend(300 + k, p_id, k), 3_000 + k)));
+        let blocks = vec![block(vec![transfer, place]), block(children)];
+        let ctx = TrustContext::load(&conn, Arc::new(TokenAllowlist::from_entries([])), &WindowKeys::of(&blocks)).unwrap();
+        assert_eq!(ctx.flag(&blocks), [true, true], "the holdings are tracked, so their spends are compared");
+        assert!(ctx.user_lanes(&blocks).is_empty());
+    }
+
+    /// A user-lane spend of an order output whose template does not pin the native lane is proven:
+    /// one the store holds, and a continuation made on the native lane earlier in the window.
+    #[test]
+    fn a_user_lane_spend_of_an_order_of_a_template_without_the_pin_is_proven() {
+        let conn = tracking(2);
+        let lanes = lanes_of(&conn, &continued_and_spent());
+        let lane = |n: u8| {
+            let mut s = [0u8; 20];
+            s[..4].copy_from_slice(&[2, 0, 0, n]);
+            s
+        };
+        assert_eq!(lanes, HashSet::from([lane(7), lane(8)]));
+    }
+
+    /// The same spends of an order whose template pins the native lane prove no lane: consensus
+    /// refuses them, and the processor ignores a node that shows one.
+    #[test]
+    fn a_user_lane_spend_of_an_order_of_a_pinned_template_proves_no_lane() {
+        let conn = tracking(2);
+        let pinned = crate::indexer::ids::intern(&conn, &crate::hex::decode(kob_protocol::artifacts::PINNED[0].1).unwrap()).unwrap();
+        conn.execute("UPDATE orders SET template_id = ?1", [pinned]).unwrap();
+        assert!(lanes_of(&conn, &continued_and_spent()).is_empty());
+    }
+
+    /// The store's order output `0x10:0` spent on lane 7, and `0x11:0` continued on the native lane
+    /// (covenant `01 × 32`) with the continuation spent on lane 8.
+    fn continued_and_spent() -> Vec<RawChainBlock> {
+        let cont = tx(0xd3, vec![input(0x11, 0)], Some(0x01));
+        let id = cont.verbose_data.transaction_id;
+        vec![block(vec![on_lane(tx(0xd4, vec![input(0x10, 0)], None), 7), cont]), block(vec![on_lane(spend(1, id, 0), 8)])]
     }
 
     /// Neither the KOB1 magic nor a record that decodes makes a transaction matter (findings C-M4, R2C-M2).

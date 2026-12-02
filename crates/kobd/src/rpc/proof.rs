@@ -621,7 +621,7 @@ impl ChainProof {
     }
 
     /// [`ChainProof::check_local`] proving the native lane and, of the user lanes, only `user_lanes` (their 20-byte
-    /// subnetwork ids): those that hold a transaction KOB reads (`indexer::trust::TrustContext::user_lanes`, R9-K).
+    /// subnetwork ids): those that end an order of a template without the pin (`indexer::trust::TrustContext::user_lanes`).
     /// The transactions of the other user lanes are neither folded nor proven.
     pub fn check_local_for(
         &mut self,

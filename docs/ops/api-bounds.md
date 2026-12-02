@@ -246,8 +246,9 @@ instead of failing. Where a refusal is still possible, its cost and its effect a
 
 ## Lanes: the chain-proof work an outsider can cause
 
-The follower proves the native lane and only those KIP-21 user lanes on which a window spends an output the store tracks
-(`docs/spec/indexer-lanes.md`). Each proven lane costs two lane proofs (at the anchor and at the window's end).
+The follower proves the native lane and only those KIP-21 user lanes on which a window spends an order output whose
+template does not pin the native lane (`docs/spec/indexer-lanes.md`). Each lane new at the anchor costs two lane proofs
+(at the anchor and at the window's end).
 
 - **Junk lanes.** Transactions that spend nothing tracked, each on a lane of its own, cost no proof at whatever volume:
   - before, the reviewer's figure was about 0.08 KAS per 4,100 transactions, and 2 proofs each;
@@ -255,23 +256,22 @@ The follower proves the native lane and only those KIP-21 user lanes on which a 
     the native lane's proofs alone).
 - **Chained lanes.** A chain of user-lane transactions, each spending the last one's output on a fresh lane, proves its
   first link only: nothing a user-lane transaction creates is tracked (`a_chained_user_lane_flood_proves_only_its_first_link`).
-- **Lanes that each end a tracked output** (the expensive case). Each proven lane ends one tracked output (an order UTXO, an
-  order's token UTXO, a holding) that the attacker made earlier on the native lane. Each output is ended once
+- **Plain outputs, holdings and strays.** User-lane spends of them prove no lane, whether the store tracks them or a
+  native transaction made them earlier in the window (`a_root_with_plain_outputs_proves_no_user_lane`,
+  `a_flood_of_user_lane_spends_of_holdings_proves_no_lane`). A holding or a stray ended on a user lane is read on the
+  node's word. Without this rule, covenant outputs of the attacker's own token would buy proven lanes for about 2,500
+  sompi of fees each, their value returned with each spend.
+- **Orders of a pinned template.** Every entry of every pinned order template refuses a user lane, so no such spend
+  exists on chain; one that a node shows proves nothing and changes nothing
+  (`a_user_lane_spend_of_an_order_of_a_pinned_template_proves_no_lane`, `a_user_lane_spend_that_cannot_exist_changes_no_order`).
+- **Orders of a template without the pin** (the expensive case, retired templates only). Each proven lane ends one
+  output of such an order, and no new one can be placed: the index accepts placements of pinned templates only. The
+  work is bounded by the retired orders a store still holds
   (`user_lanes_that_each_end_a_tracked_output_are_each_proven_once`).
-  - A tracked output is a covenant output, of KIP-9 storage mass `4·C/v` grams (C = 10^12, v its value in sompi).
-  - Block space is 500,000 grams a block at 10 blocks a second.
-  - So 1.76 M of them (an hour of consensus's maximum of 500 new lanes a second) need:
 
-| Value of each output | Capital (refundable, at risk while out) | Blocks fully used to make them |
-|---|---|---|
-| 1 KAS | about 1.76 M KAS | about 3.9 h |
-| 10 KAS | about 17.6 M KAS | about 23 min |
-
-Plus the fees of about 3.5 M transactions, and orders that rest visibly in the book until they are ended. kobd's work per
-link is the two lane proofs and one record. Against a remote node (the supported setup), kobd proves about 13 such lanes a
-second at 0.3 s a call and 4 at 1 s: each delays the index by 75 ms or 250 ms. Pushing it past the pruning depth (30 h)
-takes about 1.4 M of them at 0.3 s, or 0.43 M at 1 s (`docs/ops/executor.md`, *Node*, *Lane load*). In the normal case
-fewer lanes are proven than before: the native lane alone unless a user lane spends a tracked output.
+So on the pinned templates no outsider can make kobd prove a user lane. kobd proves lanes at about `8 / (2 × call time)`
+a second (`PROOF_FETCHES` = 8 calls in flight, `indexer::follower`): 13 at 0.3 s a call to a remote node and 4 at 1 s.
+In the normal case the native lane alone is proven.
 
 ## What a cap can leave out
 

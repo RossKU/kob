@@ -2023,8 +2023,8 @@ impl<S: ChainSource> Follower<S> {
             return (raw, Ok(()), confirmed);
         };
         let mut raw = raw;
-        // The user lanes to prove: those on which the window spends an output the store tracks (R9-K). Every other
-        // user lane holds nothing KOB reads and is neither folded nor proven.
+        // The user lanes to prove: those on which the window spends an order output whose template does not pin the native
+        // lane (`super::trust::TrustContext::user_lanes`). Every other user lane is neither folded nor proven.
         let keys = super::trust::WindowKeys::of(&raw.chain_block_accepted_transactions);
         let user_lanes =
             match self.blocking(move |i| super::trust::TrustContext::load(i.conn(), i.processor().tokens.clone(), &keys)).await {

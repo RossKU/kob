@@ -19,20 +19,43 @@ This is the rule the indexer follows (`kobd`: `indexer::record::user_lane`, `ind
 
 1. **KOB state is created only by native-lane transactions.** An order, a continuation, a custody, a token UTXO of an
    order, a holding and a KCC-23 declaration are read from native-lane transactions only.
-2. **A transaction on any other lane can only end what the index tracks.** When it spends a tracked output (an order UTXO,
-   a token UTXO of an order, a holding), that output is closed. Nothing the transaction creates is tracked.
-   - An order of a template that pins the native lane can only be spent there. Consensus refuses its spend on another
-     lane, so it never meets this rule.
-   - For anything else kobd tracks, a spend on another lane ends it in the index with the reason shown below. That covers
-     orders of templates that do not pin the lane (earlier generations, on TN10 for instance), token custody and holdings,
-     and locks until their templates are pinned too.
+2. **A transaction on any other lane can only end what the index tracks.** Nothing the transaction creates is tracked.
+   What it spends is read as follows:
+   - **An order output of a pinned template** cannot be spent there: every entry of every pinned order template refuses
+     a user lane (`OpTxSubnetId`), and consensus refuses the spend. A node that shows one made it up. The index ignores
+     the whole transaction and logs it (below).
+   - **A live custody or bought-custody of an order** that still has a live output, spent without that output in the
+     same transaction, cannot exist either. Its borrowing is disabled, so its token program releases it only next to
+     an input of the order's covenant (KCC-20 owner scheme 4, KRON holder type 2), and while the order is live that
+     input is the order's own output. The index ignores the transaction the same way.
+   - **An order output of a template that does not pin the lane** (a retired template, held by a store indexed before
+     the re-pin) is closed with the reason shown below, with its live custody, bought-custody and strays.
+   - **A stray or a key-owned holding** spent on a user lane is marked spent by that transaction. A stray may allow
+     borrowing, which spends it without its owner, and a holding needs only its key.
 3. **KOB1 records are read on the native lane only.** A placement, an amend or a sweep on a user lane is not read.
 4. **The coinbase lane is never read** (finding R9C1-M1): a coinbase carries consensus data, whatever its bytes.
 5. **Chain proofs:**
    - The native lane is always proven.
-   - A user lane is proven only when the batch shows, on that lane, a spend of an output the store tracks. That is
-     decided from the store and the transaction's hashed fields (its inputs' outpoints), never from the node's word.
+   - A user lane is proven only when the batch shows, on that lane, a spend of an order output whose template does not
+     pin the native lane: an unspent one of the store, or one made earlier in the batch on the native lane under such an
+     order's covenant id. That is decided from the store and the transactions' hashed fields (inputs' outpoints,
+     outputs' covenant bindings), never from the node's word.
    - The transactions of any other user lane are neither folded nor proven.
+
+## What is proven and what is left to the node
+
+- **Proven:** the native lane, and every user lane that ends an order of a template without the pin.
+- **Refused as made up:** a user-lane spend of a pinned order, or of a live order's custody without the order. Such a
+  transaction changes nothing. kobd logs at most once a minute, at WARN, `user-lane transactions that cannot exist on
+  chain were ignored: the chain authority served them`, with the count since the last line, the last transaction and
+  the reason.
+- **Left to the node:** a stray or a key-owned holding ended on a user lane, and every lane the batch does not show at
+  all. A lying node can thus show a holding as spent, or a stray as gone. No order's status, book row or custody depends
+  on it. What does:
+  - The receive UTXO a mode-2 bid's fill tops up: the matcher then delivers to a new receive UTXO instead.
+  - A creator lock whose locked holding is shown spent: it is no longer listed as due, so no keeper releases it.
+  - The operator's own key-owned tokens that the maintenance jobs merge or sell.
+  - A logo vote, denied by hiding the voter's holding, as a node can already do by hiding the lane of a transfer.
 
 ## Why rule 5 is safe
 
@@ -40,21 +63,29 @@ This is the rule the indexer follows (`kobd`: `indexer::record::user_lane`, `ind
   transaction in (`rpc::proof`, "Left to the node").
 - So proving a shown lane whose transactions the index never reads adds no safety. A node that wants to hide a relevant
   transaction could hide the whole lane.
-- Under rules 1 to 3, the only user-lane transactions the index reads are spends of tracked outputs, and their lanes are
-  proven. So a node cannot invent such a spend, alter one, or drop one from a lane it shows.
+- Under rules 1 and 2, the only user-lane transactions that change an order are spends of order outputs of templates
+  without the pin, and their lanes are proven. So a node cannot invent such a spend, alter one, or drop one from a lane
+  it shows. What it can invent instead is refused, or ends a stray or a holding only.
 
-## Why rules 1 to 3 (the cost of an attack)
+## Why rules 1 and 2 (the cost of an attack)
 
 - **Without the rule**, a flood of junk transactions, each on a lane of its own, cost every chain-proving indexer two lane
   proofs per lane. On a remote node that is tens of KAS an hour against hours of work (finding R9C1-H1, `docs/ops/api-bounds.md`).
 - **If outputs created on a user lane were tracked**, one tracked token could seed a chain of user-lane transactions, each
   spending the last one's output on a fresh lane. Every link would then be "relevant" and proven, for a fee each.
-- **Under the rule**, every proven user lane ends one tracked output that was created on the native lane beforehand. The
-  work is bounded by those outputs, which cost storage mass and capital to make, and each of them is ended once.
+- **If every tracked output proved its lane**, an attacker could buy proven lanes for fees: covenant outputs of its own
+  token (holdings), made on the native lane and spent on fresh user lanes, cost about 2,500 sompi a lane, and the
+  outputs' value comes back with each spend. kobd proves about `8 / (2 × call time)` lanes a second (`PROOF_FETCHES`
+  calls in flight, two calls a lane, `indexer::follower`), 13 at 0.3 s a call to a remote node, so an hour of 100 such
+  lanes a second would delay a remote index by about 7.5 h.
+- **Under the rule**, only an order output of a template without the pin proves a lane. On the pinned templates no such
+  output exists, so no outsider can make kobd prove a user lane at all. A network that still has orders of retired
+  templates in its store (TN10) has a finite supply: each such order proves at most one lane per output it has left,
+  and no new one can be placed, because the index accepts placements of pinned templates only.
 
 ## What a closed output shows
 
-**An order** spent on a user lane:
+**An order** of a template without the pin, spent on a user lane:
 - has the status `closed`, by a closing event of kind `unknown`;
 - has its UTXO's `spent_entry` set to `other_lane`;
 - shows `lane_end` on its view and on its maker's list (`GET /v1/orders/{id}`, `GET /v1/orders?maker=`):
@@ -70,7 +101,7 @@ This is the rule the indexer follows (`kobd`: `indexer::record::user_lane`, `ind
   native continuation), else `null`.
 - The order's live custody, bought-custody and strays are closed with it, as at a gap.
 
-**A holding or token UTXO** spent on a user lane is marked spent by that transaction (`spent_txid`).
+**A holding or a stray** spent on a user lane is marked spent by that transaction (`spent_txid`), on the node's word.
 - Tokens received on a user lane are not shown.
 - They come back into view when their owner moves them on the native lane (to themselves, for instance): a native transfer
   proves the state of its outputs whatever the store knew of its inputs.
