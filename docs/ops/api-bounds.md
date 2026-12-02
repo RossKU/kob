@@ -273,6 +273,15 @@ So on the pinned templates no outsider can make kobd prove a user lane. kobd pro
 a second (`PROOF_FETCHES` = 8 calls in flight, `indexer::follower`): 13 at 0.3 s a call to a remote node and 4 at 1 s.
 In the normal case the native lane alone is proven.
 
+**Merged blocks.** A native transaction that can matter to KOB has its merged block downloaded a second time, in full,
+for the proof (`indexer.md`, *Borsh windows*). An output that carries a traded or allowlisted token is enough, so one
+self-transfer of such a token in every block (about 10 a second, a few KAS an hour in fees) makes that every block.
+The follower then downloads about 1,600 bytes per chain transaction instead of about 600 in Borsh (594 for the window,
+about 1,000 for the block), about 2.7 times as much. The cost is bandwidth alone and nothing is refused or skipped: a
+follower whose link carries less than that falls behind for as long as the transfers last, `/v1/health` shows the lag
+and the web warns its readers. It takes a chain that is already busy: on a quiet chain the blocks are small and the
+transfers cost the follower little. v2.1.0 has no call for a Merkle path, which would remove the second download.
+
 ## What a cap can leave out
 
 Every public read with a row cap, scan cap or `LIMIT` over rows an outsider writes, and which honest content the order of its scan
