@@ -124,6 +124,16 @@ test('the merchant faults the FIRST paid request of a payment on a fault path on
   assert.equal(small.decide('/retry/drop', 'a'), 'drop', 'the oldest signature is forgotten past the bound');
 });
 
+test('a lose fault whose send was not settled stays armed for the first settled answer', () => {
+  const f = new FaultInjector();
+  assert.equal(f.decide('/retry/lost', 'sig-1'), 'lose');
+  f.rearm('sig-1');
+  assert.equal(f.decide('/retry/lost', 'sig-1'), 'lose', 'the re-send after an unsettled answer is the one lost');
+  assert.equal(f.decide('/retry/lost', 'sig-1'), 'none', 'the re-send after the lost answer is served replayed');
+  f.rearm(null);
+  assert.equal(f.decide('/retry/lost', null), 'none');
+});
+
 test('the conflict race is armed for one quote only', () => {
   const r = new ConflictRace();
   assert.equal(r.take(), false);

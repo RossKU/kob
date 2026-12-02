@@ -123,7 +123,9 @@ export class X402Bots {
    * `drop` closes the connection of the first paid request of a payment before the paywall sees it.
    * `lose` lets the paywall settle it, then answers 500 instead of the resource (an unknown outcome
    * to the payer).
-   * Every later send of the same signed payment goes through.
+   * A `lose` send that the paywall did not answer 200 is passed through and the fault stays armed,
+   * so the first settled answer is the one lost.
+   * Every send after the faulted one goes through.
    */
   private faultyListener(path: string, wall: Paywall): (req: IncomingMessage, res: ServerResponse) => void {
     const lossy = toNodeListener(async (request) => {
@@ -133,6 +135,8 @@ export class X402Bots {
         this.log.info('x402 merchant loses a settled answer', { path });
         return new Response('{"error":"unexpected_settle_error"}', { status: 500, headers: { 'content-type': 'application/json' } });
       }
+      this.faults.rearm(request.headers.get('payment-signature'));
+      this.log.info('x402 merchant passes an unsettled answer; the lose fault stays armed', { path, status: response.status });
       return response;
     });
     const plain = wall.nodeListener();

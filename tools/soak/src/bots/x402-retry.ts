@@ -5,8 +5,9 @@
 //   /retry/drop      0.5 KAS (native): the merchant DROPS the first paid request of each payment
 //                    before the paywall sees it (connection closed). The payer has no answer,
 //                    RE-SENDS the same signed artifact, and the paywall settles it then.
-//   /retry/lost      0.25 TUSD (KCC-20 exact): the paywall settles the first paid request, then the
-//                    merchant LOSES the answer (500). The payer RE-SENDS the same artifact and the
+//   /retry/lost      0.25 TUSD (KCC-20 exact): the merchant LOSES the first settled answer (500).
+//                    An unsettled answer before it is passed through, such as a settle timeout
+//                    (503), and the fault stays armed. The payer RE-SENDS the same artifact and the
 //                    paywall answers it from memory (`replayed`). The payment is not settled twice.
 //   /retry/conflict  0.5 KAS paid with TUSD (swap): right after the payer's swap quote names a
 //                    market-maker bid, the market maker amends that bid (cancel-replace in place,
@@ -71,7 +72,8 @@ export type Fault = 'none' | 'drop' | 'lose';
  * Decides the merchant's fault per paid request.
  * The FIRST time a payment signature (the `PAYMENT-SIGNATURE` header: one signed artifact) is seen
  * on a fault path, it gets that path's fault.
- * Every later send of the same artifact goes through.
+ * Every later send of the same artifact goes through, unless the faulted send is armed again
+ * (`rearm`).
  * Unpaid requests (no header) and other paths get none.
  * It remembers at most `max` signatures (oldest forgotten first).
  */
@@ -91,6 +93,16 @@ export class FaultInjector {
     this.seen.add(signature);
     if (this.seen.size > this.max) this.seen.delete(this.seen.values().next().value as string);
     return f;
+  }
+
+  /**
+   * Arms the fault again for a signature whose faulted send was not settled.
+   * A `lose` send that the paywall did not answer 200 had no settled answer to lose. One case is
+   * the paywall's own 503 when its settle call to the facilitator timed out. The payer re-sends,
+   * and that re-send is the first settled answer, so it is the one the merchant loses.
+   */
+  rearm(signature: string | null | undefined): void {
+    if (signature) this.seen.delete(signature);
   }
 }
 
