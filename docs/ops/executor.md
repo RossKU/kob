@@ -1154,10 +1154,20 @@ named one): the node that served a proof, header or block that fails on its own,
 difficulty floor is a heuristic against trivial `bits`, not the node's difficulty adjustment; on testnet-10 the proof of
 work itself is cheap. Its targets are stored once a minute (`meta` key `chain_proof_floor`) and read back at the start
 when within 36,000 DAA of the cursor, so a restart keeps the floor (`chain_proof.floor_headers` in `/v1/health`). Cost: one kHeavyHash per chain block, one lane proof call per lane per batch, `Full` verbosity
-(about 1-4 % more bytes than `High`), one `getBlock` per merged block holding a KOB transaction. The calls of a batch go
+(about 1-4 % more bytes than `High`), one `getBlock` per merged block holding a KOB transaction (over the node's Borsh
+endpoint when one is known: `docs/ops/indexer.md`, *Borsh windows*). The calls of a batch go
 out together, 8 at a time over as many connections, and a window from another node is compared with the primary
 meanwhile, so a batch waits a few round trips to the primary, not one per merged block (one by one, about 0.3 s each to a
-remote node, they held the follower to 1-1.5x chain speed on the TN10 soak). Left to the node: a lane other than the
+remote node, they held the follower to 1-1.5x chain speed on the TN10 soak).
+**A tip reorg at a batch's end.** A window that runs to the sink ends at the newest chain block, which a tip reorg can take
+off the chain before its lane proof is asked. The node then answers "not in the selected parent chain". The follower
+cuts the same batch to its chain blocks at least 10 blue score below that end and proves them at their own last block,
+in the same step. It fetches nothing again for that: not the window, not the anchor's lanes and not the merged blocks.
+The cut batch is proven as any batch that ends there, and the chain blocks cut off come with the next step. Only when no
+chain block lies that deep, or the new end is off the chain too, is the window fetched again from the cursor, ending 10
+blue score below the sink, at most twice in a step. Every such answer counts in `chain_proof.lane_proof_failures`.
+Merged blocks fetched for a proof that did not finish are kept for the next attempt and checked again against their
+hash, not fetched again. Left to the node: a lane other than the
 native one that a batch hides entirely (until it next shows up), and the spent outputs attached to inputs, which are
 read for untracked trigger evidence only: a spend of a tracked output is read from the store's own output, looked up by
 outpoint.

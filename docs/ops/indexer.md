@@ -440,6 +440,15 @@ verifies a Borsh `Full` window from a public node against the primary's ids over
 the size accounting of the prefetch and the multi-node checks are unchanged; `wire_bytes` and `bytes_per_tx` are Borsh
 bytes then.
 
+The merged blocks of the chain proofs (`getBlock` with transactions, one per merged block that holds a transaction that
+can matter to KOB) travel over the same endpoint, on up to 8 connections of their own (*Connections per node* below). They
+are decoded with the node's types into the same consensus block as the JSON path (a unit test decodes the recorded merged
+blocks both ways). Such a block is still downloaded a second time, after the window. The window carries only the block's
+accepted transactions, the proof needs all of them for the block's `hash_merkle_root`, and v2.1.0 has no call for a
+Merkle path. The recorded TN10 merged block of 54 transactions is 123,596 bytes in JSON and 54,170 in Borsh, about
+2,290 and 1,000 bytes a transaction with the block's verbose data [F: `rpc::borsh` test fixture]. These bytes are not in
+`wire_bytes`.
+
 Measured on TN10 on 10-07 during a flood of plain transfers (2,200 accepted tx/s, a v2.1.0 node over the WAN, one window
 each) [F]:
 
@@ -687,8 +696,10 @@ node's credentials never reach these public routes.
 
 **Connections per node.** The client of one node holds at most 8 connections for the small calls (one at the tip, up to 8
 while the chain proofs of a batch overlap) plus `fetch_parallel` (that node's `connections`) for the windows when it is
-above 1. With several nodes the primary has a second client for the acceptance data, 8 + 4 more. So an indexer holds at most
-`8 + fetch_parallel` connections to a single node, and `20 + fetch_parallel` to the primary of several. A connection that
+above 1. With a Borsh endpoint (*Borsh windows*), it holds up to 8 more to that endpoint for the merged blocks of the chain
+proofs, opened only while those fetches overlap. With several nodes the primary has a second client for the acceptance
+data, 8 + 4 more. So an indexer holds at most `16 + fetch_parallel` connections to a single node, and `28 + fetch_parallel`
+to the primary of several. A connection that
 nothing used for **60 s** is closed, so a follower at the tip keeps about one per node it polls. `/v1/health` shows
 `open_node_connections` (the whole process) and `nodes[].open_connections` (per node, with several nodes); metrics
 `kob_open_node_connections` and `kob_indexer_node_open_connections{node=...}`.

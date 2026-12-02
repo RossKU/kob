@@ -134,6 +134,10 @@ const TIP_REORG_REFETCHES: u32 = 2;
 
 /// Confirmations (blue score below the sink) a batch fetched again after a tip reorg ends at,
 /// about a second at 10 BPS, below where tip reorgs reach.
+///
+/// It is also the depth below a batch's last chain block, when a tip reorg took that block off
+/// the chain, at which the same batch is cut and proven again before anything is fetched again
+/// ([`Follower::below_the_lost_end`]).
 const TIP_REORG_CONFIRMATIONS: u64 = 10;
 
 /// Steps in a row that gave up on tip reorgs ...
@@ -486,6 +490,16 @@ pub struct Follower<S: ChainSource> {
     lane_budget: std::sync::atomic::AtomicUsize,
     /// Merged-block walks that ran out of one attempt's headers, by (chain block, merged block).
     merge_walks: Mutex<std::collections::HashMap<(Hash32, Hash32), crate::rpc::proof::MergeWalk>>,
+    /// The merged blocks fetched for a batch whose proofs did not finish, by hash, with the node that served each. The
+    /// next proof of a batch with the same merged blocks checks them again instead of fetching them again: a block is
+    /// named by its hash, and `ChainProof::check_merged_block` checks it against that hash every time.
+    ///
+    /// The flag marks a block the last proof did not need, as those of chain blocks cut off a batch: it is kept for
+    /// one more proof, the next step's, and then dropped. So at most two batches' merged blocks are held.
+    merged_kept: Mutex<std::collections::HashMap<Hash32, (KeptBlock, bool)>>,
+    /// The batch's last chain block when the node answered its lane proof that the block is not in the selected parent
+    /// chain ([`Follower::below_the_lost_end`]).
+    lost_end: Mutex<Option<Hash32>>,
     /// Tests: prove every user lane the window shows, as if each held a spend of a tracked output (the expensive case
     /// of R9-K), so that the lane-heavy paths are exercised against a store that tracks nothing.
     #[cfg(test)]
@@ -652,7 +666,10 @@ pub const PROOF_FETCHES: usize = 8;
 
 /// A merged block of a batch: its hash, the chain blocks that accepted its transactions that can
 /// matter to KOB, those transactions, and the block.
-type MergedBlock<'a> = (Hash32, Vec<usize>, Vec<&'a crate::rpc::types::Tx>, (kaspa_consensus_core::block::Block, Origin));
+type MergedBlock<'a> = (Hash32, Vec<usize>, Vec<&'a crate::rpc::types::Tx>, KeptBlock);
+
+/// A merged block and the node that served it.
+type KeptBlock = (kaspa_consensus_core::block::Block, Origin);
 
 /// Runs of flagged chain blocks of a window from `start` (chain `hashes`), as (the chain block
 /// before the run, the index of its first block, the number of blocks). Runs with no more than
@@ -797,6 +814,8 @@ impl<S: ChainSource> Follower<S> {
             proof_failures: std::sync::atomic::AtomicU64::new(0),
             lane_budget: std::sync::atomic::AtomicUsize::new(crate::rpc::proof::MAX_BATCH_LANES),
             merge_walks: Mutex::new(Default::default()),
+            merged_kept: Mutex::new(Default::default()),
+            lost_end: Mutex::new(None),
             #[cfg(test)]
             prove_every_lane: Default::default(),
         }
@@ -1773,16 +1792,35 @@ impl<S: ChainSource> Follower<S> {
             };
             let t_fetch = t0.elapsed();
             let t_check0 = std::time::Instant::now();
-            match self.prove(cursor.hash, raw, Origin::PRIMARY).await {
-                Ok(r) => break (r, t0, t_fetch, t_check0.elapsed()),
-                // A tip reorg: the chain from the cursor is read again at once, ending below the
-                // tip, and the new batch is proven in full.
-                Err(o) if is_tip_reorg(&o) && refetches < TIP_REORG_REFETCHES => {
+            let proved = match self.prove(cursor.hash, raw, Origin::PRIMARY).await {
+                // The batch's last chain block left the chain: the chain blocks well below it are
+                // proven again as a batch of their own, with no fetch. One cut per fetch.
+                (mut raw, Err(o)) if is_tip_reorg(&o) => match self.below_the_lost_end(&raw) {
+                    Some(k) => {
+                        tracing::debug!(
+                            chain_blocks = raw.added_chain_block_hashes.len(),
+                            kept = k,
+                            "a tip reorg at the batch's end: the chain blocks below it are proven again"
+                        );
+                        raw.added_chain_block_hashes.truncate(k);
+                        raw.chain_block_accepted_transactions.truncate(k);
+                        self.prove(cursor.hash, raw, Origin::PRIMARY).await
+                    }
+                    None => (raw, Err(o)),
+                },
+                other => other,
+            };
+            match proved {
+                (r, Ok(())) => break (r, t0, t_fetch, t_check0.elapsed()),
+                // A tip reorg the cut did not settle: no chain block lay deep enough below the end,
+                // or the chain changed below the cut too. The chain from the cursor is read again
+                // at once, ending below the tip, and the new batch is proven in full.
+                (_, Err(o)) if is_tip_reorg(&o) && refetches < TIP_REORG_REFETCHES => {
                     refetches += 1;
                     confirmations = Some(confirmations.unwrap_or(0).max(TIP_REORG_CONFIRMATIONS));
                 }
-                Err(StepOutcome::Retry(m)) if m.starts_with(TIP_REORG) => return self.tip_reorg_wait(m),
-                Err(o) => {
+                (_, Err(StepOutcome::Retry(m))) if m.starts_with(TIP_REORG) => return self.tip_reorg_wait(m),
+                (_, Err(o)) => {
                     // The cross-checking node gave no copy of the window's KOB transactions: ask
                     // for a smaller window, as for a timeout of the authority. A fast authority
                     // grows the window, and the copy must not grow with it.
@@ -1976,18 +2014,36 @@ impl<S: ChainSource> Follower<S> {
     /// The chain proofs of a batch `raw` from `start` (`rpc::proof`), before it is parsed and
     /// applied. A batch that fails is not applied: the node behind `origin` is reported
     /// (`ChainSource::chain_refused`) and the step is retried. A proof the node could not serve
-    /// is retried without blame.
-    async fn prove(&self, start: Hash32, raw: RawVspcResponse, origin: Origin) -> Result<RawVspcResponse, StepOutcome> {
+    /// is retried without blame. The batch comes back either way, cut to the piece that was proven.
+    async fn prove(&self, start: Hash32, raw: RawVspcResponse, origin: Origin) -> (RawVspcResponse, Result<(), StepOutcome>) {
         let (raw, proved, confirmed) = self.check_batch(start, raw, origin, false).await;
-        proved?;
+        if let Err(o) = proved {
+            return (raw, Err(o));
+        }
         // The authority's copies of KOB transactions against the cross-checking node's (finding C-H1).
-        confirmed.map_err(|why| {
+        let confirmed = confirmed.map_err(|why| {
             let msg = format!("not applied: {why}");
             tracing::warn!(reason = %why, "the chain authority's batch was not applied");
             self.set_state(FollowerState::NodeUnavailable, Some(msg.clone()));
             StepOutcome::Retry(msg)
-        })?;
-        Ok(raw)
+        });
+        (raw, confirmed)
+    }
+
+    /// The chain blocks of `raw` that are at least [`TIP_REORG_CONFIRMATIONS`] blue score below its last one, when the
+    /// node answered the lane proof at that last block that it left the selected parent chain. `None`: the tip reorg
+    /// was elsewhere, or no chain block lies that deep.
+    ///
+    /// Only the chain is asked again for them, at the new end: the bodies, the anchor's lanes and the merged blocks
+    /// are those already fetched. The cut batch is proven as any batch ending there is.
+    fn below_the_lost_end(&self, raw: &RawVspcResponse) -> Option<usize> {
+        let lost = self.lost_end.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        if raw.added_chain_block_hashes.last() != Some(&lost) {
+            return None;
+        }
+        let blocks = &raw.chain_block_accepted_transactions;
+        let bound = blocks.last()?.chain_block_header.blue_score.checked_sub(TIP_REORG_CONFIRMATIONS)?;
+        blocks.iter().rposition(|b| b.chain_block_header.blue_score <= bound).map(|i| i + 1)
     }
 
     /// The comparison of a batch from `origin` with another node: a window from another node with
@@ -2265,6 +2321,7 @@ impl<S: ChainSource> Follower<S> {
     /// the anchor, and the lane proofs at the batch's last chain block.
     async fn prove_lanes(&self, proof: &Mutex<ChainProof>, plan: crate::rpc::proof::Plan) -> Result<(), ProofError> {
         let lock = || proof.lock().unwrap_or_else(|e| e.into_inner());
+        *self.lost_end.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let unavailable = |what: &str, e: RpcError| {
             if e.left_selected_chain() {
                 ProofError::Reorged(format!("{what}: {e}"))
@@ -2315,6 +2372,9 @@ impl<S: ChainSource> Follower<S> {
         for lane in missing.iter().copied() {
             let answer = asked.next().await.expect("one answer per lane").map_err(|e| {
                 self.proof_failures.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if e.left_selected_chain() {
+                    *self.lost_end.lock().unwrap_or_else(|e| e.into_inner()) = Some(end);
+                }
                 unavailable("a lane proof at the batch's end", e)
             })?;
             self.end_proofs.lock().unwrap_or_else(|e| e.into_inner()).got.insert(lane, answer);
@@ -2350,7 +2410,13 @@ impl<S: ChainSource> Follower<S> {
         lanes: impl std::future::Future<Output = Result<(), ProofError>>,
     ) -> Result<(), ProofError> {
         let (lanes, fetched) = tokio::join!(lanes, self.merged_blocks(raw));
-        lanes?;
+        if let Err(e) = lanes {
+            // A tip reorg at the end, most often: the next proof of these chain blocks needs the same merged blocks.
+            if let Ok(f) = fetched {
+                self.keep_merged(f.into_iter().map(|(m, _, _, b)| (m, b)));
+            }
+            return Err(e);
+        }
         for (m, chain_blocks, txs, (block, from)) in fetched? {
             proof.lock().unwrap_or_else(|e| e.into_inner()).check_merged_block(m, &block, &txs, from)?;
             // In the merge set of the chain block that accepted it.
@@ -2403,19 +2469,49 @@ impl<S: ChainSource> Follower<S> {
                 e.1.push(t);
             }
         }
-        let hashes: Vec<Hash32> = by_block.keys().copied().collect();
-        let mut asked = std::pin::pin!(asked_in_order(hashes, PROOF_FETCHES, |m| self.source.block(m, true)));
+        // Those kept from a proof of these chain blocks that did not finish are checked again, not fetched again.
+        let mut kept = std::collections::HashMap::new();
+        {
+            let mut g = self.merged_kept.lock().unwrap_or_else(|e| e.into_inner());
+            for (m, (block, spare)) in std::mem::take(&mut *g) {
+                if by_block.contains_key(&m) {
+                    kept.insert(m, block);
+                } else if !spare {
+                    g.insert(m, (block, true));
+                }
+            }
+        }
+        let missing: Vec<Hash32> = by_block.keys().filter(|m| !kept.contains_key(*m)).copied().collect();
+        let mut asked = std::pin::pin!(asked_in_order(missing, PROOF_FETCHES, |m| self.source.block(m, true)));
         let mut out = Vec::with_capacity(by_block.len());
         for (m, (chain_blocks, txs)) in by_block {
-            let block = asked
-                .next()
-                .await
-                .expect("one answer per merged block")
-                .map_err(|e| ProofError::Unavailable(format!("merged block {m}: {e}")))?
-                .ok_or_else(|| ProofError::Refused(format!("the node does not know {m}, the merged block of its own transaction")))?;
+            let block = match kept.remove(&m) {
+                Some(b) => b,
+                None => {
+                    let answer = asked.next().await.expect("one answer per merged block");
+                    let block = answer.map_err(|e| ProofError::Unavailable(format!("merged block {m}: {e}"))).and_then(|b| {
+                        b.ok_or_else(|| {
+                            ProofError::Refused(format!("the node does not know {m}, the merged block of its own transaction"))
+                        })
+                    });
+                    match block {
+                        Ok(b) => b,
+                        Err(e) => {
+                            // A merged block the node did not serve now: those it did are kept for the next attempt.
+                            self.keep_merged(out.into_iter().map(|(m, _, _, b)| (m, b)).chain(kept));
+                            return Err(e);
+                        }
+                    }
+                }
+            };
             out.push((m, chain_blocks, txs, block));
         }
         Ok(out)
+    }
+
+    /// Keeps merged blocks fetched for a proof that did not finish ([`Follower::merged_blocks`]).
+    fn keep_merged(&self, blocks: impl IntoIterator<Item = (Hash32, KeptBlock)>) {
+        self.merged_kept.lock().unwrap_or_else(|e| e.into_inner()).extend(blocks.into_iter().map(|(m, b)| (m, (b, false))));
     }
 
     /// Checks a window `raw` from another node against the primary, as far as it can matter to KOB.
@@ -3164,6 +3260,10 @@ mod tests {
             /// User lanes added to the first chain block, each with a transaction of its own (finding R9C1-H1); their proofs
             /// are the native lane's (the tests leave the lane checks out).
             extra_lanes: std::sync::atomic::AtomicUsize,
+            /// Lane proofs at any chain block of the batch answer as at its last one (the tests leave the lane checks out).
+            inside: std::sync::atomic::AtomicBool,
+            /// Fetches of the recorded merged block with its transactions.
+            merged_fetches: std::sync::atomic::AtomicUsize,
         }
 
         impl Recorded {
@@ -3288,12 +3388,14 @@ mod tests {
                         Err(RpcError::Node(format!("block {b} is not in the selected parent chain")))
                     }
                     b if b == self.last().0 => Ok((p.1, from)),
+                    b if self.inside.load(SeqCst) && self.fx.raw().added_chain_block_hashes.contains(&b) => Ok((p.1, from)),
                     _ => Err(RpcError::Node("not recorded".into())),
                 }
             }
-            async fn block(&self, hash: Hash32, _txs: bool) -> Result<Option<(kaspa_consensus_core::block::Block, Origin)>, RpcError> {
+            async fn block(&self, hash: Hash32, txs: bool) -> Result<Option<(kaspa_consensus_core::block::Block, Origin)>, RpcError> {
                 self.round_trip().await;
                 if hash.0 == self.fx.merged.header.hash.as_bytes() {
+                    self.merged_fetches.fetch_add(usize::from(txs), SeqCst);
                     return Ok(Some((self.fx.merged.clone(), *self.proof_origin.lock().unwrap())));
                 }
                 Ok((hash == self.fx.start).then(|| {
@@ -3352,6 +3454,8 @@ mod tests {
                 blamed: Mutex::new(vec![]),
                 bad_proofs: Default::default(),
                 extra_lanes: Default::default(),
+                inside: Default::default(),
+                merged_fetches: Default::default(),
             });
             let conn = crate::indexer::db::open_memory(&network).unwrap();
             let ingest =
@@ -3365,6 +3469,17 @@ mod tests {
             let f = Follower::new(source.clone(), ingest.clone(), cfg, health.clone(), events);
             (f, source, ingest, health)
         }
+
+        /// The TN10 fixture's KOB placements were recorded under older order templates, which no longer place an order,
+        /// so the covenants their outputs bind are tracked instead: those transactions still matter to KOB, and the
+        /// fixture's merged block is fetched for them.
+        const TN10_PLACED: [&str; 5] = [
+            "55aac2b50751678b3795e5c7fbbf0bd7b3e076d77c1ecbcbcf4f8ecc773e07bf",
+            "c064d410a49d48d6ae926187f50d8caf6889141b017701301d66ee8164e69493",
+            "e4c48b9d279add209de5dd316d8d8f66eb558bfde622b3258f19a473e56a9056",
+            "7cb0ffe9c3a4f667418922d0f6271bea79db5d28d96c0cbe5bce4f158197be7c",
+            "9c049f2eef00ff76e3e9a7175adae310da3a079bde102b783e91f446a482e99d",
+        ];
 
         fn processor_tracking(tracked: &[&str]) -> crate::indexer::processor::Processor {
             let mut p = crate::testkit::processor();
@@ -3559,15 +3674,6 @@ mod tests {
         async fn the_proof_requests_of_a_batch_go_out_together() {
             let rtt = Duration::from_millis(300);
             let mut merged = 0;
-            // The TN10 fixture's KOB placements were recorded under older order templates, which no longer place an
-            // order, so the covenants their outputs bind are tracked instead: those transactions still matter to KOB.
-            const TN10_PLACED: [&str; 5] = [
-                "55aac2b50751678b3795e5c7fbbf0bd7b3e076d77c1ecbcbcf4f8ecc773e07bf",
-                "c064d410a49d48d6ae926187f50d8caf6889141b017701301d66ee8164e69493",
-                "e4c48b9d279add209de5dd316d8d8f66eb558bfde622b3258f19a473e56a9056",
-                "7cb0ffe9c3a4f667418922d0f6271bea79db5d28d96c0cbe5bce4f158197be7c",
-                "9c049f2eef00ff76e3e9a7175adae310da3a079bde102b783e91f446a482e99d",
-            ];
             for text in [MAINNET, TN10] {
                 let tracked: &[&str] = if text == TN10 { &TN10_PLACED } else { &[] };
                 let (f, src, ingest, health) = follower_tracking(text, |_| {}, rtt, tracked);
@@ -3597,25 +3703,56 @@ mod tests {
         }
 
         /// A tip reorg takes the batch's last block off the chain between the batch and its lane
-        /// proofs (TN10 soak, 2026-11-18: several times a minute). The batch is fetched again at
-        /// once, ending below the tip, and proven in full in the same step. Nothing is refused and
-        /// the state never reads `node_unavailable`. Before, the step failed as "chain proof
-        /// unavailable", waited out a growing backoff and reported the node unavailable.
+        /// proofs (TN10 soak: several times a minute). A batch with no chain block
+        /// `TIP_REORG_CONFIRMATIONS` below its end (the TN10 fixture spans 6 blue score) is fetched
+        /// again at once, ending below the tip, and proven in full in the same step. Its merged
+        /// block is checked again, not fetched again. Nothing is refused and the state never reads
+        /// `node_unavailable`.
         #[tokio::test]
         async fn a_tip_reorg_at_the_batch_end_is_fetched_again_at_once() {
-            for text in [TN10, MAINNET] {
-                let (f, src, ingest, health) = follower(text, |_| {});
-                src.reorgs.store(1, SeqCst);
-                let n = src.fx.raw().added_chain_block_hashes.len();
-                let o = f.step().await;
-                assert!(matches!(o, StepOutcome::Applied { added, .. } if added == n), "{o:?}");
-                assert_eq!(cursor(&ingest), src.last().0);
-                assert_eq!(*src.asked.lock().unwrap(), vec![None, Some(TIP_REORG_CONFIRMATIONS)]);
-                let h = health.snapshot();
-                assert_ne!(h.state, FollowerState::NodeUnavailable);
-                assert_eq!(h.chain_proof.unwrap().refused_total, 0);
-                assert!(src.refused.lock().unwrap().is_empty(), "the node is not blamed");
+            let (f, src, ingest, health) = follower_tracking(TN10, |_| {}, Duration::ZERO, &TN10_PLACED);
+            src.reorgs.store(1, SeqCst);
+            let n = src.fx.raw().added_chain_block_hashes.len();
+            let o = f.step().await;
+            assert!(matches!(o, StepOutcome::Applied { added, .. } if added == n), "{o:?}");
+            assert_eq!(cursor(&ingest), src.last().0);
+            assert_eq!(*src.asked.lock().unwrap(), vec![None, Some(TIP_REORG_CONFIRMATIONS)]);
+            let h = health.snapshot();
+            assert_ne!(h.state, FollowerState::NodeUnavailable);
+            let p = h.chain_proof.unwrap();
+            assert_eq!((p.refused_total, p.merged_blocks_total), (0, 1));
+            assert_eq!(src.merged_fetches.load(SeqCst), 1, "the merged block is fetched once");
+            assert!(src.refused.lock().unwrap().is_empty(), "the node is not blamed");
+        }
+
+        /// A tip reorg at the end of a batch that reaches deeper: the chain blocks at least `TIP_REORG_CONFIRMATIONS`
+        /// below its end (9 of the mainnet fixture's 10) are proven again at their own end and applied in the same
+        /// step, with no second fetch of the window. The chain block cut off comes with the next step.
+        #[tokio::test]
+        async fn a_tip_reorg_at_the_batch_end_applies_the_blocks_below_it_without_a_fetch() {
+            let (f, src, ingest, health) = follower(MAINNET, |_| {});
+            {
+                let p = f.proof.as_ref().unwrap();
+                let mut g = p.lock().unwrap();
+                let old = std::mem::replace(&mut *g, ChainProof::new(ChainProofConfig::default(), "mainnet"));
+                *g = old.skipping(crate::rpc::proof::skip::LANES);
             }
+            src.inside.store(true, SeqCst);
+            src.reorgs.store(1, SeqCst);
+            let raw = src.fx.raw();
+            let blues: Vec<u64> = raw.chain_block_accepted_transactions.iter().map(|b| b.chain_block_header.blue_score).collect();
+            let bound = blues.last().unwrap() - TIP_REORG_CONFIRMATIONS;
+            let k = blues.iter().rposition(|b| *b <= bound).unwrap() + 1;
+            assert_eq!((k, blues.len()), (9, 10), "the fixture's shape");
+            let o = f.step().await;
+            assert!(matches!(o, StepOutcome::Applied { added, .. } if added == k), "{o:?}");
+            assert_eq!(cursor(&ingest), raw.added_chain_block_hashes[k - 1]);
+            assert_eq!(*src.asked.lock().unwrap(), vec![None], "one fetch of the window");
+            assert_eq!(f.proof_failures.load(SeqCst), 1, "the lane proof at the lost end");
+            let h = health.snapshot();
+            assert_ne!(h.state, FollowerState::NodeUnavailable);
+            assert_eq!(h.chain_proof.unwrap().refused_total, 0);
+            assert!(src.refused.lock().unwrap().is_empty(), "the node is not blamed");
         }
 
         /// Tip reorgs that go on past the fetches of one step: the step gives up for one poll.

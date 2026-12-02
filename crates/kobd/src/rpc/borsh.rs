@@ -1,8 +1,9 @@
 //! The Borsh wRPC encoding of the node for the bulk calls.
 //!
-//! The bulk calls are the windows of transaction bodies (`getVirtualChainFromBlockV2`) and the
-//! accepted transaction ids of the primary (`getVirtualChainFromBlock` with ids). The small calls
-//! stay JSON. They are the status, blue scores, chain hashes and submissions.
+//! The bulk calls are the windows of transaction bodies (`getVirtualChainFromBlockV2`), the
+//! accepted transaction ids of the primary (`getVirtualChainFromBlock` with ids) and the merged
+//! blocks of the chain proofs (`getBlock` with transactions). The small calls stay JSON. They are
+//! the status, blue scores, headers, chain hashes, lane proofs and submissions.
 //!
 //! The JSON wRPC answer of a VSPC window spends most of its bytes on field names, hex and decimal
 //! numbers. Hex doubles the size of every hash, script and signature. The same answer in Borsh is
@@ -29,9 +30,9 @@ use crate::hex::{Hash32, HexBytes};
 use borsh::{BorshDeserialize, BorshSerialize};
 use kaspa_rpc_core::api::ops::RpcApiOps;
 use kaspa_rpc_core::model::{
-    GetVirtualChainFromBlockRequest, GetVirtualChainFromBlockResponse, GetVirtualChainFromBlockV2Request,
-    GetVirtualChainFromBlockV2Response, RpcChainBlockAcceptedTransactions, RpcDataVerbosityLevel, RpcOptionalHeader,
-    RpcOptionalTransaction,
+    GetBlockRequest, GetBlockResponse, GetVirtualChainFromBlockRequest, GetVirtualChainFromBlockResponse,
+    GetVirtualChainFromBlockV2Request, GetVirtualChainFromBlockV2Response, RpcChainBlockAcceptedTransactions, RpcDataVerbosityLevel,
+    RpcOptionalHeader, RpcOptionalTransaction,
 };
 use workflow_serializer::prelude::{Deserializer, Serializer};
 
@@ -85,6 +86,11 @@ pub fn vspc_v2_request(id: u64, start: Hash32, level: Verbosity, min_confirmatio
 pub fn chain_ids_request(id: u64, start: Hash32, min_confirmation_count: Option<u64>) -> Vec<u8> {
     let req = GetVirtualChainFromBlockRequest::new(kh(start), true, min_confirmation_count);
     frame(id, RpcApiOps::GetVirtualChainFromBlock, &req)
+}
+
+/// A `getBlock` request with the block's transactions, as a Borsh frame.
+pub fn block_request(id: u64, hash: Hash32) -> Vec<u8> {
+    frame(id, RpcApiOps::GetBlock, &GetBlockRequest::new(kh(hash), true))
 }
 
 /// One answer frame of the node.
@@ -284,6 +290,13 @@ pub fn decode_vspc_v2(body: &[u8], wire_bytes: usize) -> Result<RawVspcResponse,
         chain_block_accepted_transactions: blocks.into_iter().map(chain_block).collect::<Result<_, _>>()?,
         wire_bytes,
     })
+}
+
+/// Decodes the body of a `getBlock` answer into the consensus block, as the JSON path converts it.
+pub fn decode_block(body: &[u8]) -> Result<kaspa_consensus_core::block::Block, String> {
+    let mut r = payload(body)?;
+    let resp = <GetBlockResponse as Deserializer>::deserialize(&mut r).map_err(|e| format!("getBlock (Borsh): {e}"))?;
+    kaspa_consensus_core::block::Block::try_from(resp.block).map_err(|e| format!("getBlock: {e}"))
 }
 
 /// Decodes the body of a `getVirtualChainFromBlock` answer with ids.
@@ -496,6 +509,40 @@ mod tests {
             }
             assert!(body.len() * 2 < json.len(), "Borsh {} bytes, JSON {}", body.len(), json.len());
         }
+    }
+
+    /// A recorded merged block (a node's `getBlock` answer with its transactions, verbose data included) gives the
+    /// chain proofs the same block through Borsh as through JSON, in far fewer bytes, and the request asks for its
+    /// transactions.
+    #[test]
+    fn a_merged_block_decodes_alike_in_fewer_bytes() {
+        for text in [crate::rpc::proof::tests::TN10, crate::rpc::proof::tests::MAINNET] {
+            let recorded: serde_json::Value = serde_json::from_str(text).unwrap();
+            let resp = GetBlockResponse { block: serde_json::from_value(recorded["mergedBlock"].clone()).unwrap() };
+            let json = serde_json::to_string(&resp).unwrap();
+            let from_json =
+                kaspa_consensus_core::block::Block::try_from(serde_json::from_str::<GetBlockResponse>(&json).unwrap().block).unwrap();
+            let mut body = vec![];
+            Serializer::serialize(&resp, &mut body).unwrap();
+            let body = wrap(body);
+            let from_borsh = decode_block(&body).unwrap();
+            let hashed =
+                |b: &kaspa_consensus_core::block::Block| (b.header.hash, kaspa_consensus_core::hashing::header::hash(&b.header));
+            assert_eq!(hashed(&from_borsh), hashed(&from_json));
+            assert_eq!(hashed(&from_borsh).0, hashed(&from_borsh).1, "the header hashes to its block");
+            assert_eq!(*from_borsh.transactions, *from_json.transactions);
+            let root = kaspa_consensus_core::merkle::calc_hash_merkle_root(from_borsh.transactions.iter());
+            assert_eq!(root, from_borsh.header.hash_merkle_root, "the transactions the proof hashes");
+            let n = from_borsh.transactions.len();
+            assert!(body.len() * 2 < json.len(), "{n} transactions: Borsh {} bytes, JSON {}", body.len(), json.len());
+        }
+        let f = block_request(5, Hash32([4; 32]));
+        let mut r = f.as_slice();
+        let (id, op) = <(Option<u64>, RpcApiOps) as BorshDeserialize>::deserialize(&mut r).unwrap();
+        assert_eq!((id, op), (Some(5), RpcApiOps::GetBlock));
+        let inner = <Vec<u8> as BorshDeserialize>::deserialize(&mut r).unwrap();
+        let req = <GetBlockRequest as Deserializer>::deserialize(&mut inner.as_slice()).unwrap();
+        assert_eq!((req.hash, req.include_transactions), (hh(4), true));
     }
 
     /// A `Full` Borsh answer carries everything that the checks of the window of another node

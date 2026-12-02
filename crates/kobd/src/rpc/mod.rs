@@ -678,7 +678,9 @@ pub struct WrpcConfig {
     pub small_connections: usize,
     /// The node's Borsh wRPC endpoint. With VSPC connections of its own, the windows of transaction
     /// bodies and the accepted transaction ids travel in Borsh over it, which is a fraction of
-    /// their JSON size ([`borsh`]). Every other call stays JSON on `url`.
+    /// their JSON size ([`borsh`]). So do the blocks asked for with their transactions, the merged
+    /// blocks of the chain proofs, on up to `small_connections` connections of their own. Every
+    /// other call stays JSON on `url`.
     pub borsh_url: Option<String>,
     /// A connection unused for this long is closed ([`idle::IDLE_CLOSE`]).
     pub idle_close: Duration,
@@ -740,6 +742,11 @@ pub struct WrpcClient {
     next_small: std::sync::atomic::AtomicUsize,
     vspc: Vec<Arc<Slot>>,
     next_vspc: std::sync::atomic::AtomicUsize,
+    /// The connections for the merged blocks of the chain proofs (`getBlock` with transactions) to the Borsh
+    /// endpoint, one request in flight each, as many as for the small calls. Empty when the small calls are Borsh
+    /// already, or no Borsh endpoint is known.
+    blocks: Vec<Arc<Slot>>,
+    next_block: std::sync::atomic::AtomicUsize,
     next_id: std::sync::atomic::AtomicU64,
     /// The node the last connection went to, which is what a failure reports. It is the public node
     /// of a resolver entry, else the URL.
@@ -784,6 +791,8 @@ impl WrpcClient {
     pub fn new(cfg: WrpcConfig) -> Self {
         let vspc = (0..cfg.vspc_connections).map(|_| Arc::new(Slot::new(None))).collect();
         let small = (1..cfg.small_connections.max(1)).map(|_| Arc::new(Slot::new(None))).collect();
+        let borsh_blocks = !cfg.all_borsh() && cfg.borsh_url.is_some() && cfg.vspc_connections > 0;
+        let blocks = (0..if borsh_blocks { cfg.small_connections.max(1) } else { 0 }).map(|_| Arc::new(Slot::new(None))).collect();
         let node = std::sync::Mutex::new(cfg.url.clone());
         WrpcClient {
             cfg,
@@ -792,6 +801,8 @@ impl WrpcClient {
             next_small: std::sync::atomic::AtomicUsize::new(0),
             vspc,
             next_vspc: std::sync::atomic::AtomicUsize::new(0),
+            blocks,
+            next_block: std::sync::atomic::AtomicUsize::new(0),
             next_id: std::sync::atomic::AtomicU64::new(1),
             node,
             sweeper: idle::Sweeper::default(),
@@ -800,7 +811,7 @@ impl WrpcClient {
 
     /// Every slot, held weakly, for the sweep of idle connections.
     fn slots(&self) -> Vec<std::sync::Weak<Slot>> {
-        std::iter::once(&self.conn).chain(&self.small).chain(&self.vspc).map(Arc::downgrade).collect()
+        std::iter::once(&self.conn).chain(&self.small).chain(&self.vspc).chain(&self.blocks).map(Arc::downgrade).collect()
     }
 
     /// A connection for a small call: the first idle one in order, so the further ones open only
@@ -821,6 +832,18 @@ impl WrpcClient {
             0 => self.conn.lock().await,
             k => self.small[k - 1].lock().await,
         }
+    }
+
+    /// A connection for a merged block: the first idle one in order, so the further ones open only while fetches
+    /// overlap, else the next in turn. `blocks` is not empty.
+    async fn block_slot(&self) -> tokio::sync::MutexGuard<'_, Option<Conn>> {
+        for s in &self.blocks {
+            if let Ok(g) = s.try_lock() {
+                return g;
+            }
+        }
+        let k = self.next_block.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % self.blocks.len();
+        self.blocks[k].lock().await
     }
 
     /// A VSPC connection: an idle one if there is one (round robin), else the next in turn.
@@ -1071,6 +1094,29 @@ impl WrpcClient {
         self.call_on(self.vspc_slot().await, Wire::Borsh { frame: Box::new(frame) }, timeout, cap, parse).await
     }
 
+    /// A block with its transactions over the Borsh endpoint, on a connection of its own ([`WrpcClient::block_slot`]). It
+    /// is bounded and judged as a small call: at most [`SMALL_CALL_MAX_BYTES`], within [`SMALL_CALL_TIMEOUT`], and a
+    /// timeout counts against the node. Its answer is under half the bytes of the JSON one
+    /// (`docs/ops/indexer.md`, *Borsh windows*).
+    async fn block_borsh(&self, hash: Hash32) -> Result<Option<(kaspa_consensus_core::block::Block, Origin)>, RpcError> {
+        let parse = |r: Reply<'_>| match r {
+            Reply::Borsh { body, .. } => borsh::decode_block(body).map_err(RpcError::Decode),
+            Reply::Json(_) => Err(RpcError::Decode("a JSON answer to a Borsh request".into())),
+        };
+        let wire = Wire::Borsh { frame: Box::new(move |id| borsh::block_request(id, hash)) };
+        let (timeout, cap) = (self.cfg.request_timeout.min(SMALL_CALL_TIMEOUT), SMALL_CALL_MAX_BYTES.min(self.cfg.max_message_bytes));
+        let r = self.call_on(self.block_slot().await, wire, timeout, cap, parse).await;
+        if matches!(r, Err(RpcError::Timeout(_))) {
+            judge::timed_out(&self.cfg.url, &self.node_in_use());
+        }
+        match r {
+            Ok(b) => Ok(Some((b, Origin::PRIMARY))),
+            // Only "unknown" means it does not know the block. Another node error proves nothing.
+            Err(e) if e.is_unknown_block() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// A small call: at most [`SMALL_CALL_MAX_BYTES`], within [`SMALL_CALL_TIMEOUT`] (or the request
     /// timeout, if shorter). These are the calls a follower at the tip makes at every step (the
     /// sink, the DAG info, a header, a lane proof): a node must not hold them for the request
@@ -1237,6 +1283,9 @@ impl ChainSource for WrpcClient {
     }
 
     async fn block(&self, hash: Hash32, txs: bool) -> Result<Option<(kaspa_consensus_core::block::Block, Origin)>, RpcError> {
+        if txs && !self.blocks.is_empty() {
+            return self.block_borsh(hash).await;
+        }
         let params = serde_json::json!({ "hash": hash.to_hex(), "includeTransactions": txs });
         match self.call::<kaspa_rpc_core::GetBlockResponse>("getBlock", params).await {
             Ok(r) => kaspa_consensus_core::block::Block::try_from(r.block)
@@ -1313,6 +1362,84 @@ mod tests {
         assert!(RpcError::Node("Block 0101 not found".into()).is_unknown_block());
         assert!(!RpcError::Transport("cannot find header x".into()).is_unknown_block());
         server.abort();
+    }
+
+    /// A node's Borsh endpoint that serves one block, `block`, with its transactions, and knows no other. It counts the
+    /// requests it answered.
+    async fn borsh_block_node(
+        block: kaspa_rpc_core::RpcBlock,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>, tokio::task::JoinHandle<()>) {
+        use borsh::{BorshDeserialize, BorshSerialize};
+        use kaspa_rpc_core::api::ops::RpcApiOps;
+        use workflow_serializer::prelude::{Deserializer, Serializer};
+        let known = block.header.hash;
+        let mut answer = vec![];
+        Serializer::serialize(&kaspa_rpc_core::GetBlockResponse { block }, &mut answer).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = served.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((s, _)) = listener.accept().await else { return };
+                let (answer, count) = (answer.clone(), count.clone());
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(s).await else { return };
+                    while let Some(Ok(Message::Binary(frame))) = ws.next().await {
+                        let mut r = &frame[..];
+                        let (id, op) = <(Option<u64>, RpcApiOps) as BorshDeserialize>::deserialize(&mut r).unwrap();
+                        let inner = <Vec<u8> as BorshDeserialize>::deserialize(&mut r).unwrap();
+                        let req = <kaspa_rpc_core::GetBlockRequest as Deserializer>::deserialize(&mut inner.as_slice()).unwrap();
+                        assert_eq!((op, req.include_transactions), (RpcApiOps::GetBlock, true));
+                        let mut out = vec![];
+                        if req.hash == known {
+                            BorshSerialize::serialize(&(id, 0u8, Some(op)), &mut out).unwrap();
+                            out.push(1);
+                            BorshSerialize::serialize(&answer, &mut out).unwrap();
+                        } else {
+                            BorshSerialize::serialize(&(id, 1u8, Option::<RpcApiOps>::None), &mut out).unwrap();
+                            BorshSerialize::serialize(&13u8, &mut out).unwrap();
+                            BorshSerialize::serialize(&format!("cannot find header {}", req.hash), &mut out).unwrap();
+                        }
+                        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if ws.send(Message::binary(out)).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (format!("ws://{addr}"), served, server)
+    }
+
+    /// With a Borsh endpoint known, a block asked for with its transactions (a merged block of the chain proofs)
+    /// travels over it: the block arrives whole, an unknown one is `None`, and the small calls stay JSON. With no Borsh
+    /// endpoint it stays JSON.
+    #[tokio::test]
+    async fn blocks_with_their_transactions_travel_over_borsh() {
+        let recorded: serde_json::Value = serde_json::from_str(crate::rpc::proof::tests::TN10).unwrap();
+        let merged: kaspa_rpc_core::RpcBlock = serde_json::from_value(recorded["mergedBlock"].clone()).unwrap();
+        let known = Hash32(merged.header.hash.as_bytes());
+        let txs = merged.transactions.len();
+        let (borsh_url, served, borsh_server) = borsh_block_node(merged).await;
+        let (url, server) = fake_node().await;
+        let mut cfg = WrpcConfig::new(url.clone());
+        cfg.vspc_connections = 1;
+        cfg.small_connections = 2;
+        cfg.borsh_url = Some(borsh_url);
+        let c = WrpcClient::new(cfg);
+        let (b, from) = c.block(known, true).await.unwrap().expect("the node knows it");
+        assert_eq!((Hash32(b.header.hash.as_bytes()), b.transactions.len(), from), (known, txs, super::Origin::PRIMARY));
+        assert_eq!(kaspa_consensus_core::merkle::calc_hash_merkle_root(b.transactions.iter()), b.header.hash_merkle_root);
+        assert!(c.block(Hash32([9; 32]), true).await.unwrap().is_none(), "an unknown block over Borsh");
+        assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(c.block_blue_score(Hash32([1; 32])).await.unwrap(), Some(7), "a header alone stays JSON");
+        // No Borsh endpoint: the JSON node is asked (and this one does not know the hash).
+        let json_only = WrpcClient::new(WrpcConfig::new(url));
+        assert!(matches!(json_only.block(Hash32([4; 32]), true).await, Err(RpcError::Node(m)) if m.contains("Method not found")));
+        assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 2);
+        server.abort();
+        borsh_server.abort();
     }
 
     /// How a node answers `getSeqCommitLaneProof`.
