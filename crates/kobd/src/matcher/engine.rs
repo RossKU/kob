@@ -283,6 +283,13 @@ pub struct Prepared {
     pub accounting: Accounting,
     /// The engine's validation result, when validation is on.
     pub validation: Option<Validation>,
+    /// Whether the transaction carries optional work only (§3.6).
+    ///
+    /// It is true when every order it spends belongs to a work unit that was neither urgent nor
+    /// overdue in this tick, so the weighted selection could have left it out. Only such
+    /// transactions move the share (`super::select::StepTally`). It is false when the selection is
+    /// off, and when the tick could not classify the units.
+    pub optional: bool,
 }
 
 impl Prepared {
@@ -1035,6 +1042,7 @@ impl<'a> Tick<'a> {
                         signed,
                         accounting: acct,
                         validation,
+                        optional: false,
                     }));
                 }
                 Err(e) => {
@@ -1257,16 +1265,7 @@ pub fn tick_with(inp: &TickInput, cfg: &EngineConfig, families: &Families, signe
     let mut report = TickReport::default();
     let started = Instant::now();
     let tick_deadline = (cfg.tick_budget_ms > 0).then(|| started + Duration::from_millis(cfg.tick_budget_ms));
-    // No order with hostile numbers reaches the planner. It is quarantined with the reason.
-    let mut by_id: BTreeMap<CovId, ListedOrder> = BTreeMap::new();
-    for o in &inp.orders {
-        match crate::sanity::check(&o.order.state) {
-            Ok(()) => {
-                by_id.insert(o.id(), o.clone());
-            }
-            Err(why) => report.quarantined.push((o.id(), why)),
-        }
-    }
+    let by_id = sane_view(inp, Some(&mut report.quarantined));
     let mut pool: Vec<KeyUtxo> = inp.funding.clone();
     // Largest first; deterministic.
     pool.sort_by(|a, b| {
@@ -1306,12 +1305,15 @@ pub fn tick_with(inp: &TickInput, cfg: &EngineConfig, families: &Families, signe
     };
     let mut step = 0usize;
     let mut out_of_time = false;
+    let start_excluded = cfg.select.filter(|s| !s.samples()).map(|_| tk.excluded.clone());
+    let mut optional_orders: Option<BTreeSet<CovId>> = None;
     match cfg.select.filter(|s| s.samples()).and_then(|sel| select_units(&mut tk, &sel, &mut report)) {
         // The reference: every unit of the view in one transaction sequence.
         None => out_of_time = run_batches(&mut tk, &mut report, &mut step),
         // Weighted selection: each unit planned in transactions of its own, mandatory units first,
         // then the sample.
-        Some(groups) => {
+        Some((groups, optional)) => {
+            optional_orders = Some(optional);
             let several = groups.len() > 1;
             let all: BTreeSet<CovId> = groups.iter().flatten().copied().collect();
             for g in groups {
@@ -1331,12 +1333,46 @@ pub fn tick_with(inp: &TickInput, cfg: &EngineConfig, families: &Families, signe
             tk.scope = None;
         }
     }
+    // At a share of 1 the units are classified after the reference has planned, from the view the
+    // tick started with. The plan is then exactly the reference's.
+    if let (Some(sel), Some(excluded)) = (cfg.select, start_excluded) {
+        let view = sane_view(inp, None);
+        optional_orders = classify_units(&tk, &view, &excluded, sel.max_defer_daa)
+            .map(|units| units.iter().filter(|(_, mandatory)| !mandatory).flat_map(|(w, _)| unit_members(&view, w)).collect());
+    }
+    if let Some(optional) = &optional_orders {
+        for p in &mut report.prepared {
+            let spent = p.plan.spent_ids();
+            p.optional = !spent.is_empty() && spent.is_subset(optional);
+        }
+    }
     if out_of_time {
         if let Some(k) = tk.by_id.values().find_map(book_key) {
             report.skipped.push((k, "tick budget exhausted; the rest is planned next tick".into()));
         }
     }
     report
+}
+
+/// The orders of the input that pass the sanity gate, by id.
+///
+/// No order with hostile numbers reaches the planner. Each one that fails is quarantined with the
+/// reason, into `quarantined` when given.
+fn sane_view(inp: &TickInput, mut quarantined: Option<&mut Vec<(CovId, String)>>) -> BTreeMap<CovId, ListedOrder> {
+    let mut by_id: BTreeMap<CovId, ListedOrder> = BTreeMap::new();
+    for o in &inp.orders {
+        match crate::sanity::check(&o.order.state) {
+            Ok(()) => {
+                by_id.insert(o.id(), o.clone());
+            }
+            Err(why) => {
+                if let Some(q) = quarantined.as_deref_mut() {
+                    q.push((o.id(), why));
+                }
+            }
+        }
+    }
+    by_id
 }
 
 /// The tokens an order belongs to, both of them for a pair order.
@@ -1355,17 +1391,62 @@ fn order_tokens(o: &ListedOrder) -> Vec<[u8; 32]> {
 /// replacement with probability proportional to `(profit per byte)^alpha` ([`super::select`]).
 /// The orders of the units left out sit out the tick.
 ///
-/// Returns the order sets of the units to plan, in planning order. Returns None, the reference,
-/// when the view has no unit or its planning panicked.
-fn select_units(tk: &mut Tick, sel: &TickSelect, report: &mut TickReport) -> Option<Vec<BTreeSet<CovId>>> {
+/// Returns the order sets of the units to plan, in planning order, and the orders of the optional
+/// units it took. Returns None, the reference, when the view has no unit or its planning panicked.
+fn select_units(tk: &mut Tick, sel: &TickSelect, report: &mut TickReport) -> Option<(Vec<BTreeSet<CovId>>, BTreeSet<CovId>)> {
+    let classified = classify_units(tk, &tk.by_id, &tk.excluded, sel.max_defer_daa)?;
+    let mandatory: Vec<&WorkUnit> = classified.iter().filter(|(_, m)| *m).map(|(w, _)| w).collect();
+    let optional: Vec<&WorkUnit> = classified.iter().filter(|(_, m)| !*m).map(|(w, _)| w).collect();
+    let mut rng = sel.rng();
+    let k = super::select::take_count(sel.share(), optional.len(), &mut rng);
+    let rates: Vec<f64> = optional.iter().map(|w| super::select::rate(w.profit, w.bytes)).collect();
+    let picks = super::select::sample(&super::select::weights(&rates, sel.alpha()), k, &mut rng);
+    let mut planned: Vec<&WorkUnit> = mandatory.clone();
+    planned.extend(picks.iter().map(|&i| optional[i]));
+    let mut rep = SelectionReport {
+        units: classified.len(),
+        mandatory: mandatory.len(),
+        overdue: mandatory.iter().filter(|w| !w.urgent).count(),
+        optional: optional.len(),
+        taken: picks.len(),
+        planned: planned.iter().map(|w| w.tokens.clone()).collect(),
+        deferred: vec![],
+        crossable: classified.iter().flat_map(|(w, _)| w.orders.iter().copied()).collect(),
+    };
+    let groups: Vec<BTreeSet<CovId>> = planned.iter().map(|w| unit_members(&tk.by_id, w)).collect();
+    let taken: BTreeSet<CovId> = picks.iter().flat_map(|&i| unit_members(&tk.by_id, optional[i])).collect();
+    let mut left: BTreeSet<CovId> = BTreeSet::new();
+    for (i, w) in optional.iter().enumerate() {
+        if !picks.contains(&i) {
+            rep.deferred.extend(w.orders.iter().copied());
+            left.extend(unit_members(&tk.by_id, w));
+        }
+    }
+    tk.excluded.extend(left);
+    report.selection = Some(rep);
+    Some((groups, taken))
+}
+
+/// The work units of a view, each with whether it is mandatory in this tick (§3.6).
+///
+/// A unit is mandatory when it holds class 1 or class 2 work, or a crossing visible for
+/// `max_defer_daa`. The age counts from the runner's history (`EngineConfig::select_since`), else
+/// from the listing of the unit's crossings. Returns None when the view has no unit or computing
+/// them panicked.
+fn classify_units(
+    tk: &Tick,
+    by_id: &BTreeMap<CovId, ListedOrder>,
+    excluded: &BTreeSet<CovId>,
+    max_defer_daa: u64,
+) -> Option<Vec<(WorkUnit, bool)>> {
     let deadline = tk.plan_deadline();
     let units: Vec<WorkUnit> = {
         let none = BTreeSet::new();
         let bi = BatchInput {
-            by_id: &tk.by_id,
+            by_id,
             lock_time: tk.lock,
             utc: tk.inp.clock.utc,
-            excluded: &tk.excluded,
+            excluded,
             unaccepted: &none,
             families: &tk.fams,
             max_bytes: u64::MAX,
@@ -1381,52 +1462,34 @@ fn select_units(tk: &mut Tick, sel: &TickSelect, report: &mut TickReport) -> Opt
         return None;
     }
     let now = tk.inp.clock.daa;
-    // Since when the unit's oldest crossable order has waited. That is the runner's history, else
-    // the listing of its crossings.
+    // Since when the unit's oldest crossable order has waited.
     let since = |w: &WorkUnit| -> u64 {
         match &tk.cfg.select_since {
             Some(h) => w.orders.iter().map(|id| h.get(id).copied().unwrap_or(now).min(now)).min().unwrap_or(now),
             None => w.since,
         }
     };
-    let overdue = |w: &WorkUnit| since(w).saturating_add(sel.max_defer_daa) <= now;
-    let (mandatory, optional): (Vec<&WorkUnit>, Vec<&WorkUnit>) = units.iter().partition(|w| w.urgent || overdue(w));
-    let mut rng = sel.rng();
-    let k = super::select::take_count(sel.share(), optional.len(), &mut rng);
-    let rates: Vec<f64> = optional.iter().map(|w| super::select::rate(w.profit, w.bytes)).collect();
-    let picks = super::select::sample(&super::select::weights(&rates, sel.alpha()), k, &mut rng);
-    let mut planned: Vec<&WorkUnit> = mandatory.clone();
-    planned.extend(picks.iter().map(|&i| optional[i]));
-    let mut rep = SelectionReport {
-        units: units.len(),
-        mandatory: mandatory.len(),
-        overdue: mandatory.iter().filter(|w| !w.urgent).count(),
-        optional: optional.len(),
-        taken: picks.len(),
-        planned: planned.iter().map(|w| w.tokens.clone()).collect(),
-        deferred: vec![],
-        crossable: units.iter().flat_map(|w| w.orders.iter().copied()).collect(),
-    };
-    let members = |w: &WorkUnit| -> BTreeSet<CovId> {
-        tk.by_id
-            .values()
-            .filter(|o| {
-                let t = order_tokens(o);
-                !t.is_empty() && t.iter().all(|x| w.tokens.contains(x))
+    Some(
+        units
+            .into_iter()
+            .map(|w| {
+                let mandatory = w.urgent || since(&w).saturating_add(max_defer_daa) <= now;
+                (w, mandatory)
             })
-            .map(|o| o.id())
-            .collect()
-    };
-    let groups: Vec<BTreeSet<CovId>> = planned.iter().map(|w| members(w)).collect();
-    for (i, w) in optional.iter().enumerate() {
-        if !picks.contains(&i) {
-            rep.deferred.extend(w.orders.iter().copied());
-            let out = members(w);
-            tk.excluded.extend(out);
-        }
-    }
-    report.selection = Some(rep);
-    Some(groups)
+            .collect(),
+    )
+}
+
+/// The orders of a work unit: every order of the view whose tokens all belong to it.
+fn unit_members(by_id: &BTreeMap<CovId, ListedOrder>, w: &WorkUnit) -> BTreeSet<CovId> {
+    by_id
+        .values()
+        .filter(|o| {
+            let t = order_tokens(o);
+            !t.is_empty() && t.iter().all(|x| w.tokens.contains(x))
+        })
+        .map(|o| o.id())
+        .collect()
 }
 
 /// Plans, builds and applies the tick's transactions until nothing more crosses in the scope.

@@ -485,6 +485,32 @@ async fn a_lost_race_lowers_the_share_and_the_bound_still_plans_the_crossing() {
     assert!(m.contains("kob_select_units_total"), "{m}");
 }
 
+/// A race lost on mandatory work (an IOC's batch, which every executor builds) leaves the share at 1 and counts no lost
+/// step, while the conflict itself is still counted.
+#[tokio::test]
+async fn a_lost_race_on_mandatory_work_leaves_the_share_at_one() {
+    use kobd::matcher::select::SelectConfig;
+    let node = MockNode::new(NOW + 5);
+    node.0.lock().unwrap().submit_replies.push_back(Err("output ab:0 already spent by transaction cd in the mempool".into()));
+    let mut ib = bid(1, P260, T3);
+    ib.tif = TIF_IOC;
+    let b = book(vec![fresh(l_bid(1, ib, 5 * WHOLE)), l_ask(2, ask(2, P250, 5 * WHOLE, T3))]);
+    let cfg = RunConfig {
+        roles: M,
+        select: SelectConfig { enabled: true, seed: Some(9), ..SelectConfig::default() },
+        ..RunConfig::default()
+    };
+    let mut r = Runner::new(node.clone(), ViewSource(b), Box::new(signer()), cfg);
+    let rep = r.step().await.unwrap();
+    assert_eq!(rep.built.len(), 1);
+    assert_eq!(rep.conflicts.len(), 1);
+    assert_eq!((r.selector.share_match, r.selector.lost_match), (1.0, 0.0));
+    let m = kobd::matcher::run::metrics_text(&r, &rep);
+    for line in ["kob_select_lost_steps_match_total 0", "kob_select_share_match 1", "kob_matcher_conflicts_total 1"] {
+        assert!(m.contains(line), "{line}: {m}");
+    }
+}
+
 /// A mempool double spend that names the operator's own funding coin (a transaction this process
 /// does not track holds it) backs off no order: the coin is set aside and the next step plans the
 /// same crossing over the other coin.

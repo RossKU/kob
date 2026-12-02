@@ -917,19 +917,35 @@ by default) and a weighted random sample of the others: a unit is drawn with pro
 byte (to the power `--select-alpha`, default 1), without replacement, until it holds its *share* of them. The units it
 leaves sit out the tick; another executor usually takes them meanwhile, and none waits past the bound, after which every
 executor plans it. The share is the executor's estimate of its fair share, one over the executors racing for the work,
-from the fraction of its own transactions that lose races: 1 while it loses none (alone, it plans exactly as the reference
-planner, every unit in one transaction sequence), about one half against one other executor, one third against two, never
-below `--select-min-share` (0.1). While it samples, each unit goes in transactions of its own, so a lost race costs that
-unit alone. Inside a unit nothing is random: priority classes, price → tip → age and every user guarantee are the reference
-planner's. The keepers sample their due kills, refunds and closes the same way (weight: tip per byte), with their own share;
-a job due for the bound is built by every keeper. `--no-weighted-select` turns it off (deterministic, as before);
-`--select-seed` fixes the random source (otherwise seeded from OS randomness).
+from the fraction of its transactions of *optional* work that lose races: 1 while it loses none (alone, it plans exactly as
+the reference planner, every unit in one transaction sequence), about one half against one other executor, one third
+against two, never below `--select-min-share` (0.1). While it samples, each unit goes in transactions of its own, so a lost
+race costs that unit alone. Inside a unit nothing is random: priority classes, price → tip → age and every user guarantee
+are the reference planner's. The keepers sample their due kills, refunds and closes the same way (weight: tip per byte),
+with their own share; a job due for the bound is built by every keeper, and so is a sweep. `--no-weighted-select` turns it
+off (deterministic, as before); `--select-seed` fixes the random source (otherwise seeded from OS randomness).
+
+Only optional work moves the share. A matcher transaction counts when every order it spends belongs to a unit that is
+neither mandatory nor overdue in that tick; a keeper job counts when it was sampled (not overdue, not a sweep). The x402
+facilitator's intent executions are not keeper jobs and never count. A race lost on mandatory work leaves the share alone:
+every executor builds that work whatever its share, so the loss says nothing about the share the others take. A step that
+sent only mandatory work changes nothing. This holds at a share of 1 too, where a race lost on optional work is how a rival
+shows at all: the executor tells the units apart after it has planned the tick, from the view the tick started with, so its
+plan stays exactly the reference planner's. That costs one standalone allocation of the view per tick while the selection
+is on. A transaction restored from the journal at a start counts as mandatory, since its origin is not kept. The log line
+`lost a race` says `optional=true` or `false`.
+
+Mandatory work is raced by design. Every executor builds it in the same tick, so with `n` executors each mandatory
+transaction is refused at the other `n − 1`, on every node each of them submits to. The selection does not remove these
+refusals: class 1 and class 2 work must go in the first batch after it is visible, and the starvation bound must hold. On
+TN10 with two executors, whose work was almost all mandatory, that came to about 0.2 to 0.3 refused submissions a second per
+executor and node.
 
 Keep several funding UTXOs while competing (`--funding-target-utxos` at least the number of units a tick usually takes): the
 transactions of a tick spend them in turn, and one funded only by the change of another unit's transaction is lost with it.
 
 On a simulated race (`crates/kobd/tests/matcher_select.rs`; six token books, 200 one-second ticks) the share of
-transactions lost to races falls from 50 % to 15 % with two executors, from 67 % to 25 % with three and from 80 % to 41 %
+transactions lost to races falls from 50 % to 15 % with two executors, from 67 % to 28 % with three and from 80 % to 39 %
 with five; the fills inside lost transactions by about four fifths; the mean time to a fill rises by a quarter to a half of
 a tick, and no crossing waits longer than the bound (plus the tick at which a new order is listed but not yet fillable).
 
@@ -1717,11 +1733,11 @@ cannot be read counts as present (paused, with a warning).
 | `kob_operator_low_funds`, `kob_matcher_funding_total_sompi` | 1 / below N days of fees |
 | `kob_matcher_rejected_total` | increasing (a stale plan or a bug: investigate the logs) |
 | `kob_matcher_conflicts_total` | a sharp rise (a faster competitor; consider the fee rate) |
-| `kob_select_share_match`, `kob_select_share_keep` | the share of the optional work the matcher (the keepers) takes per tick: 1 alone, about `1 / n` against `n − 1` competitors; at `--select-min-share` for long: an executor that takes everything competes for the same books |
+| `kob_select_share_match`, `kob_select_share_keep` | the share of the optional work the matcher (the keepers) takes per tick: 1 alone, about `1 / n` against `n − 1` competitors. Only races on optional work move it. At `--select-min-share` for long: races on optional work keep being lost, to more competitors than the floor makes room for, to one that takes all the optional work, or to makers who cancel or requote the same orders. It does not show races on mandatory work: those count in `kob_matcher_conflicts_total` only, so a share of 1 with rising conflicts means the races are on mandatory work |
 | `kob_select_taken_total`, `kob_select_deferred_total`, `kob_select_overdue_total`, `kob_select_units_total`, `kob_select_sampled_ticks_total` | the matcher's selection: units drawn, left for later, taken by every executor at the starvation bound, judged; ticks that sampled. A rising `overdue` share: the executors leave too much (lower `--select-max-defer-daa`) |
 | `kob_select_keeper_taken_total`, `kob_select_keeper_deferred_total`, `kob_select_keeper_overdue_total` | the same for the keepers' due jobs |
 | `kob_select_ceded_total` | orders this executor left for later that another transaction took first: races not run (the proxy of the collisions avoided) |
-| `kob_select_lost_steps_match_total`, `kob_select_lost_steps_keep_total`, `kob_select_enabled` | steps that lost a race; 1 while the selection is on |
+| `kob_select_lost_steps_match_total`, `kob_select_lost_steps_keep_total`, `kob_select_enabled` | steps in which a transaction of optional work (a sampled keeper job) lost a race, the only losses that lower the share; 1 while the selection is on |
 | `kob_matcher_pending_txs`, `kob_matcher_oldest_pending_seconds` | the transactions waiting for acceptance and how long the oldest has waited: above 0 for minutes / above 300 s (a node holds it, nothing mines it: a low fee rate under pressure, or a node that does not relay). It stays counted until a block accepts it or the node refuses it (*Pending transactions* below) |
 | `kob_matcher_dropped_total` | rising: transactions the node refused when they were checked again, or races lost; the log names each (`refused when checked again`) |
 | `kob_matcher_resend_dropped_total` | rising: pending transactions not sent again because they would no longer be valid (a day order's deadline, an order's expiry, a maintenance sale's stale price, a journal entry too old to send blindly; *Pending transactions* below); the log names each (`is not sent again`) |

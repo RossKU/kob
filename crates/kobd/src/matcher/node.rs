@@ -1211,6 +1211,7 @@ mod tests {
             deadline: None,
             resend_until: None,
             retired: None,
+            optional: false,
         };
         tr.txs.insert(t.txid, t);
         let at = 1_000 + tr.cfg.pending_timeout;

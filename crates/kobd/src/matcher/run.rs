@@ -30,7 +30,7 @@ use super::book::{outpoint, utc_now, Clock, CovId, ListedOrder, MemoryBook, Orde
 use super::engine::{tick as matcher_tick, EngineConfig, TickInput};
 use super::family::Families;
 use super::node::{NodeApi, RpcError, SubmitOutcome};
-use super::select::{Role, SelectConfig, Selector};
+use super::select::{Role, SelectConfig, Selector, StepTally};
 use super::submit::{ResendClock, Tracked, Tracker, TrackerConfig};
 use super::wallet::{address_of, p2pk_spk_string, Signer};
 use crate::keepers::{tick_with_subsidy as keeper_tick, JobKind, KeeperConfig, KeeperInput, SubsidyAllowance, SubsidyBudget};
@@ -1516,7 +1516,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
             return;
         }
         let kind = t.kind.clone();
-        let (fee, fee_rate) = (t.fee, t.fee_rate);
+        let (fee, fee_rate, optional) = (t.fee, t.fee_rate, t.optional);
         self.source.watch(txid);
         // Write-ahead (`super::journal`). A kill between here and the node's answer leaves the
         // entry for the next start to settle.
@@ -1532,7 +1532,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 rep.submitted.push(txid);
             }
             SubmitOutcome::DoubleSpend | SubmitOutcome::MissingInput => {
-                tracing::info!(txid = %kob_protocol::json::to_hex(&txid), ?outcome, "lost a race; backing off");
+                tracing::info!(txid = %kob_protocol::json::to_hex(&txid), ?outcome, optional, "lost a race; backing off");
                 rep.conflicts.push(txid);
             }
             SubmitOutcome::Unknown => {
@@ -1656,12 +1656,17 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
         }
         // A pending transaction whose order input the book no longer lists lost its race: its other
         // orders are free again.
+        // Only optional work moves the share (`super::select::StepTally`).
         let listed = listed_outpoints(&book.orders);
-        let mut match_lost = 0usize;
-        for txid in self.tracker.drop_lost(&self.node, &listed, daa).await {
-            tracing::info!(txid = %kob_protocol::json::to_hex(&txid), "lost a race (an input was spent by another transaction); dropped");
+        let mut match_tally = StepTally::default();
+        for (txid, optional) in self.tracker.drop_lost(&self.node, &listed, daa).await {
+            tracing::info!(
+                txid = %kob_protocol::json::to_hex(&txid),
+                optional,
+                "lost a race (an input was spent by another transaction); dropped"
+            );
             rep.conflicts.push(txid);
-            match_lost += 1;
+            match_tally.lost(optional);
         }
         self.watch_ceded(&listed, daa);
         self.refresh_fees().await;
@@ -1735,7 +1740,6 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 st.deferred += s.optional.saturating_sub(s.taken) as u64;
                 self.defer(&book.orders, &s.deferred, daa);
             }
-            let mut match_sent = 0usize;
             for (id, why) in &report.quarantined {
                 tracing::error!(order = %kob_protocol::json::to_hex(id), %why, "order quarantined: left out of the matcher's book");
                 if why == super::engine::PLANNING_PANICKED
@@ -1818,15 +1822,16 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                     deadline,
                     resend_until,
                     retired: None,
+                    optional: p.optional,
                 };
                 let spent_ids = t.orders.clone();
                 self.tracker.note_topups(t.txid, topup_inputs(&p));
                 self.send(t, daa, &mut rep).await;
                 if rep.conflicts.last() == Some(&p.txid()) {
-                    match_lost += 1;
+                    match_tally.lost(p.optional);
                 }
                 if rep.submitted.last() == Some(&p.txid()) {
-                    match_sent += 1;
+                    match_tally.sent(p.optional);
                     self.ceded_watch.retain(|id, _| !spent_ids.contains(id));
                 }
                 if rep.submitted.last() == Some(&p.txid()) && !p.plan.kept.is_empty() {
@@ -1839,7 +1844,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 }
             }
             spent = self.reserved_or_spent();
-            self.selector.observe(Role::Match, match_lost, match_sent);
+            self.selector.observe_tally(Role::Match, match_tally);
         }
 
         if self.cfg.roles.keeper {
@@ -1919,7 +1924,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 st.keeper_overdue += report.overdue as u64;
                 self.defer(&inp.orders, &report.deferred, daa);
             }
-            let (mut keep_lost, mut keep_sent) = (0usize, 0usize);
+            let mut keep_tally = StepTally::default();
             // Bounded retry of jobs that failed to build, with a growing backoff per order
             // outpoint. A new outpoint starts over.
             for (_, op) in &report.failed {
@@ -1957,15 +1962,16 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                     deadline: None,
                     resend_until: None,
                     retired: None,
+                    optional: j.optional,
                 };
                 let txid = t.txid;
                 self.send(t, daa, &mut rep).await;
                 let sent = rep.submitted.last() == Some(&txid);
                 if rep.conflicts.last() == Some(&txid) {
-                    keep_lost += 1;
+                    keep_tally.lost(j.optional);
                 }
                 if sent {
-                    keep_sent += 1;
+                    keep_tally.sent(j.optional);
                     self.ceded_watch.remove(&j.order);
                 }
                 // A submit without a verdict may still be accepted, so its subsidy counts against
@@ -2000,7 +2006,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                     self.keeper_inflight.insert(txid, f);
                 }
             }
-            self.selector.observe(Role::Keep, keep_lost, keep_sent);
+            self.selector.observe_tally(Role::Keep, keep_tally);
         }
 
         if self.cfg.roles.keeper && self.cfg.keeper.release_locks {
@@ -2065,6 +2071,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 deadline: None,
                 resend_until: None,
                 retired: None,
+                optional: false,
             };
             let txid = t.txid;
             self.send(t, daa, rep).await;
@@ -2171,6 +2178,7 @@ impl<N: NodeApi, S: BookSource> Runner<N, S> {
                 deadline,
                 resend_until,
                 retired: None,
+                optional: false,
             };
             self.send(t, daa, rep).await;
         }
@@ -2694,12 +2702,12 @@ pub fn metrics_text<N: NodeApi, S: BookSource>(r: &Runner<N, S>, rep: &StepRepor
     );
     g(
         "kob_select_lost_steps_match_total",
-        "Matcher steps that lost a race (each halves the matcher's share).",
+        "Matcher steps in which a transaction of optional work lost a race (only these lower the matcher's share).",
         st.lost_steps_match.to_string(),
     );
     g(
         "kob_select_lost_steps_keep_total",
-        "Keeper steps that lost a race (each halves the keepers' share).",
+        "Keeper steps in which a sampled job lost a race (only these lower the keepers' share).",
         st.lost_steps_keep.to_string(),
     );
     s

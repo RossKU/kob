@@ -168,6 +168,7 @@ fn tracked(j: &Job) -> Tracked {
         deadline: None,
         resend_until: None,
         retired: None,
+        optional: false,
     }
 }
 

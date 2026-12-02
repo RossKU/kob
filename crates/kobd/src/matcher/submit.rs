@@ -172,6 +172,13 @@ pub struct Tracked {
     /// A mempool may still hold the transaction. The chain then shows it and it is followed to the
     /// end like any other. After that score it is forgotten ([`Tracker::forget_retired`]).
     pub retired: Option<u64>,
+    /// Whether the transaction carries work the weighted selection could have left out in the tick
+    /// that built it: an optional matcher unit or a sampled keeper job (`docs/spec/matcher.md`
+    /// §3.6).
+    ///
+    /// Only such transactions move the share ([`super::select::StepTally`]). The journal does not
+    /// keep it, so a transaction restored at a start counts as mandatory.
+    pub optional: bool,
 }
 
 /// What a resend is checked against ([`Tracker::stale`]).
@@ -902,7 +909,7 @@ impl Tracker {
     /// a transaction the node cannot tell about are left to the timeout.
     ///
     /// Returns the dropped transactions.
-    pub async fn drop_lost<N: NodeApi>(&mut self, node: &N, listed: &BTreeSet<Outpoint>, daa: u64) -> Vec<[u8; 32]> {
+    pub async fn drop_lost<N: NodeApi>(&mut self, node: &N, listed: &BTreeSet<Outpoint>, daa: u64) -> Vec<([u8; 32], bool)> {
         let now: BTreeSet<[u8; 32]> = self
             .txs
             .values()
@@ -914,15 +921,16 @@ impl Tracker {
         for txid in seen_twice {
             let Some(t) = self.txs.get(&txid) else { continue };
             if let Some(gone) = missing_owners(node, t).await {
+                let optional = t.optional;
                 self.txs.remove(&txid);
                 self.checked.remove(&txid);
                 self.conflicts += 1;
                 self.dropped_total += 1;
                 self.back_off(&gone, daa);
-                dropped.push(txid);
+                dropped.push((txid, optional));
             }
         }
-        self.lost = now.into_iter().filter(|k| !dropped.contains(k)).collect();
+        self.lost = now.into_iter().filter(|k| !dropped.iter().any(|(d, _)| d == k)).collect();
         dropped
     }
 
@@ -1131,6 +1139,7 @@ mod tests {
             deadline: None,
             resend_until: None,
             retired: None,
+            optional: false,
         }
     }
 

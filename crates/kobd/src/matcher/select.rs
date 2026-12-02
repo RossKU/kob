@@ -18,10 +18,11 @@
 //!   ([`sample`]). The units it leaves wait for the next tick, when another executor has usually
 //!   taken them.
 //! - The share is the fair share `1 / n̂` of the work, where `n̂` is the number of executors racing
-//!   for it. The executor estimates `n̂` from the share of its own transactions that lose races
-//!   ([`Selector::observe`], [`fair_share`]). The share starts at 1 and returns to 1 once the
-//!   losses stop, and a lone executor then plans exactly as the reference planner does. It never
-//!   falls below `min_share`.
+//!   for it. The executor estimates `n̂` from the share of its transactions of optional work that
+//!   lose races ([`Selector::observe`], [`fair_share`]). Mandatory work does not count, because
+//!   every executor builds it whatever its share ([`StepTally`]). The share starts at 1 and
+//!   returns to 1 once the losses stop, and a lone executor then plans exactly as the reference
+//!   planner does. It never falls below `min_share`.
 //!
 //! Nothing inside a unit is random. Its priority classes, price → tip → age, netting and routing
 //! are the reference planner's, so a selected unit is planned exactly as the reference planner
@@ -247,10 +248,39 @@ pub struct SelectStats {
     /// Orders this executor left for later that another transaction took before it did. It is a
     /// proxy of the collisions avoided: the races it did not run.
     pub ceded: u64,
-    /// Matcher steps that lost a race.
+    /// Matcher steps in which a transaction of optional work lost a race.
     pub lost_steps_match: u64,
-    /// Keeper steps that lost a race.
+    /// Keeper steps in which a sampled job lost a race.
     pub lost_steps_keep: u64,
+}
+
+/// The outcomes of one step of a role that the share follows ([`Selector::observe_tally`]).
+///
+/// Only transactions of optional work count: for the matcher a unit that was neither urgent nor
+/// overdue, for the keepers a sampled job. Every executor builds mandatory work whatever its share,
+/// so a race lost on it says nothing about the share the rivals take. [`fair_share`] assumes that
+/// a loss happens only on work the executor chose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepTally {
+    /// Transactions of optional work that lost a race.
+    pub lost: usize,
+    /// Transactions of optional work taken into the mempool.
+    pub sent: usize,
+}
+
+impl StepTally {
+    /// Counts a transaction that lost a race. Only optional work counts.
+    pub fn lost(&mut self, optional: bool) {
+        if optional {
+            self.lost += 1;
+        }
+    }
+    /// Counts a transaction taken into the mempool. Only optional work counts.
+    pub fn sent(&mut self, optional: bool) {
+        if optional {
+            self.sent += 1;
+        }
+    }
 }
 
 impl Selector {
@@ -306,13 +336,13 @@ impl Selector {
         }
     }
 
-    /// Records what a step of `role` saw: `lost` transactions that lost a race (refused as a
-    /// double spend or missing input, or dropped because another transaction spent an input), and
-    /// `sent` taken into the mempool.
+    /// Records what a step of `role` saw on optional work: `lost` transactions that lost a race
+    /// (refused as a double spend or missing input, or dropped because another transaction spent an
+    /// input), and `sent` taken into the mempool.
     ///
     /// The lost fraction of the step enters the moving average of the role, and the share becomes
     /// the fair share that average implies ([`fair_share`]), never below `min_share`. A step that
-    /// submitted nothing changes nothing.
+    /// submitted no optional work changes nothing. The runner counts with [`StepTally`].
     pub fn observe(&mut self, role: Role, lost: usize, sent: usize) {
         if !self.cfg.enabled || lost + sent == 0 {
             return;
@@ -332,6 +362,11 @@ impl Selector {
             }
         }
     }
+
+    /// [`Selector::observe`] with the optional outcomes of a step.
+    pub fn observe_tally(&mut self, role: Role, tally: StepTally) {
+        self.observe(role, tally.lost, tally.sent);
+    }
 }
 
 /// Below this average lost fraction the executor counts as alone: share 1, the reference planner.
@@ -347,8 +382,9 @@ pub const ALONE_LOST_FRACTION: f64 = 0.02;
 /// and the fair share `1 / n = s / (s + λ)`.
 ///
 /// Two executors settle at one half each, three at one third, and a lone executor (no losses) at
-/// one. Against an executor that takes everything the loss stays at one half whatever the share,
-/// and the share falls to `min_share`.
+/// one. Against an executor that takes all the optional work the loss stays at one half whatever
+/// the share, and the share falls to `min_share`. The loss counts optional work only
+/// ([`StepTally`]), since mandatory work is built by every executor whatever the share.
 pub fn fair_share(s: f64, lost: f64) -> f64 {
     if !lost.is_finite() || lost < ALONE_LOST_FRACTION {
         return 1.0;
@@ -650,5 +686,73 @@ mod tests {
         };
         assert_eq!(a, b);
         assert!(Selector::new(SelectConfig::default()).tick(Role::Match).is_none(), "off by default in the library");
+    }
+
+    /// Mandatory outcomes leave the share and the average alone. A step of mandatory work only
+    /// changes nothing, a mixed step counts its optional transactions only, and optional losses
+    /// still lower the share.
+    #[test]
+    fn only_optional_outcomes_move_the_share() {
+        let mut s = Selector::new(SelectConfig { enabled: true, seed: Some(1), ..SelectConfig::default() });
+        for _ in 0..40 {
+            let mut t = StepTally::default();
+            t.lost(false);
+            t.lost(false);
+            t.sent(false);
+            assert_eq!(t, StepTally::default());
+            s.observe_tally(Role::Match, t);
+            s.observe_tally(Role::Keep, t);
+        }
+        assert_eq!((s.share_match, s.lost_match, s.share_keep, s.lost_keep), (1.0, 0.0, 1.0, 0.0));
+        assert_eq!((s.stats.lost_steps_match, s.stats.lost_steps_keep), (0, 0));
+        // Mandatory losses beside an optional transaction that went through: nothing lost.
+        let mut mixed = StepTally::default();
+        for _ in 0..5 {
+            mixed.lost(false);
+        }
+        mixed.sent(true);
+        s.observe_tally(Role::Match, mixed);
+        assert_eq!((s.share_match, s.lost_match), (1.0, 0.0));
+        // An optional loss is how a rival shows at all, at share 1 too.
+        let mut lost = StepTally::default();
+        lost.lost(true);
+        lost.sent(false);
+        s.observe_tally(Role::Match, lost);
+        assert!(s.share_match < 1.0, "{}", s.share_match);
+        assert_eq!(s.stats.lost_steps_match, 1);
+        assert_eq!(s.share_keep, 1.0, "the roles keep their own shares");
+    }
+
+    /// Two executors that both build every unit, because all of it is mandatory, lose about half
+    /// of their transactions and keep share 1. Counted as optional, the same races would push both
+    /// to the floor.
+    #[test]
+    fn a_race_on_mandatory_work_keeps_the_share_at_one() {
+        let run = |optional: bool| {
+            let cfg = SelectConfig { enabled: true, seed: Some(9), ..SelectConfig::default() };
+            let mut execs = [Selector::new(cfg.clone()), Selector::new(cfg)];
+            let mut rng = StdRng::seed_from_u64(3);
+            let (mut lost, mut sent, mut share_sum) = (0usize, 0usize, 0.0f64);
+            for _ in 0..200 {
+                let winner = rng.gen_range(0..2usize);
+                for (i, e) in execs.iter_mut().enumerate() {
+                    let mut t = StepTally::default();
+                    if i == winner {
+                        t.sent(optional);
+                        sent += 1;
+                    } else {
+                        t.lost(optional);
+                        lost += 1;
+                    }
+                    e.observe_tally(Role::Match, t);
+                    share_sum += e.share_match;
+                }
+            }
+            assert_eq!(lost, sent, "one of two loses every race");
+            share_sum / 400.0
+        };
+        assert_eq!(run(false), 1.0);
+        let counted = run(true);
+        assert!(counted < 0.3, "mean share {counted}");
     }
 }

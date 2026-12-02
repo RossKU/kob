@@ -317,6 +317,12 @@ pub struct Job {
     pub subsidy: u64,
     /// Outpoints the transaction spends.
     pub spends: BTreeSet<Outpoint>,
+    /// Whether the weighted selection could have left the job out in this tick: a kill, refund or
+    /// close due for less than `max_defer_daa` (`docs/spec/matcher.md` §3.6).
+    ///
+    /// Only such jobs move the keepers' share (`crate::matcher::select::StepTally`). An overdue
+    /// job and a sweep are false, and so is every job when the selection is off.
+    pub optional: bool,
 }
 
 /// Snapshot the keepers work on.
@@ -853,7 +859,7 @@ pub fn reprice(
         }
         let spends = spends_of(&built);
         let subsidy = if profit < 0 { profit.unsigned_abs() } else { 0 };
-        return Ok(Job { kind, order, action, built, signed, validation, profit, subsidy, spends });
+        return Ok(Job { kind, order, action, built, signed, validation, profit, subsidy, spends, optional: false });
     }
     Err(format!("no rate above {above} fits the fee cap"))
 }
@@ -919,15 +925,24 @@ fn spends_of(built: &BuiltTx) -> BTreeSet<Outpoint> {
 /// expectation are drawn without replacement. A job due longer is built by every keeper (the
 /// starvation bound). The probability is proportional to `(tip per byte)^alpha`, as in Kaspa's
 /// template selection ([`crate::matcher::select`]). The due jobs may be many (one per order), so they
-/// are drawn with [`crate::matcher::select::sample_keyed`], in `O(n log n)`. Returns the orders whose
-/// jobs wait for the next tick.
-fn select_jobs(orders: &[&ListedOrder], inp: &KeeperInput, cfg: &KeeperConfig, report: &mut KeeperReport) -> BTreeSet<CovId> {
+/// are drawn with [`crate::matcher::select::sample_keyed`], in `O(n log n)`.
+///
+/// Returns the orders whose jobs wait for the next tick, and the orders whose jobs the selection
+/// could have left out ([`Job::optional`]): the sample's, or at a share of 1 every job the sample
+/// would choose from. A share of 1 changes neither the jobs nor the report.
+fn select_jobs(
+    orders: &[&ListedOrder],
+    inp: &KeeperInput,
+    cfg: &KeeperConfig,
+    report: &mut KeeperReport,
+) -> (BTreeSet<CovId>, BTreeSet<CovId>) {
     use crate::matcher::candidate::{redeem_len, INPUT_BYTES, OUTPUT_BYTES};
-    let Some(sel) = cfg.select.filter(|s| s.samples()) else { return BTreeSet::new() };
+    let Some(sel) = cfg.select else { return (BTreeSet::new(), BTreeSet::new()) };
     if !cfg.refund {
-        return BTreeSet::new();
+        return (BTreeSet::new(), BTreeSet::new());
     }
     let daa = inp.clock.daa;
+    let mut overdue = 0usize;
     let mut optional: Vec<(CovId, f64)> = vec![];
     for o in orders {
         let id = o.id();
@@ -944,12 +959,16 @@ fn select_jobs(orders: &[&ListedOrder], inp: &KeeperInput, cfg: &KeeperConfig, r
             continue;
         }
         if daa >= due.saturating_add(sel.max_defer_daa) {
-            report.overdue += 1;
+            overdue += 1;
             continue;
         }
         let bytes = INPUT_BYTES + redeem_len(o.order.state.template_id()) + OUTPUT_BYTES;
         optional.push((id, crate::matcher::select::rate(tip.saturating_sub(refund_fee_floor(o, cfg)), bytes)));
     }
+    if !sel.samples() {
+        return (BTreeSet::new(), optional.iter().map(|(id, _)| *id).collect());
+    }
+    report.overdue += overdue;
     let mut rng = sel.rng();
     let k = crate::matcher::select::take_count(sel.share(), optional.len(), &mut rng);
     let rates: Vec<f64> = optional.iter().map(|x| x.1).collect();
@@ -958,8 +977,9 @@ fn select_jobs(orders: &[&ListedOrder], inp: &KeeperInput, cfg: &KeeperConfig, r
     report.sampled = optional.len();
     report.taken = picks.len();
     let out: BTreeSet<CovId> = optional.iter().enumerate().filter(|(i, _)| !picks.contains(i)).map(|(_, (id, _))| *id).collect();
+    let taken: BTreeSet<CovId> = picks.iter().map(|&i| optional[i].0).collect();
     report.deferred = out.iter().copied().collect();
-    out
+    (out, taken)
 }
 
 /// Plans, builds, signs and validates every keeper job of a snapshot.
@@ -994,7 +1014,7 @@ pub fn tick_with_subsidy(inp: &KeeperInput, cfg: &KeeperConfig, signer: &dyn Sig
         Some((k, due)) => (0u8, k, due, o.id()),
         None => (1u8, JobKind::Sweep, 0, o.id()),
     });
-    let deferred = select_jobs(&orders, inp, cfg, &mut report);
+    let (deferred, optional) = select_jobs(&orders, inp, cfg, &mut report);
     for o in orders {
         if report.jobs.len() >= cfg.max_jobs {
             break;
@@ -1003,6 +1023,8 @@ pub fn tick_with_subsidy(inp: &KeeperInput, cfg: &KeeperConfig, signer: &dyn Sig
         if inp.excluded.contains(&id) || inp.excluded_outpoints.contains(&outpoint(&o.order.utxo)) || deferred.contains(&id) {
             continue;
         }
+        // A sweep is never sampled, even of an order whose refund the sample took.
+        let sampled = |kind: JobKind| kind != JobKind::Sweep && optional.contains(&id);
         // a curve has no refund, kill or close: it rests until sold out or cancelled by its maker
         if matches!(o.order.state, AnyState::KobCurveAsk(_)) {
             continue;
@@ -1099,7 +1121,18 @@ pub fn tick_with_subsidy(inp: &KeeperInput, cfg: &KeeperConfig, signer: &dyn Sig
             let spends = spends_of(&built);
             let subsidy = if profit < 0 { profit.unsigned_abs() } else { 0 };
             allowance.take(subsidy);
-            report.jobs.push(Job { kind, order: id, action: a, built, signed, validation, profit, subsidy, spends });
+            report.jobs.push(Job {
+                kind,
+                order: id,
+                action: a,
+                built,
+                signed,
+                validation,
+                profit,
+                subsidy,
+                spends,
+                optional: sampled(kind),
+            });
             continue;
         }
         crate::fee::set_rate(&mut action, rates.plain);
@@ -1147,7 +1180,18 @@ pub fn tick_with_subsidy(inp: &KeeperInput, cfg: &KeeperConfig, signer: &dyn Sig
                     pool.pop_front();
                 }
                 let spends = spends_of(&built);
-                report.jobs.push(Job { kind, order: id, action, built, signed, validation, profit, subsidy: 0, spends });
+                report.jobs.push(Job {
+                    kind,
+                    order: id,
+                    action,
+                    built,
+                    signed,
+                    validation,
+                    profit,
+                    subsidy: 0,
+                    spends,
+                    optional: sampled(kind),
+                });
             }
             Err(e) if starved => {
                 report.skipped.push((id, format!("{}: no funding coin left in this tick ({e})", kind.name())));

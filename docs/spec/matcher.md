@@ -651,6 +651,9 @@ The reference executor mirrors it (`crates/kobd/src/matcher/select.rs`):
   triggered stops: §3.1 requires them in the first batch after they become visible), and a unit holding an order that has
   been crossable (in a unit's standalone allocation) for `max_defer_daa` DAA (default 30, 3 s; `--select-max-defer-daa`):
   the **starvation bound**. An order nobody takes within the bound is taken by every executor, deterministically.
+  Mandatory work is raced by design: with `n` executors each mandatory transaction is refused at the other `n − 1`, on
+  every node each of them submits to. The TN10 soak, with two executors and almost only mandatory work, measured about 0.2
+  to 0.3 refused submissions a second per executor and node.
 - **Sampling.** Of the other units the executor takes `share · m` in expectation (`m` units; the fraction rounded at
   random), drawn without replacement with probability proportional to their weights (the `MutatingTreeSelector` draw).
   The units it does not draw sit out the tick: another executor usually takes them meanwhile, and the others wait for
@@ -664,18 +667,28 @@ The reference executor mirrors it (`crates/kobd/src/matcher/select.rs`):
   legs' fee, not a transaction's envelope and funding alone) is then planned over the planned units together, as the
   reference planner combines them; without that pass such crossings would wait for as long as the executor samples.
 - **The share** is the executor's fair share `1 / n̂` of the work, `n̂` the number of executors racing for it, estimated
-  from the fraction of its own transactions that lose races (a moving average `L`): with `K` other executors taking a unit
-  it takes, `K` about Poisson with mean `λ = (n − 1)·share`, it loses that unit with probability `1 − (1 − e^−λ) / λ`; the
-  observed `L` gives `λ`, and the new share is `share / (share + λ)`. It starts at 1 and stays 1 while `L` is below 2 %: a
-  lone executor plans exactly as the reference planner, in one transaction sequence (Kaspa's `TakeAllSelector`). Two
-  executors settle near one half, three near one third; never below `min_share` (default 0.1; `--select-min-share`).
+  from the fraction of its transactions of optional work that lose races (a moving average `L`): with `K` other executors
+  taking a unit it takes, `K` about Poisson with mean `λ = (n − 1)·share`, it loses that unit with probability
+  `1 − (1 − e^−λ) / λ`; the observed `L` gives `λ`, and the new share is `share / (share + λ)`. It starts at 1 and stays 1
+  while `L` is below 2 %: a lone executor plans exactly as the reference planner, in one transaction sequence (Kaspa's
+  `TakeAllSelector`). Two executors settle near one half, three near one third; never below `min_share` (default 0.1;
+  `--select-min-share`).
+- **What the share counts.** A transaction counts when every order it spends belongs to a unit that is neither mandatory
+  nor overdue in its tick (a keeper job: when it was sampled). A race lost on mandatory work does not count: every
+  executor builds that work whatever its share, while the model above assumes a loss only on a unit the executor chose. A
+  step that submitted no optional work leaves `L` and the share as they are. At a share of 1, where a lost optional race is
+  how a rival shows at all, the units are classified after the tick is planned, from the view it started with, so the plan
+  stays the reference planner's. A transaction restored from the journal at a start counts as mandatory. A share at
+  `min_share` therefore shows races lost on optional work, to more executors than `min_share` makes room for, to one
+  that takes all the optional work, or to other spenders of the same orders (a maker's cancel); it does not show races on
+  mandatory work.
 - **Random source.** Per executor, seeded from OS randomness (`--select-seed` for a reproducible run); each tick gets its
   own seed, so a tick is reproducible from it.
 - **Keepers.** Kills, refunds and closes are each their own transaction: the keepers sample the jobs due for less than
   `max_defer_daa` the same way (weight: refund tip less the fee floor, per byte, to the power `alpha`), with their own
   share; a job due for `max_defer_daa` is built by every keeper. Sweeps (the operator's own orders) are never sampled. An
   x402 intent execution is not sampled: its keeper is the facilitator the payer chose and its order choice is the payer's
-  best price (`x402-swap-and-pay.md`).
+  best price (`x402-swap-and-pay.md`). Only sampled jobs move the keepers' share.
 
 Measured on a simulated race (`crates/kobd/tests/matcher_select.rs`, `weighted_selection_cuts_the_races_between_executors`:
 six token books, a new crossing on each with probability 35 % per one-second tick, 200 ticks, every executor planning the
@@ -683,13 +696,13 @@ same view and the node taking the first transaction that spends an input):
 
 | Executors | Lost transactions, reference → weighted | Fills in lost transactions | Mean latency (ticks) | Longest wait |
 |---|---|---|---|---|
-| 2 | 50.0 % → 15.0 % | 828 → 176 | 1.00 → 1.26 | 10 → 40 DAA |
-| 3 | 66.7 % → 25.1 % | 1,604 → 296 | 1.00 → 1.29 | 10 → 40 DAA |
-| 5 | 80.0 % → 41.2 % | 3,272 → 716 | 1.00 → 1.56 | 10 → 40 DAA |
+| 2 | 50.0 % → 15.1 % | 828 → 168 | 1.00 → 1.25 | 10 → 40 DAA |
+| 3 | 66.7 % → 28.4 % | 1,604 → 370 | 1.00 → 1.44 | 10 → 40 DAA |
+| 5 | 80.0 % → 39.2 % | 3,272 → 612 | 1.00 → 1.42 | 10 → 40 DAA |
 
 The longest wait is the starvation bound (30 DAA) plus the tick at which a new order is listed but not yet fillable.
-With `alpha = 3` (Kaspa's exponent) every executor prefers the same best units: five executors lose 61 % of their
-transactions instead of 41 % (`explore_selection_parameters`).
+With `alpha = 3` (Kaspa's exponent) every executor prefers the same best units: five executors lose 50 % of their
+transactions instead of 39 % (`explore_selection_parameters`).
 
 ---
 

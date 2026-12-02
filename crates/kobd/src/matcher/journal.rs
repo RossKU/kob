@@ -156,6 +156,8 @@ impl Entry {
             deadline: self.deadline,
             resend_until: self.resend_until,
             retired: self.retired,
+            // The journal does not keep the origin, so a restored transaction counts as mandatory.
+            optional: false,
         })
     }
 }
@@ -386,6 +388,8 @@ mod tests {
             deadline: (n == 3).then_some(1_790_000_000),
             resend_until: (n == 3).then_some(5_000),
             retired: None,
+            // Built from optional work. The journal does not keep that.
+            optional: n == 3,
         }
     }
 
@@ -418,7 +422,8 @@ mod tests {
         let (j, r) = Journal::open(&p).unwrap();
         assert_eq!(r.skipped, 1);
         let back: Vec<Tracked> = r.txs.iter().map(|(t, _)| t.clone()).collect();
-        let want = |t: &Tracked| Tracked { accepted: None, unconfirmed: true, ..t.clone() };
+        // A restored transaction counts as mandatory: its origin is not known.
+        let want = |t: &Tracked| Tracked { accepted: None, unconfirmed: true, optional: false, ..t.clone() };
         assert_eq!(back, vec![want(&a), want(&c)]);
         assert!(r.txs.iter().all(|(_, job)| job.is_none()));
         assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 2, "compacted: one line per live entry");

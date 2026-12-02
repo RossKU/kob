@@ -14,6 +14,8 @@
 //!   is always planned, and a planned unit's fills are exactly the reference planner's fills of
 //!   that unit alone.
 //! * A seed reproduces the tick (matcher and keepers); different seeds select differently.
+//! * The share follows optional work only: races on mandatory work (class 1, overdue keeper jobs,
+//!   sweeps) leave it alone, races on optional work set it.
 //!
 //! `KOB_SELECT_DEBUG=1` prints every simulated tick (the selection, the orders waiting for 30 DAA
 //! or more, the transactions); `explore_selection_parameters` (ignored) measures the exponent, the
@@ -31,7 +33,7 @@ use kobd::keepers::{tick as keeper_tick, KeeperConfig, KeeperInput};
 use kobd::matcher::book::{Clock, CovId, ListedOrder, Outpoint};
 use kobd::matcher::engine::{tick, EngineConfig, TickInput, TickReport};
 use kobd::matcher::family::Families;
-use kobd::matcher::select::{Role, SelectConfig, Selector, TickSelect, PPM};
+use kobd::matcher::select::{Role, SelectConfig, Selector, StepTally, TickSelect, PPM};
 use kobd::matcher::wallet::LocalKeys;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
@@ -136,15 +138,19 @@ impl World {
     }
 
     /// A crossing on token `t`: an ask and a bid of the same size, at spreads that differ from crossing to crossing (the
-    /// units' weights differ).
-    fn cross(&mut self, t: [u8; 32]) {
+    /// units' weights differ). An urgent crossing's ask is an IOC, which makes its unit mandatory.
+    fn cross(&mut self, t: [u8; 32], urgent: bool) {
         let whole = self.rng.gen_range(1..=6i64);
         // every crossing pays its own transaction (a thin one would wait for company, whatever the selection)
         let spread = self.rng.gen_range(5..=40i64) * 1_000_000;
         let (a, b) = (self.next, self.next + 1);
         self.next += 2;
         let maker = (a % 30 + 1) as u8;
-        let ask_o = at(retoken(l_ask(a, ask(maker, P250, whole * WHOLE, T3)), t), self.daa);
+        let mut ask_state = ask(maker, P250, whole * WHOLE, T3);
+        if urgent {
+            ask_state.tif = TIF_IOC;
+        }
+        let ask_o = at(retoken(l_ask(a, ask_state), t), self.daa);
         let bid_o = at(retoken(l_bid(b, bid(maker + 1, P250 + spread, T3), whole * WHOLE), t), self.daa);
         for o in [ask_o, bid_o] {
             self.born.insert(o.id(), self.daa);
@@ -168,6 +174,8 @@ struct Race {
     /// Σ of the executors' shares after each tick, and the count (the mean share).
     share_sum: f64,
     shares: u64,
+    /// The lowest share of any executor after any tick (1 when the selection never sampled).
+    share_min: f64,
 }
 
 impl Race {
@@ -177,6 +185,18 @@ impl Race {
     fn mean_latency_ticks(&self) -> f64 {
         self.latency_sum as f64 / self.filled.max(1) as f64 / TICK_DAA as f64
     }
+    fn mean_share(&self) -> f64 {
+        self.share_sum / self.shares.max(1) as f64
+    }
+}
+
+/// What an executor's share follows in a race.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Count {
+    /// The runner's rule: the outcomes of optional work only.
+    Optional,
+    /// Every outcome, mandatory work included (a counterfactual for comparison).
+    Every,
 }
 
 fn select_for(e: &mut Exec, rng: &mut StdRng) -> Option<TickSelect> {
@@ -194,6 +214,23 @@ fn race(n: usize, mode: Mode, tokens: u8, ticks: u64, p_new: u32, seed: u64) -> 
 }
 
 fn race_with(n: usize, mode: Mode, sc: &SelectConfig, tokens: u8, ticks: u64, p_new: u32, seed: u64) -> Race {
+    race_mixed(n, mode, sc, tokens, 0, Count::Optional, ticks, p_new, seed)
+}
+
+/// [`race_with`] where the crossings of the first `urgent` tokens hold an IOC (their units are mandatory), and the shares
+/// follow the outcomes `count` names.
+#[allow(clippy::too_many_arguments)]
+fn race_mixed(
+    n: usize,
+    mode: Mode,
+    sc: &SelectConfig,
+    tokens: u8,
+    urgent: u8,
+    count: Count,
+    ticks: u64,
+    p_new: u32,
+    seed: u64,
+) -> Race {
     let mut world = World::new(seed);
     let mut execs: Vec<Exec> = (0..n)
         .map(|i| Exec {
@@ -203,11 +240,11 @@ fn race_with(n: usize, mode: Mode, sc: &SelectConfig, tokens: u8, ticks: u64, p_
         })
         .collect();
     let mut srng = StdRng::seed_from_u64(seed ^ 0xabcdef);
-    let mut out = Race::default();
+    let mut out = Race { share_min: 1.0, ..Race::default() };
     for t in 0..ticks {
         for k in 0..tokens {
             if world.rng.gen_range(0..100) < p_new {
-                world.cross(tok(k));
+                world.cross(tok(k), k < urgent);
             }
         }
         let view: Vec<ListedOrder> = world.by_id.values().cloned().collect();
@@ -254,22 +291,22 @@ fn race_with(n: usize, mode: Mode, sc: &SelectConfig, tokens: u8, ticks: u64, p_
         sent.shuffle(&mut world.rng);
         let mut spent: BTreeSet<Outpoint> = BTreeSet::new();
         let mut accepted: BTreeSet<[u8; 32]> = BTreeSet::new();
-        let mut lost = vec![0usize; n];
-        let mut took = vec![0usize; n];
+        let mut tally = vec![StepTally::default(); n];
         for (i, txs) in sent {
             for p in txs {
                 out.submitted += 1;
+                let counted = p.optional || count == Count::Every;
                 let ins: Vec<Outpoint> = p.signed.tx.inputs.iter().map(|x| (x.transaction_id, x.index)).collect();
                 let orphan = p.parent.is_some_and(|q| !accepted.contains(&q));
                 if orphan || ins.iter().any(|o| spent.contains(o)) {
                     out.lost += 1;
                     out.lost_fills += p.plan.fills.len() as u64;
-                    lost[i] += 1;
+                    tally[i].lost(counted);
                     continue;
                 }
                 spent.extend(ins);
                 accepted.insert(p.txid());
-                took[i] += 1;
+                tally[i].sent(counted);
                 for f in &p.plan.fills {
                     world.filled.entry(f.cand.id).or_insert(world.daa);
                 }
@@ -286,10 +323,11 @@ fn race_with(n: usize, mode: Mode, sc: &SelectConfig, tokens: u8, ticks: u64, p_
             }
         }
         for (i, e) in execs.iter_mut().enumerate() {
-            e.selector.observe(Role::Match, lost[i], took[i]);
+            e.selector.observe_tally(Role::Match, tally[i]);
             if mode == Mode::Weighted {
                 out.share_sum += e.selector.share_match;
                 out.shares += 1;
+                out.share_min = out.share_min.min(e.selector.share_match);
             }
         }
         world.daa += TICK_DAA;
@@ -581,4 +619,158 @@ fn crossings_that_pay_a_transaction_only_together_are_filled_when_the_selection_
             assert_eq!(fills(&r), both, "seed {seed}, share {share_ppm} ppm: {:?}", r.selection);
         }
     }
+}
+
+/// Two executors whose work is all mandatory (every crossing holds an IOC) build every unit whatever their share and lose
+/// about half of their transactions. Those races do not move the share: both keep 1, the reference planner. Counting every
+/// outcome instead pushes both far down although neither takes more than the other.
+#[test]
+fn races_on_mandatory_work_leave_the_share_at_one() {
+    let sc = SelectConfig::default();
+    let r = race_mixed(2, Mode::Weighted, &sc, 4, 4, Count::Optional, 120, 35, 31);
+    show("2 executors, mandatory work only", &r);
+    assert!(r.lost_ratio() > 0.35 && r.lost_ratio() < 0.65, "both build every unit: {r:?}");
+    assert_eq!(r.share_min, 1.0, "{r:?}");
+    let every = race_mixed(2, Mode::Weighted, &sc, 4, 4, Count::Every, 120, 35, 31);
+    show("2 executors, mandatory work, every outcome", &every);
+    assert!(every.mean_share() < 0.5, "{every:?}");
+}
+
+/// Two executors over optional work only settle near one half each, as the fair share of two.
+#[test]
+fn two_executors_on_optional_work_settle_near_one_half() {
+    let r = race(2, Mode::Weighted, 6, 200, 35, 11);
+    show("2 executors, optional work only", &r);
+    assert!(r.mean_share() > 0.3 && r.mean_share() < 0.7, "{r:?}");
+}
+
+/// Mandatory and optional work together: the races on the optional units still lower the share from 1, and the races on
+/// the mandatory units do not push it below the fair share of the optional ones. Counting every outcome lowers it further.
+#[test]
+fn only_the_races_on_optional_work_move_the_share() {
+    let sc = SelectConfig::default();
+    let mixed = race_mixed(2, Mode::Weighted, &sc, 6, 3, Count::Optional, 200, 35, 11);
+    show("2 executors, half mandatory", &mixed);
+    assert!(mixed.mean_share() < 0.9, "optional races are seen: {mixed:?}");
+    assert!(mixed.mean_share() > 0.3, "mandatory races are not: {mixed:?}");
+    let every = race_mixed(2, Mode::Weighted, &sc, 6, 3, Count::Every, 200, 35, 11);
+    show("2 executors, half mandatory, every outcome", &every);
+    assert!(every.mean_share() + 0.1 < mixed.mean_share(), "{every:?} vs {mixed:?}");
+}
+
+/// Each transaction says whether it carries optional work only: the IOC's unit never, a sampled resting unit always, and
+/// at a share of 1 the one reference transaction only when the view holds no mandatory unit.
+#[test]
+fn transactions_say_whether_they_carry_optional_work() {
+    let daa = NOW;
+    let ioc_tok = tok(9);
+    for seed in 0..6u64 {
+        let r = tick_at(mixed(daa), daa, Some(TickSelect { seed, share_ppm: PPM / 4, ..TickSelect::default() }));
+        for p in &r.prepared {
+            let ioc =
+                p.plan.fills.iter().any(|f| mixed(daa).iter().any(|o| o.id() == f.cand.id && o.order.state.token_cov_id() == ioc_tok));
+            assert_eq!(p.optional, !ioc, "seed {seed}");
+        }
+    }
+    let one = Some(TickSelect { seed: 1, share_ppm: PPM, ..TickSelect::default() });
+    let r = tick_at(mixed(daa), daa, one);
+    assert_eq!(r.prepared.len(), 1);
+    assert!(!r.prepared[0].optional, "the IOC's unit shares the transaction");
+    let resting: Vec<ListedOrder> = mixed(daa).into_iter().filter(|o| o.order.state.token_cov_id() != ioc_tok).collect();
+    let r = tick_at(resting.clone(), daa, one);
+    assert_eq!(r.prepared.len(), 1);
+    assert!(r.prepared[0].optional);
+    // listed 40 DAA ago: past the starvation bound, so mandatory
+    let late: Vec<ListedOrder> = resting.iter().cloned().map(|o| at(o, daa - 40)).collect();
+    assert!(tick_at(late, daa, one).prepared.iter().all(|p| !p.optional));
+    // the selection off: nothing is optional
+    assert!(tick_at(resting, daa, None).prepared.iter().all(|p| !p.optional));
+}
+
+/// A share of 1 plans exactly what the reference planner plans, transaction for transaction: telling optional work from
+/// mandatory work there changes no plan.
+#[test]
+fn a_share_of_one_plans_exactly_what_the_reference_plans() {
+    let daa = NOW;
+    let resting: Vec<ListedOrder> = mixed(daa).into_iter().filter(|o| o.order.state.token_cov_id() != tok(9)).collect();
+    let late: Vec<ListedOrder> = resting.iter().cloned().map(|o| at(o, daa - 40)).collect();
+    for view in [mixed(daa), resting, late] {
+        // one input for both ticks: the same funding coin
+        let inp =
+            TickInput { orders: view, clock: Clock { daa, utc: UTC }, funding: vec![funding(500 * KAS)], excluded: BTreeSet::new() };
+        let run = |select: Option<TickSelect>| {
+            tick(&inp, &EngineConfig { select, ..EngineConfig::default() }, &Families::default(), &signer())
+        };
+        let reference = run(None);
+        let one = run(Some(TickSelect { seed: 5, share_ppm: PPM, ..TickSelect::default() }));
+        assert!(!reference.prepared.is_empty());
+        let txs = |r: &TickReport| r.prepared.iter().map(|p| (p.txid(), p.parent, p.plan.fills.len())).collect::<Vec<_>>();
+        assert_eq!(txs(&one), txs(&reference));
+        assert!(one.selection.is_none(), "a share of 1 does not sample");
+    }
+}
+
+/// The keepers: only a sampled kill, refund or close moves the keepers' share. An overdue job and a sweep are built by
+/// every keeper, and a race lost on them leaves the share at 1. At a share of 1 the jobs the sample would choose from count.
+#[test]
+fn only_sampled_keeper_jobs_move_the_keepers_share() {
+    use kobd::keepers::JobKind;
+    let daa = NOW;
+    let mut orders = vec![];
+    for k in 0..6u32 {
+        let mut a = ask(1, P250, 2 * WHOLE, T3);
+        // due 5 DAA ago (optional) for the first five, 100 DAA ago (overdue) for the last
+        a.expiry_daa = if k < 5 { (daa - 5) as i64 } else { (daa - 100) as i64 };
+        orders.push(listed(cid(300 + k), AnyState::KobAsk(a), CARRIER, 1_000));
+    }
+    // the operator's own order holding a stray: a sweep
+    let mut own = l_ask(320, ask(MATCHER, P250, 5 * WHOLE, T3));
+    own.strays = vec![custody(3 * WHOLE, cid(320), 1_500)];
+    orders.push(own);
+    let keep = |seed: u64, share_ppm: u32| {
+        let cfg = KeeperConfig {
+            sweep_own_strays: true,
+            select: Some(TickSelect { seed, share_ppm, ..TickSelect::default() }),
+            ..KeeperConfig::default()
+        };
+        let inp = KeeperInput {
+            orders: orders.clone(),
+            clock: Clock { daa, utc: UTC },
+            funding: vec![funding(20 * KAS)],
+            excluded: BTreeSet::new(),
+            excluded_outpoints: BTreeSet::new(),
+            known_unprofitable: BTreeSet::new(),
+        };
+        keeper_tick(&inp, &cfg, &signer())
+    };
+    let mandatory = |j: &kobd::keepers::Job| j.order == cid(305) || j.kind == JobKind::Sweep;
+    for seed in 0..6u64 {
+        let r = keep(seed, PPM * 2 / 5);
+        assert!(r.jobs.iter().any(|j| j.kind == JobKind::Sweep) && r.jobs.iter().any(|j| j.order == cid(305)), "{:?}", r.skipped);
+        for j in &r.jobs {
+            assert_eq!(j.optional, !mandatory(j), "{:?} {}", j.kind, j.order[0]);
+        }
+    }
+    let all = keep(0, PPM);
+    assert_eq!(all.jobs.len(), 7, "{:?}", all.skipped);
+    assert_eq!((all.sampled, all.overdue, all.taken), (0, 0, 0), "a share of 1 reports no sample");
+    for j in &all.jobs {
+        assert_eq!(j.optional, !mandatory(j), "{:?} {}", j.kind, j.order[0]);
+    }
+    // every job lost: the mandatory ones leave the share at 1, the sampled ones lower it
+    let mut s = Selector::new(SelectConfig { enabled: true, seed: Some(2), ..SelectConfig::default() });
+    for _ in 0..20 {
+        let mut t = StepTally::default();
+        for j in all.jobs.iter().filter(|j| mandatory(j)) {
+            t.lost(j.optional);
+        }
+        s.observe_tally(Role::Keep, t);
+    }
+    assert_eq!(s.share_keep, 1.0);
+    let mut t = StepTally::default();
+    for j in &all.jobs {
+        t.lost(j.optional);
+    }
+    s.observe_tally(Role::Keep, t);
+    assert!(s.share_keep < 1.0);
 }
