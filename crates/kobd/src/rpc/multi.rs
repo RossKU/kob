@@ -282,6 +282,8 @@ pub struct NodeStatus {
     pub cross_check: bool,
     /// Windows fetched from it at once.
     pub connections: usize,
+    /// Connections this process holds open to it now, of every client (`rpc::idle`).
+    pub open_connections: usize,
     /// Windows fetched now.
     pub in_flight: u64,
     /// Windows fetched successfully.
@@ -800,6 +802,7 @@ impl NodeBoard {
                     };
                     let wait = p.backoff_until.map(|t| t.saturating_duration_since(now)).unwrap_or_default();
                     s.backoff_secs = wait.as_secs();
+                    s.open_connections = super::idle::open_connections(&self.entries[i]);
                     s.bytes_per_sec = p.ewma_bps.map(|b| b as u64);
                     let bench = p.bench_until.map(|t| t.saturating_duration_since(now)).unwrap_or_default();
                     // Rounded up, so a benched node never shows 0 s left.

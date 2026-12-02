@@ -679,11 +679,19 @@ node serves JSON at `.../wrpc/json`.
 
 Health: `nodes` lists every node (`role`, `state` `ok` / `backoff` / `benched` / `dropped`, windows, chain blocks,
 transactions, bytes, `bytes_per_sec`, timeouts, `out_of_sync`, `lies`, `dropped_reason`, `hedged`, `benched`, `bench_secs`,
-`bench_reason`, `submits_ok` / `submits_failed`), plus
+`bench_reason`, `submits_ok` / `submits_failed`, `open_connections`), plus
 `untrusted_windows_total`, `untrusted_blocks_total`, `confirmed_blocks_total` (chain blocks compared with the primary's
 copy) and `lies_total`; metrics `kob_indexer_node_*{node=...}`. Health, metrics and logs show a node as
 `scheme://host:port` only: user name, password, path and query are left out (`/...` marks a removed path or query), so a
 node's credentials never reach these public routes.
+
+**Connections per node.** The client of one node holds at most 8 connections for the small calls (one at the tip, up to 8
+while the chain proofs of a batch overlap) plus `fetch_parallel` (that node's `connections`) for the windows when it is
+above 1. With several nodes the primary has a second client for the acceptance data, 8 + 4 more. So an indexer holds at most
+`8 + fetch_parallel` connections to a single node, and `20 + fetch_parallel` to the primary of several. A connection that
+nothing used for **60 s** is closed, so a follower at the tip keeps about one per node it polls. `/v1/health` shows
+`open_node_connections` (the whole process) and `nodes[].open_connections` (per node, with several nodes); metrics
+`kob_open_node_connections` and `kob_indexer_node_open_connections{node=...}`.
 
 #### Processing capacity: CPU per transaction (the 3,000 tx/s benchmark)
 

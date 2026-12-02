@@ -242,6 +242,9 @@ pub async fn health(State(app): State<Arc<App>>) -> ApiResult {
         o.insert("min_order_value_sompi".into(), json!(app.state.min_order_value_sompi.to_string()));
         o.insert("counters".into(), json!(counters));
         o.insert("history_from".into(), json!(history_from));
+        // Every node connection of the process: the indexer's, the matcher's and the x402
+        // facilitator's (`rpc::idle`). Per node it is `nodes[].open_connections`.
+        o.insert("open_node_connections".into(), json!(crate::rpc::idle::open_connections_total()));
         // Which build answers: the crate version, the commit it was built from (null when the
         // build did not say), and the KOB1 payload version it reads and writes. See
         // `docs/ops/release.md`, section 7.
@@ -313,7 +316,12 @@ async fn health_counters(app: &Arc<App>, lean: bool) -> (Option<reads::Counters>
 pub async fn metrics(State(app): State<Arc<App>>) -> ApiResult {
     // The series of the indexer, then those of the Executor runner (`kobd --executor`).
     let snap = app.state.health.snapshot();
-    let text = snap.metrics_text() + &snap.executor_metrics + &read_budget_metrics(&app);
+    let open = format!(
+        "# HELP kob_open_node_connections Connections of this process to Kaspa nodes open now.\n\
+         # TYPE kob_open_node_connections gauge\nkob_open_node_connections {}\n",
+        crate::rpc::idle::open_connections_total()
+    );
+    let text = snap.metrics_text() + &snap.executor_metrics + &read_budget_metrics(&app) + &open;
     Ok(([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], text).into_response())
 }
 

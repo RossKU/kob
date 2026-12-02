@@ -236,6 +236,9 @@ pub struct WrpcConfig {
     pub connect_timeout: Duration,
     /// Largest WebSocket message and frame accepted (default 256 MiB).
     pub max_message_bytes: usize,
+    /// The connection is closed once unused for this long (default
+    /// [`crate::rpc::idle::IDLE_CLOSE`]).
+    pub idle_close: Duration,
 }
 
 impl WrpcConfig {
@@ -246,16 +249,19 @@ impl WrpcConfig {
             request_timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(10),
             max_message_bytes: 256 << 20,
+            idle_close: crate::rpc::idle::IDLE_CLOSE,
         }
     }
 }
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-/// Sequential JSON wRPC client (one request in flight); reconnects lazily after a failure.
+/// Sequential JSON wRPC client (one request in flight); reconnects lazily after a failure, and
+/// closes the connection once it is unused for `idle_close` (`crate::rpc::idle`).
 pub struct WrpcNode {
     cfg: WrpcConfig,
-    conn: tokio::sync::Mutex<Option<Ws>>,
+    conn: std::sync::Arc<crate::rpc::idle::Slot<Ws>>,
+    sweeper: crate::rpc::idle::Sweeper,
     next_id: std::sync::atomic::AtomicU64,
     /// The node of the current connection (a resolver entry's public node, else the URL): what a
     /// failure reports.
@@ -288,7 +294,14 @@ impl WrpcNode {
     pub fn new(cfg: WrpcConfig) -> Self {
         let window = std::sync::Mutex::new(crate::rpc::window::BatchWindow::for_timeout(cfg.request_timeout));
         let node = std::sync::Mutex::new(cfg.url.clone());
-        WrpcNode { cfg, conn: tokio::sync::Mutex::new(None), next_id: std::sync::atomic::AtomicU64::new(1), node, window }
+        WrpcNode {
+            cfg,
+            conn: Default::default(),
+            sweeper: Default::default(),
+            next_id: std::sync::atomic::AtomicU64::new(1),
+            node,
+            window,
+        }
     }
 
     fn win(&self) -> std::sync::MutexGuard<'_, crate::rpc::window::BatchWindow> {
@@ -365,7 +378,10 @@ impl WrpcNode {
         }
         if guard.is_none() {
             match self.connect().await {
-                Ok(ws) => *guard = Some(ws),
+                Ok(ws) => {
+                    *guard = Some(crate::rpc::idle::Held::new(ws, &self.cfg.url));
+                    self.sweeper.start(|| vec![std::sync::Arc::downgrade(&self.conn)], self.cfg.idle_close);
+                }
                 Err(e) => {
                     self.report();
                     return Err(e);
@@ -377,7 +393,7 @@ impl WrpcNode {
             Some(e) => Message::binary(e.frame(id)),
             None => Message::text(json!({"id": id, "method": method, "params": params}).to_string()),
         };
-        let ws = guard.as_mut().expect("connected");
+        let ws = &mut guard.as_mut().expect("connected").conn;
         let res = tokio::time::timeout(timeout, async {
             ws.send(req).await.map_err(|e| RpcError::Transport(e.to_string()))?;
             loop {
@@ -406,7 +422,7 @@ impl WrpcNode {
             }
         })
         .await;
-        match res {
+        let r = match res {
             Ok(Ok(v)) => Ok(v),
             Ok(Err(e)) => {
                 if !matches!(e, RpcError::Node(_)) {
@@ -421,7 +437,11 @@ impl WrpcNode {
                 *guard = None;
                 Err(RpcError::Timeout(timeout))
             }
+        };
+        if let Some(c) = guard.as_mut() {
+            c.touch();
         }
+        r
     }
 
     /// The connection failed or the node dropped it: a resolver entry moves to another public node
@@ -1423,5 +1443,23 @@ mod tests {
             });
             assert!(matches!(parse_chain_update(&p), Err(RpcError::Decode(m)) if m.contains("without DAA score")));
         }
+    }
+
+    /// The connection closes once unused for `idle_close`, and the next call reconnects.
+    #[tokio::test]
+    async fn the_idle_connection_closes_and_the_next_call_reconnects() {
+        use std::sync::atomic::Ordering;
+        let (url, sockets, server) = crate::rpc::idle::tests::counting_node(|_| Duration::ZERO).await;
+        let mut cfg = WrpcConfig::new(url.clone());
+        cfg.idle_close = Duration::from_millis(200);
+        let node = WrpcNode::new(cfg);
+        assert_eq!(node.call("getSinkBlueScore", json!({})).await.unwrap()["blueScore"], 1);
+        assert_eq!(crate::rpc::idle::open_connections(&url), 1);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(sockets.live.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::rpc::idle::open_connections(&url), 0);
+        assert_eq!(node.call("getSinkBlueScore", json!({})).await.unwrap()["blueScore"], 1);
+        assert_eq!(sockets.accepted.load(Ordering::SeqCst), 2);
+        server.abort();
     }
 }

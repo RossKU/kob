@@ -871,6 +871,9 @@ impl HealthSnapshot {
             per("kob_indexer_node_windows_total", "counter", "Windows fetched from the node.", &|n| n.windows_ok);
             per("kob_indexer_node_failures_total", "counter", "Windows the node failed.", &|n| n.windows_failed);
             per("kob_indexer_node_bytes_per_sec", "gauge", "Recent window rate of the node.", &|n| n.bytes_per_sec.unwrap_or(0));
+            per("kob_indexer_node_open_connections", "gauge", "Connections of this process to the node open now.", &|n| {
+                n.open_connections as u64
+            });
             per("kob_indexer_node_dropped", "gauge", "1 once the node contradicted the primary.", &|n| {
                 n.dropped_reason.is_some() as u64
             });

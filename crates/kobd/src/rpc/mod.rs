@@ -15,6 +15,7 @@
 pub mod borsh;
 pub mod bridge;
 pub mod failover;
+pub mod idle;
 pub mod judge;
 pub mod multi;
 pub mod proof;
@@ -30,6 +31,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::net::TcpStream;
@@ -678,6 +680,8 @@ pub struct WrpcConfig {
     /// bodies and the accepted transaction ids travel in Borsh over it, which is a fraction of
     /// their JSON size ([`borsh`]). Every other call stays JSON on `url`.
     pub borsh_url: Option<String>,
+    /// A connection unused for this long is closed ([`idle::IDLE_CLOSE`]).
+    pub idle_close: Duration,
 }
 
 impl WrpcConfig {
@@ -690,6 +694,7 @@ impl WrpcConfig {
             vspc_connections: 0,
             small_connections: 1,
             borsh_url: None,
+            idle_close: idle::IDLE_CLOSE,
         }
     }
 
@@ -721,23 +726,25 @@ pub async fn endpoint(url: &str) -> Result<String, RpcError> {
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// A connection and the node it goes to (a resolver entry's public node; else the URL).
-type Conn = (Ws, String);
-type Slot = tokio::sync::Mutex<Option<Conn>>;
+type Conn = idle::Held<(Ws, String)>;
+type Slot = idle::Slot<(Ws, String)>;
 
 /// JSON wRPC client: one request in flight per connection, `small_connections` for the small calls
-/// plus `vspc_connections` for VSPC batches. Reconnects lazily after any failure.
+/// plus `vspc_connections` for VSPC batches. Reconnects lazily after any failure, and closes a
+/// connection unused for `idle_close` (`idle`).
 pub struct WrpcClient {
     cfg: WrpcConfig,
-    conn: Slot,
+    conn: Arc<Slot>,
     /// The small calls' connections beyond `conn`, used while it is busy.
-    small: Vec<Slot>,
+    small: Vec<Arc<Slot>>,
     next_small: std::sync::atomic::AtomicUsize,
-    vspc: Vec<Slot>,
+    vspc: Vec<Arc<Slot>>,
     next_vspc: std::sync::atomic::AtomicUsize,
     next_id: std::sync::atomic::AtomicU64,
     /// The node the last connection went to, which is what a failure reports. It is the public node
     /// of a resolver entry, else the URL.
     node: std::sync::Mutex<String>,
+    sweeper: idle::Sweeper,
 }
 
 #[derive(Deserialize)]
@@ -775,19 +782,25 @@ enum Reply<'a> {
 
 impl WrpcClient {
     pub fn new(cfg: WrpcConfig) -> Self {
-        let vspc = (0..cfg.vspc_connections).map(|_| Slot::new(None)).collect();
-        let small = (1..cfg.small_connections.max(1)).map(|_| Slot::new(None)).collect();
+        let vspc = (0..cfg.vspc_connections).map(|_| Arc::new(Slot::new(None))).collect();
+        let small = (1..cfg.small_connections.max(1)).map(|_| Arc::new(Slot::new(None))).collect();
         let node = std::sync::Mutex::new(cfg.url.clone());
         WrpcClient {
             cfg,
-            conn: Slot::new(None),
+            conn: Arc::new(Slot::new(None)),
             small,
             next_small: std::sync::atomic::AtomicUsize::new(0),
             vspc,
             next_vspc: std::sync::atomic::AtomicUsize::new(0),
             next_id: std::sync::atomic::AtomicU64::new(1),
             node,
+            sweeper: idle::Sweeper::default(),
         }
+    }
+
+    /// Every slot, held weakly, for the sweep of idle connections.
+    fn slots(&self) -> Vec<std::sync::Weak<Slot>> {
+        std::iter::once(&self.conn).chain(&self.small).chain(&self.vspc).map(Arc::downgrade).collect()
     }
 
     /// A connection for a small call: the first idle one in order, so the further ones open only
@@ -826,7 +839,7 @@ impl WrpcClient {
 
     /// A connection whose answers may be at most `cap` bytes. A frame or message above it fails as
     /// [`RpcError::TooLarge`].
-    async fn connect(&self, url: &str, cap: usize) -> Result<Conn, RpcError> {
+    async fn connect(&self, url: &str, cap: usize) -> Result<(Ws, String), RpcError> {
         let url = endpoint(url).await?;
         *self.node.lock().unwrap_or_else(|e| e.into_inner()) = url.clone();
         let ws_cfg = WebSocketConfig::default().max_message_size(Some(cap)).max_frame_size(Some(cap));
@@ -953,11 +966,13 @@ impl WrpcClient {
             fn drop(&mut self) {
                 if !self.settled {
                     *self.guard = None;
+                } else if let Some(c) = self.guard.as_mut() {
+                    c.touch();
                 }
             }
         }
         let mut p = Pending { guard, settled: false };
-        if p.guard.as_ref().is_some_and(|(ws, node)| ws.get_config().max_message_size != Some(cap) || self.stale(node)) {
+        if p.guard.as_ref().is_some_and(|c| c.conn.0.get_config().max_message_size != Some(cap) || self.stale(&c.conn.1)) {
             *p.guard = None;
         }
         // A connection is used for one encoding only: the JSON one, or a VSPC connection to the
@@ -969,7 +984,10 @@ impl WrpcClient {
         };
         if p.guard.is_none() {
             match self.connect(url, cap).await {
-                Ok(ws) => *p.guard = Some(ws),
+                Ok(ws) => {
+                    *p.guard = Some(idle::Held::new(ws, &self.cfg.url));
+                    self.sweeper.start(|| self.slots(), self.cfg.idle_close);
+                }
                 Err(e) => {
                     self.report(&e, None);
                     return Err(e);
@@ -983,7 +1001,7 @@ impl WrpcClient {
             }
             Wire::Borsh { frame } => Message::binary(frame(id)),
         };
-        let (ws, node) = p.guard.as_mut().expect("connected above");
+        let (ws, node) = &mut p.guard.as_mut().expect("connected above").conn;
         let node = node.clone();
         let res = tokio::time::timeout(timeout, async {
             ws.send(req).await.map_err(|e| RpcError::Transport(e.to_string()))?;

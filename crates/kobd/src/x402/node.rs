@@ -98,19 +98,40 @@ struct Conn {
     /// The node this connection goes to: a resolver entry's public node, else the URL.
     node: String,
     last_used: Instant,
+    _open: crate::rpc::idle::Counted,
+}
+
+type Pool = Vec<Mutex<Option<Conn>>>;
+
+/// Closes every connection of `pool` idle for longer than `max_idle`. A slot in use is skipped.
+fn close_idle(pool: &Pool, max_idle: Duration) {
+    for slot in pool {
+        let idle = match slot.try_lock() {
+            Ok(mut g) if g.as_ref().is_some_and(|c| c.last_used.elapsed() > max_idle) => g.take(),
+            _ => None,
+        };
+        if let Some(mut c) = idle {
+            // An idle socket's send buffer is empty, so the close frame does not wait.
+            let _ = c.ws.close(None);
+            let _ = c.ws.flush();
+        }
+    }
 }
 
 /// Synchronous wRPC JSON client with one reconnecting connection.
 pub struct WrpcClient {
     url: String,
     timeout: Duration,
-    /// A pooled connection idle for longer than this is replaced before a call.
+    /// A pooled connection idle for longer than this is closed. It is closed at the next checkout
+    /// and by a thread of the client's own, so also when no call comes.
     ///
     /// A stale socket would make a submit outcome ambiguous for no reason.
     max_idle: Duration,
     /// A small pool. Sequential calls reuse the first connection, and concurrent calls spill to the
     /// others.
-    conns: Vec<Mutex<Option<Conn>>>,
+    conns: std::sync::Arc<Pool>,
+    /// Starts the thread that closes idle connections, at the first connection.
+    sweeper: std::sync::Once,
     next_id: AtomicU64,
 }
 
@@ -123,15 +144,33 @@ impl WrpcClient {
             url: url.to_string(),
             timeout,
             max_idle: Duration::from_secs(15),
-            conns: (0..POOL_SIZE).map(|_| Mutex::new(None)).collect(),
+            conns: std::sync::Arc::new((0..POOL_SIZE).map(|_| Mutex::new(None)).collect()),
+            sweeper: std::sync::Once::new(),
             next_id: AtomicU64::new(1),
         }
     }
 
-    /// The first idle pooled slot, else waits for the first one.
+    /// Starts the thread that closes idle connections. It holds the pool weakly and ends once the
+    /// client is dropped.
+    fn start_sweeper(&self) {
+        self.sweeper.call_once(|| {
+            let pool = std::sync::Arc::downgrade(&self.conns);
+            let max_idle = self.max_idle;
+            let every = (max_idle / 3).max(Duration::from_millis(10));
+            let _ = std::thread::Builder::new().name("x402-node-idle".into()).spawn(move || loop {
+                std::thread::sleep(every);
+                let Some(pool) = pool.upgrade() else { return };
+                close_idle(&pool, max_idle);
+            });
+        });
+    }
+
+    /// The first idle pooled slot, else waits for the first one. Idle connections of every slot
+    /// are closed first.
     fn checkout(&self) -> std::sync::MutexGuard<'_, Option<Conn>> {
         use std::sync::TryLockError;
-        for slot in &self.conns {
+        close_idle(&self.conns, self.max_idle);
+        for slot in self.conns.iter() {
             match slot.try_lock() {
                 Ok(g) => return g,
                 Err(TryLockError::Poisoned(p)) => return p.into_inner(),
@@ -154,7 +193,10 @@ impl WrpcClient {
             .map_err(|e| RpcError::Transport(format!("{shown}: {e}")))
             .and_then(|stream| tungstenite::client(node.as_str(), stream).map_err(|e| RpcError::Transport(format!("handshake: {e}"))));
         match opened {
-            Ok((ws, _)) => Ok(Conn { ws, node, last_used: Instant::now() }),
+            Ok((ws, _)) => {
+                self.start_sweeper();
+                Ok(Conn { ws, node, last_used: Instant::now(), _open: crate::rpc::idle::Counted::new(&self.url) })
+            }
             Err(e) => {
                 // A resolver entry moves to another public node.
                 crate::rpc::resolver::failed(&self.url, &node);
@@ -931,6 +973,51 @@ mod tests {
         // Sequential calls afterwards reuse the first pooled connection.
         assert_eq!(chain.virtual_daa_score().unwrap(), 9);
         assert_eq!(conns.load(Ordering::SeqCst), 3);
+    }
+
+    /// Pooled connections idle for longer than `max_idle` close although no call comes, and the
+    /// next call reconnects.
+    #[test]
+    fn idle_pooled_connections_close_without_a_call() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let l2 = live.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                l2.fetch_add(1, Ordering::SeqCst);
+                let l3 = l2.clone();
+                thread::spawn(move || {
+                    if let Ok(mut ws) = tungstenite::accept(stream) {
+                        while let Ok(msg) = ws.read() {
+                            let Ok(text) = msg.to_text() else { continue };
+                            let Ok(req) = serde_json::from_str::<Value>(text) else { continue };
+                            thread::sleep(Duration::from_millis(150)); // force overlap
+                            let _ = ws.send(Message::text(json!({"id": req["id"], "params": {"virtualDaaScore": 9}}).to_string()));
+                        }
+                    }
+                    l3.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        let mut client = WrpcClient::new(&url, Duration::from_secs(5));
+        client.max_idle = Duration::from_millis(200);
+        let chain = Arc::new(NodeChain::with_rpc(Box::new(client), Network::Testnet10));
+        let handles: Vec<_> = (0..3)
+            .map(|_| {
+                let c = chain.clone();
+                thread::spawn(move || c.virtual_daa_score().unwrap())
+            })
+            .collect();
+        for h in handles {
+            assert_eq!(h.join().unwrap(), 9);
+        }
+        assert_eq!(crate::rpc::idle::open_connections(&url), 3);
+        thread::sleep(Duration::from_millis(1_000));
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::rpc::idle::open_connections(&url), 0);
+        assert_eq!(chain.virtual_daa_score().unwrap(), 9);
+        assert_eq!(crate::rpc::idle::open_connections(&url), 1);
     }
 
     #[test]

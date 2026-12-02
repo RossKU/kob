@@ -386,8 +386,11 @@ while `RUST_LOG` is set). `kobd --version` prints `kobd 0.1.0 (testnet-10 build,
   --book-file` also works with a snapshot exported by an indexer, but that mode has no acceptance
   feed: it follows acceptance itself with a second VSPC follower (C, "Node").
 * The node: B 2 (`--utxoindex` for the operator's funding lookup and the recovery tools,
-  `--retention-period-days=7`, loopback RPC, never `--unsaferpc`). The process holds two loopback
-  wRPC connections to it: the follower's and the matcher's (submission, funding).
+  `--retention-period-days=7`, loopback RPC, never `--unsaferpc`). The process holds loopback wRPC
+  connections to it: the follower's (`indexer.md`, *Connections per node*: at most `8 + fetch_parallel`), one of the
+  matcher's (submission, funding) and, with `--x402-config`, at most 4 of the facilitator's. A connection unused for
+  60 s is closed (the facilitator's after 15 s), so at the tip the process keeps two or three. `/v1/health` shows
+  `open_node_connections`.
 
 ```
 [Service]
