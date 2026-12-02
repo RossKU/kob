@@ -17,6 +17,7 @@ import { displayToken } from '../../app/token-display';
 import type { PairFillsView } from '../../data/indexer-types';
 import type { Hex } from '../../kob/types';
 import { scaleOfDecimals, useInterval } from '../kit';
+import { usePollGate } from '../kit/poll-gate';
 import { useLiveRefresh, type LiveMode } from '../market/live';
 import { useStandalone } from '../shell/standalone';
 import { marketKeyOf, type ActivityKind, type ActivityRow, type MarketFilter, type OrderFacts } from './activity-model';
@@ -180,7 +181,8 @@ export function useActivity(o: {
     POLL_MS,
   );
   // The placements have no notice, so they are polled while shown. The socket carries the fills.
-  useInterval(() => read(), POLL_MS, placed && mode === 'live' && !standalone);
+  const due = usePollGate(services, POLL_MS);
+  useInterval(() => due() && read(), POLL_MS, placed && mode === 'live' && !standalone);
   // Standalone: every change of what was seen.
   useEffect(() => {
     if (standalone) read();

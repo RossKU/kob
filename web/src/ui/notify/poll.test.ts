@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Services } from '../../app/services';
 import type { OrderView } from '../../data/indexer-types';
 import { NotificationStore } from '../../kob/notifications';
-import { pollWallet } from './poll';
+import { ACTIVE_PAGES, pollWallet } from './poll';
 
 const ID = 'aa'.repeat(32);
 const ID2 = 'bb'.repeat(32);
@@ -98,5 +98,17 @@ describe('pollWallet: incoming token payments', () => {
     // a whole list is complete: what it leaves out is gone, and a later listing is new
     await pollWallet(withTokens([held(0)]), st, PK, NOW + 45_000);
     expect(payments(await pollWallet(withTokens([held(0), held(1)]), st, PK, NOW + 60_000))).toBe(1);
+  });
+});
+
+describe('pollWallet: the live orders are read up to a page cap', () => {
+  it('asks for at most ACTIVE_PAGES pages', async () => {
+    const asked: (number | undefined)[] = [];
+    const s = services({ active: [view()], recent: [], byId: new Map() });
+    const inner = s.indexer!.allOrders;
+    (s.indexer as { allOrders: typeof inner }).allOrders = (q, o) => (asked.push(o?.maxPages), inner(q, o));
+    await pollWallet(s, store(), PK, NOW);
+    expect(asked).toEqual([ACTIVE_PAGES]);
+    expect(ACTIVE_PAGES).toBe(20);
   });
 });

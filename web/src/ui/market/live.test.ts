@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LiveGate, liveMode } from './live';
+import { DEBOUNCE_MS, LiveGate, RESYNC_SPREAD_MS, liveMode, refetchDelay } from './live';
 
 describe('liveMode', () => {
   it('is off without an indexer, live only while the socket is open, polling otherwise', () => {
@@ -38,5 +38,15 @@ describe('LiveGate (a hidden tab does not refetch)', () => {
   it('hidden with nothing missed: no refresh when shown', () => {
     const g = new LiveGate(false);
     expect(g.shown(true)).toBeNull();
+  });
+});
+
+describe('refetchDelay (the refetch after a reconnect is spread)', () => {
+  it('a notice waits the debounce; the resync of a reconnect a random part of RESYNC_SPREAD_MS more', () => {
+    expect(refetchDelay(false, () => 0.99)).toBe(DEBOUNCE_MS);
+    expect(refetchDelay(true, () => 0)).toBe(DEBOUNCE_MS);
+    expect(refetchDelay(true, () => 0.5)).toBe(DEBOUNCE_MS + RESYNC_SPREAD_MS / 2);
+    expect(refetchDelay(true, () => 0.9999)).toBeLessThan(DEBOUNCE_MS + RESYNC_SPREAD_MS);
+    expect(RESYNC_SPREAD_MS).toBeGreaterThanOrEqual(3_000);
   });
 });

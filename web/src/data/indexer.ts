@@ -23,6 +23,7 @@ import { dropZeroDepthLevels, dropEmptyRows } from './book-view';
 import { plainUntrusted } from '../kob/registry';
 import { BYPASS_PARAM, bypassValue, isLiveRoute, recentOwnAction } from './fresh';
 import { adaptKasUsd, type KasUsdQuote } from './kas-price';
+import { recordRead } from './poll-backoff';
 
 /**
  * The largest indexer response body read, in bytes. A longer one is refused, not parsed. It is the
@@ -533,6 +534,8 @@ export class HttpIndexer implements IndexerApi {
       } catch (e) {
         if (e instanceof BodyTooLarge) throw new IndexerError('parse', 0, 'too_large', `The indexer answered more than ${Math.round(this.maxBodyBytes / 1024)} KiB: not read.`);
         if (o.signal?.aborted) throw new IndexerError('aborted', 0, 'aborted', 'The request was cancelled.');
+        // The poll loops back off while the indexer's reads fail (data/poll-backoff.ts).
+        recordRead(this.base, true, this.now());
         if (timedOut) throw new IndexerError('timeout', 0, 'timeout', `The indexer did not answer within ${Math.round(timeoutMs / 1000)}s.`);
         throw new IndexerError('network', 0, 'network', `The indexer is unreachable: ${e instanceof Error ? e.message : String(e)}`);
       } finally {
@@ -567,6 +570,7 @@ export class HttpIndexer implements IndexerApi {
         await this.sleep(wait, o.signal);
         continue;
       }
+      recordRead(this.base, res.status >= 500 || res.status === 429, this.now(), retryAfter);
       if (!res.ok) throw httpError(res.status, body, retryAfter);
       return { status: res.status, body };
     }
@@ -919,7 +923,15 @@ export interface IndexerFeedOptions {
    * 0 disables it.
    */
   pingIntervalMs?: number;
+  /** How long a socket stays open before the reconnect backoff starts again from its base. */
+  stableOpenMs?: number;
 }
+
+/**
+ * The reconnect backoff starts again from its base only after a socket stayed open this long. A
+ * server that accepts and then closes the socket is retried at the growing delay.
+ */
+export const FEED_STABLE_OPEN_MS = 30_000;
 
 const WS_OPEN = 1;
 const CHANNELS_PER_MESSAGE = 24; // the server caps one message at 4 KiB; a channel name is at most 71 chars
@@ -932,13 +944,16 @@ export class IndexerFeed {
   private readonly maxMs: number;
   private readonly random: () => number;
   private readonly pingMs: number;
+  private readonly stableMs: number;
   private ws: WebSocketLike | null = null;
   private state: FeedStatus = 'idle';
   private attempt = 0;
   private everOpened = false;
-  private wanted = new Set<string>();
+  /** The wanted channels, each with its number of holders (`subscribe` calls not yet undone). */
+  private wanted = new Map<string, number>();
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly handlers = new Map<string, Set<(v: never) => void>>();
   /**
    * For each channel, since when the server has confirmed it on the open socket without a gap
@@ -955,6 +970,7 @@ export class IndexerFeed {
     this.maxMs = o.backoffMaxMs ?? 15_000;
     this.random = o.random ?? Math.random;
     this.pingMs = o.pingIntervalMs ?? 25_000;
+    this.stableMs = o.stableOpenMs ?? FEED_STABLE_OPEN_MS;
   }
 
   get status(): FeedStatus {
@@ -967,7 +983,7 @@ export class IndexerFeed {
 
   /** The channels wanted now. */
   channels(): string[] {
-    return [...this.wanted].sort();
+    return [...this.wanted.keys()].sort();
   }
 
   on<E extends keyof FeedEventMap>(event: E, cb: (v: FeedEventMap[E]) => void): () => void {
@@ -1015,10 +1031,14 @@ export class IndexerFeed {
       if (this.ws !== ws) return;
       const reconnect = this.everOpened;
       this.everOpened = true;
-      this.attempt = 0;
       this.setStatus('open');
-      this.sendSubscribe([...this.wanted]);
+      this.sendSubscribe([...this.wanted.keys()]);
       this.startPing();
+      this.clearStable();
+      this.stableTimer = setTimeout(() => {
+        this.stableTimer = null;
+        if (this.ws === ws) this.attempt = 0;
+      }, this.stableMs);
       this.emit('open', { reconnect });
       // Events published while the socket was down are gone, so the app must refetch what it
       // shows.
@@ -1034,6 +1054,7 @@ export class IndexerFeed {
       if (this.ws !== ws) return;
       this.ws = null;
       this.stopPing();
+      this.clearStable();
       const willReconnect = this.state !== 'closed';
       this.emit('close', { code: ev?.code ?? null, reason: ev?.reason ?? '', willReconnect });
       if (willReconnect) this.scheduleReconnect();
@@ -1062,6 +1083,11 @@ export class IndexerFeed {
     this.pingTimer = null;
   }
 
+  private clearStable(): void {
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
+  }
+
   private send(msg: unknown): boolean {
     const ws = this.ws;
     if (!ws || ws.readyState !== WS_OPEN) return false;
@@ -1080,18 +1106,39 @@ export class IndexerFeed {
   }
 
   /**
-   * Adds channels. They are sent now if the socket is open, and again after every reconnect. It
-   * throws on an invalid name.
+   * Adds a holder to each channel. A channel without a holder before is sent now if the socket is
+   * open. Every wanted channel is sent once after every reconnect. It throws on an invalid name,
+   * and then holds nothing.
+   *
+   * Each call is undone by one `unsubscribe` of the same channels. Views that want the same channel
+   * each hold it, so one of them leaving does not end the notices of the others.
    */
   subscribe(channels: string[]): void {
     for (const c of channels) if (!isValidChannel(c)) throw new Error(`invalid feed channel: ${c}`);
-    const fresh = channels.filter((c) => !this.wanted.has(c.toLowerCase()));
-    for (const c of channels) this.wanted.add(c.toLowerCase());
-    if (fresh.length) this.sendSubscribe(fresh.map((c) => c.toLowerCase()));
+    const fresh: string[] = [];
+    for (const c of channels.map((x) => x.toLowerCase())) {
+      const holders = this.wanted.get(c) ?? 0;
+      if (holders === 0) fresh.push(c);
+      this.wanted.set(c, holders + 1);
+    }
+    if (fresh.length) this.sendSubscribe(fresh);
   }
 
+  /**
+   * Removes a holder from each channel. A channel is sent as unsubscribed when its last holder
+   * leaves. A channel without a holder is left alone.
+   */
   unsubscribe(channels: string[]): void {
-    const had = channels.map((c) => c.toLowerCase()).filter((c) => this.wanted.delete(c));
+    const had: string[] = [];
+    for (const c of channels.map((x) => x.toLowerCase())) {
+      const holders = this.wanted.get(c);
+      if (holders === undefined) continue;
+      if (holders > 1) this.wanted.set(c, holders - 1);
+      else {
+        this.wanted.delete(c);
+        had.push(c);
+      }
+    }
     for (const c of had) this.live.delete(c);
     for (let i = 0; i < had.length; i += CHANNELS_PER_MESSAGE) this.send({ op: 'unsubscribe', channels: had.slice(i, i + CHANNELS_PER_MESSAGE) });
   }
@@ -1202,6 +1249,7 @@ export class IndexerFeed {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.stopPing();
+    this.clearStable();
     const ws = this.ws;
     this.ws = null;
     if (ws) {
@@ -1223,6 +1271,7 @@ export class IndexerFeed {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.stopPing();
+    this.clearStable();
     const ws = this.ws;
     this.ws = null;
     if (ws) {

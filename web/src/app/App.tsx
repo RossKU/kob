@@ -167,13 +167,17 @@ export function App(props: { warnings: ConfigWarning[]; storedOverrides?: Stored
   useEffect(() => {
     const feed = services.feed;
     if (!feed || manualStandalone) return;
+    const shell = ['health', 'reorg'];
+    feed.subscribe(shell);
     try {
-      feed.subscribe(['health', 'reorg']);
       feed.connect();
     } catch {
       /* A browser without WebSocket. Views fall back to polling. */
     }
-    return () => feed.close();
+    return () => {
+      feed.unsubscribe(shell);
+      feed.close();
+    };
   }, [services.feed, manualStandalone]);
 
   // The empty hash with the default config `home` shows the landing page in place of the whole

@@ -708,6 +708,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
       </div>
 
       {wallet.networkMismatch ? <Banner tone="error" data-testid="orders-network-blocked">{t('orders.networkBlocked')}</Banner> : null}
+      {d?.activeCut ? <Banner tone="warn" data-testid="orders-list-cut">{t('orders.listCut')}</Banner> : null}
       {d?.straysError && !d.indexerError ? <Banner tone="warn" data-testid="orders-strays-down">{t('orders.straysDown')}</Banner> : null}
       {wallet.records.persistent?.() === false && (d?.records.length ?? 0) > 0 ? (
         // The browser storage refused the placement records. They live in this tab only, and the

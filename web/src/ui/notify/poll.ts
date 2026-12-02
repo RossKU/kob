@@ -1,11 +1,11 @@
 // One notification poll of a wallet, and one of its watched invoices. There are no timers and no
 // DOM, because the provider schedules them.
 //
-// Orders: the indexer's live orders of the maker (every page of `status=active`) plus the newest
-// page of the maker's unfiltered history. An order that just left the active list, by a fill, a
-// kill or a refund, is then still seen with its final status. The orders become snapshots, are
-// diffed against the stored ones and stored again. Any source that fails leaves the stored state
-// untouched, so a down indexer never reads as "everything vanished".
+// Orders: the indexer's live orders of the maker (`status=active`, up to ACTIVE_PAGES) plus the
+// newest page of the maker's unfiltered history. An order that just left the active list, by a
+// fill, a kill or a refund, is then still seen with its final status. The orders become snapshots,
+// are diffed against the stored ones and stored again. Any source that fails leaves the stored
+// state untouched, so a down indexer never reads as "everything vanished".
 // Payments: P2PK KAS UTXOs from the node (`utxos.fundingFor`) and `owned` token UTXOs from the
 // indexer. See `diffPayments` for the change heuristic.
 import { readClock } from '../../app/env';
@@ -33,12 +33,18 @@ const SETTLES: ReadonlySet<string> = new Set(['fill', 'partial', 'triggered', 'e
  * re-org rarely takes more.
  */
 const MAX_LOOKUPS = 20;
+/**
+ * Pages of 200 of the wallet's live orders read per poll: 4,000. An older live order past them is
+ * seen only in the newest history page or by a lookup (MAX_LOOKUPS). Otherwise it keeps its stored
+ * snapshot.
+ */
+export const ACTIVE_PAGES = 20;
 
 async function pollOrders(s: Services, store: NotificationStore, pubkey: Hex, nowMs: number, signal: AbortSignal | undefined): Promise<NotificationEvent[]> {
   if (!s.indexer) return [];
   const sig = signal ? { signal } : {};
   const [active, recent, clock] = await Promise.all([
-    s.indexer.allOrders({ maker: pubkey, status: 'active', limit: 200 }, { ...sig, maxPages: Number.MAX_SAFE_INTEGER }),
+    s.indexer.allOrders({ maker: pubkey, status: 'active', limit: 200 }, { ...sig, maxPages: ACTIVE_PAGES }),
     s.indexer.orders({ maker: pubkey, limit: RECENT_LIMIT }, sig).then((p) => p.items),
     readClock(s).catch((): Clock | null => null),
   ]);

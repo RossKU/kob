@@ -29,6 +29,7 @@ import { describeEvent } from './describe';
 import { INVOICE_POLL_MS, ORDERS_POLL_MS, pollInvoices, pollWallet } from './poll';
 import { declaredToken, loadDeclaration, restoreDeclarations } from '../../data/token-declarations';
 import { useLiveRefresh } from '../market/live';
+import { usePollGate } from '../kit/poll-gate';
 import { addNotice, noticeOfHeldError, noticeOfSwitch, type SystemNotice } from './system-notices';
 import { toasts } from '../kit/toast-store';
 
@@ -159,7 +160,8 @@ export function NotifyProvider(props: { children: ComponentChildren }) {
   }, [active, poll]);
   // Notifications are for the moments the page is not looked at, so these polls keep running in a
   // background tab.
-  useInterval(() => void poll(), ORDERS_POLL_MS, active, { background: true });
+  const due = usePollGate(services, ORDERS_POLL_MS);
+  useInterval(() => void (due() && poll()), ORDERS_POLL_MS, active, { background: true });
   useLiveRefresh(services, active ? ['fills'] : [], () => active, () => void poll(), 60_000, { background: true });
 
   const pollInv = useCallback(async () => {

@@ -17,6 +17,7 @@ import type { StandaloneController } from '../../data/standalone';
 import type { FeedStatus } from '../../data/indexer';
 import type { HealthTickNotice, HealthView } from '../../data/indexer-types';
 import { Coalescer, pageVisible, toError, useInterval } from '../kit/hooks';
+import { usePollGate } from '../kit/poll-gate';
 import { assessIndexerHealth, type HealthAssessment } from './health';
 import { isDeepReorg } from './reorg-notice';
 import { useStandalone } from './standalone';
@@ -154,7 +155,10 @@ export function useIndexerStatus(s: Pick<Services, 'indexer' | 'feed' | 'config'
       alive.current = false;
     };
   }, [refresh]);
-  useInterval(refresh, HEALTH_POLL_MS, !!s.indexer);
+  // A failing indexer is asked less often (ui/kit/poll-gate.ts). Any read that succeeds, or a
+  // reconnect of the feed, brings the probe back to HEALTH_POLL_MS.
+  const due = usePollGate(s, HEALTH_POLL_MS);
+  useInterval(() => due() && refresh(), HEALTH_POLL_MS, !!s.indexer);
 
   useEffect(() => {
     if (!s.feed) return;

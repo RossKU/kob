@@ -6,7 +6,7 @@ import { MemoryRecordStore, recordsFromBuilt } from '../../kob/records';
 import { loadKobNode } from '../../kob/wasm.node';
 import type { ActionRequest } from '../../kob/types';
 import { FakeChain, MAKER, goldenRequest, orderViewOf, placeGolden, signAndValidate, snapshotOfRecovered, testAddress } from '../../testing/chain-fixtures';
-import { loadOrders, pool } from './orders-data';
+import { ACTIVE_PAGES, loadOrders, pool } from './orders-data';
 import { describeEntry } from './orders-model';
 
 const kob = loadKobNode();
@@ -306,5 +306,21 @@ describe('records for orders the wallet did not place (exits survive an indexer 
     const recs = await store.list();
     expect(recs.map((r) => r.covenantId)).toEqual([a.rec.covenantId]);
     expect(recs[0]).toMatchObject({ origin: 'indexer', kind: 'KobAsk', state: a.rec.state, ext: views[0].extension_commitment });
+  });
+});
+
+describe('loadOrders: the live orders are read up to a page cap', () => {
+  it('asks for at most ACTIVE_PAGES of live orders and marks a cut list as incomplete', async () => {
+    const asked: (number | undefined)[] = [];
+    const cut = (q?: { status?: string }, o?: { maxPages?: number }) => {
+      if (q?.status === 'active') asked.push(o?.maxPages);
+      return Promise.resolve(Object.assign([], q?.status === 'active' ? { truncated: true as const } : {}));
+    };
+    const data = await loadOrders(services({ indexer: { allOrders: cut } as Partial<IndexerApi> }), MAKER.pk, new MemoryRecordStore(), { spkToAddress: testAddress });
+    expect(asked).toEqual([ACTIVE_PAGES]);
+    expect(ACTIVE_PAGES).toBe(50);
+    expect(data.activeCut).toBe(true);
+    const whole = await loadOrders(services({ indexer: { allOrders: async () => [] } }), MAKER.pk, new MemoryRecordStore(), { spkToAddress: testAddress });
+    expect(whole.activeCut).toBe(false);
   });
 });

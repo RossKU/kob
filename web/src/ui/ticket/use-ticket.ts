@@ -22,6 +22,7 @@ import type { OrderPlan, PlanEnv } from '../../kob/plan-types';
 import type { TokenInfo } from '../../kob/registry';
 import { pendingSpends } from '../../app/pending-spends';
 import { useInterval } from '../kit/hooks';
+import { usePollGate } from '../kit/poll-gate';
 import { partCurrent, type PartFacts } from './review-check';
 import { useLiveRefresh } from '../market/live';
 import { envErrorSource, type EnvErrorSource } from './env-error';
@@ -255,9 +256,14 @@ export function useTicketEnv(token: TokenInfo, enabled: boolean, depth: bigint =
     quiet(coinsRun);
     quiet(holdRun);
   }, [coinsRun, holdRun]);
+  // The coins are the node's. The indexer's parts back off while its reads fail.
+  const due = usePollGate(services, ENV_REFRESH_MS);
   useInterval(() => {
-    quiet(marketRun);
-    walletParts();
+    if (due()) {
+      quiet(marketRun);
+      quiet(holdRun);
+    }
+    quiet(coinsRun);
   }, ENV_REFRESH_MS, !!wallet);
   // The book moved: the market part. A fill of one of the wallet's orders: its coins and holdings
   // too (a payout, a smaller order).
@@ -333,7 +339,8 @@ export function usePairTicketEnv(base: TokenInfo, quote: TokenInfo, enabled: boo
   const on = enabled && !!pubkey;
   const bucket = depthBucket(depth);
   const [run, state] = usePart<PlanEnv>(on && pubkey ? () => buildPairPlanEnv(services, { pubkey }, base, quote, bucket > 0n ? { depth: bucket } : {}) : null, [services, pubkey, base.covenantId, quote.covenantId, on, bucket]);
-  useInterval(() => quiet(run), ENV_REFRESH_MS, !!run);
+  const due = usePollGate(services, ENV_REFRESH_MS);
+  useInterval(() => due() && quiet(run), ENV_REFRESH_MS, !!run);
   const notice = useNoticeClock(services.feed);
   useLiveRefresh(
     services,

@@ -8,7 +8,7 @@
 // this session already has. The other records are looked up after it, each bounded by
 // RESOLVE_TIMEOUT_MS, and the list is handed over again with them (`onUpdate`). A verdict that the
 // order is gone is kept for the session. A live one is kept for LIVE_CACHE_MS.
-import { readClock } from '../../app/env';
+import { OWN_LIST_PAGES, readClock } from '../../app/env';
 import type { Services } from '../../app/services';
 import type { IndexerApi } from '../../data/indexer';
 import type { EventView, OrderView, StrayView } from '../../data/indexer-types';
@@ -43,6 +43,8 @@ export interface OrdersData {
   snapshots: OrderSnapshot[];
   /** Records whose node lookup failed, so their status is unknown. */
   resolveFailures: number;
+  /** The live orders were cut at ACTIVE_PAGES, so the list is incomplete. */
+  activeCut?: boolean;
 }
 
 /** Runs `fn` over `items` with at most `n` in flight. Results keep their order. */
@@ -138,6 +140,11 @@ export interface LoadOrdersOptions {
  */
 export const HISTORY_PAGES = 5;
 /**
+ * Pages of 200 of the wallet's live orders: 10,000, as many as the ticket reads of one token
+ * (app/env.ts OWN_LIST_PAGES). A list cut there is shown as incomplete.
+ */
+export const ACTIVE_PAGES = OWN_LIST_PAGES;
+/**
  * A cancel whose order is still seen at the outpoint it spent this long after submission did not
  * happen, because it was rejected or reorged. A cancel not proven final by then is un-marked, so
  * its order shows again instead of staying hidden.
@@ -145,19 +152,22 @@ export const HISTORY_PAGES = 5;
 export const CANCEL_PENDING_SECONDS = 3600n;
 
 /**
- * Every live order of the maker (`status=active`, every page) plus a bounded window of recent
- * history, merged with the active answer winning. The indexer pages newest first, and the oldest
- * live order of a busy repeat, its entry, must never fall off the list.
+ * Every live order of the maker (`status=active`, up to ACTIVE_PAGES) plus a bounded window of
+ * recent history, merged with the active answer winning. The indexer pages newest first, and the
+ * oldest live order of a busy repeat, its entry, must not fall off the list. `truncated` is set
+ * when the live orders were cut.
  */
-export async function loadMakerOrders(indexer: Pick<IndexerApi, 'allOrders'>, maker: Hex, sig: { signal?: AbortSignal }): Promise<OrderView[]> {
+export async function loadMakerOrders(indexer: Pick<IndexerApi, 'allOrders'>, maker: Hex, sig: { signal?: AbortSignal }): Promise<OrderView[] & { truncated?: true }> {
   const [active, recent] = await Promise.all([
-    indexer.allOrders({ maker, status: 'active', limit: 200 }, { ...sig, maxPages: Number.MAX_SAFE_INTEGER }),
+    indexer.allOrders({ maker, status: 'active', limit: 200 }, { ...sig, maxPages: ACTIVE_PAGES }),
     indexer.allOrders({ maker, limit: 200 }, { ...sig, maxPages: HISTORY_PAGES }),
   ]);
   const byId = new Map<Hex, OrderView>();
   for (const v of recent) byId.set(v.covenant_id, v);
   for (const v of active) byId.set(v.covenant_id, v);
-  return [...byId.values()];
+  const all: OrderView[] & { truncated?: true } = [...byId.values()];
+  if (active.truncated) all.truncated = true;
+  return all;
 }
 
 const TERMINAL_VIEW = new Set(['filled', 'cancelled', 'refunded', 'killed', 'closed']);
@@ -238,7 +248,7 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
   let straysError: Error | null = null;
 
   const clockP: Promise<Clock | null> = readClock(s).catch((e) => ((nodeError = toError(e)), null));
-  const viewsP: Promise<OrderView[]> = s.indexer
+  const viewsP: Promise<OrderView[] & { truncated?: true }> = s.indexer
     ? loadMakerOrders(s.indexer, pubkey, sig).catch((e) => ((indexerError = toError(e)), [] as OrderView[]))
     : Promise.resolve([]);
   const straysP: Promise<StrayView[]> = s.indexer
@@ -275,7 +285,7 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
       }
     }
     return {
-      entries: buildEntries(views, records, resolved), views, positions: groupPositions(views), strays, straysError, clock, indexerError, nodeError: err, records, snapshots, resolveFailures: failures,
+      entries: buildEntries(views, records, resolved), views, positions: groupPositions(views), strays, straysError, clock, indexerError, nodeError: err, records, snapshots, resolveFailures: failures, activeCut: views.truncated === true,
     };
   };
   const lookUp = async (): Promise<{ resolved: Map<Hex, ResolvedRecord>; failures: number }> => {
