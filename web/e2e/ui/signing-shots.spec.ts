@@ -1,4 +1,4 @@
-// Screenshots (review only, skipped without KOB_R9_SHOTS=<dir>): the
+// Screenshots (review only, skipped without KOB_SIGNING_SHOTS=<dir>): the
 // confirmation with the DAA next to its dates, the same with the indexer down (the chain time
 // checked against the last verified time), and the private-key frame's lines for a placement and a
 // cancel (the order's bound terms next to the id the app names).
@@ -14,9 +14,9 @@ import { bundle } from '../../src/testing/hostile-tx';
 import { SIGNER_PROTOCOL } from '../../src/signer/protocol';
 import { clickPlaceOnly, fillFields, pickType, readSignerFrame, waitReviewable } from '../helpers/ticket';
 
-const SHOTS = process.env.KOB_R9_SHOTS;
-const TAG = process.env.KOB_R9_TAG ?? 'after';
-test.skip(!SHOTS, 'screenshots only (KOB_R9_SHOTS)');
+const SHOTS = process.env.KOB_SIGNING_SHOTS;
+const TAG = process.env.KOB_SIGNING_SHOTS_TAG ?? 'after';
+test.skip(!SHOTS, 'screenshots only (KOB_SIGNING_SHOTS)');
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const shot = (name: string) => join(SHOTS!, `${name}-${TAG}.png`);
@@ -41,14 +41,14 @@ test.describe('the app confirmation', () => {
     await clickPlaceOnly(page);
     const confirm = page.getByRole('dialog').first();
     await expect(confirm).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: shot('r9-confirm-dates'), fullPage: false });
+    await page.screenshot({ path: shot('confirm-dates'), fullPage: false });
     await page.keyboard.press('Escape');
     // the indexer goes down: the dates are checked against the last verified time this browser saw
     await mock.setHealth('stopped');
     await page.waitForTimeout(20_000);
     await clickPlaceOnly(page).catch(() => undefined);
     await page.waitForTimeout(3_000);
-    await page.screenshot({ path: shot('r9-confirm-dates-indexer-down'), fullPage: false });
+    await page.screenshot({ path: shot('confirm-dates-indexer-down'), fullPage: false });
   });
 });
 
@@ -81,7 +81,7 @@ test.describe('the private-key frame', () => {
     const approve = signer(page).getByTestId('signer-approve');
     await expect(approve).toBeVisible({ timeout: 30_000 });
     await readSignerFrame(page);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-place') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-place') });
     await expect(approve).toBeEnabled({ timeout: 30_000 });
     await approve.click();
     await expect.poll(async () => (await mock.submitted(false)).length, { timeout: 60_000 }).toBeGreaterThan(0);
@@ -89,7 +89,7 @@ test.describe('the private-key frame', () => {
     await page.locator('[data-testid^="order-cancel-"]:not([data-testid="order-cancel-only"]):not([data-testid="order-cancel-blocked"])').first().click({ timeout: 60_000 });
     await expect(approve).toBeVisible({ timeout: 60_000 });
     await readSignerFrame(page);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-cancel') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-cancel') });
   });
 });
 
@@ -112,10 +112,10 @@ test.describe('My orders', () => {
     await openOrders(page, mock);
     await page.getByTestId(`order-cancel-${id}`).click();
     await expect(page.getByTestId('sweep-first-dialog')).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: shot('r9-stray-choice') });
+    await page.screenshot({ path: shot('stray-choice') });
     await page.getByTestId('sweep-first-abandon').click();
     await page.waitForTimeout(4_000);
-    await page.screenshot({ path: shot('r9-stray-cancel-confirm') });
+    await page.screenshot({ path: shot('stray-cancel-confirm') });
   });
 
   test('the refund confirmation of an order with strays', async ({ appPage: page, mock }) => {
@@ -129,7 +129,7 @@ test.describe('My orders', () => {
     await openOrders(page, mock);
     await page.getByTestId(`order-refund-${id}`).click({ timeout: 60_000 });
     await page.waitForTimeout(5_000);
-    await page.screenshot({ path: shot('r9-refund-confirm-strays') });
+    await page.screenshot({ path: shot('refund-confirm-strays') });
   });
 
   test('the amend form of an auction-shaped sell (a crossing limit)', async ({ appPage: page, mock }) => {
@@ -155,7 +155,7 @@ test.describe('My orders', () => {
     await page.locator('[data-testid^="order-replace-"]').first().click({ timeout: 30_000 });
     await page.getByTestId('amend-price').fill('0.0262');
     await page.waitForTimeout(2_000);
-    await page.screenshot({ path: shot('r9-amend-auction') });
+    await page.screenshot({ path: shot('amend-auction') });
   });
 });
 
@@ -180,7 +180,7 @@ test.describe('the private-key frame: a take and a refusal', () => {
     await page.getByTestId('order-place').click();
     await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
     await readSignerFrame(page);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-take') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-take') });
   });
 
   test('a hostile transaction the frame refuses (a fill bundled with a sweep of the user\'s order)', async ({ appPage: page, mock }) => {
@@ -202,7 +202,7 @@ test.describe('the private-key frame: a take and a refusal', () => {
     }, msg);
     await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(3_000);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-refusal') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-refusal') });
     // the frame before this round signed it; now it is refused with one sentence
     if (TAG === 'after') await expect(signer(page).getByTestId('signer-problems')).toBeVisible();
   });
@@ -228,7 +228,7 @@ test.describe('the private-key frame: a send', () => {
     }, msg);
     await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(2_000);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-send') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-send') });
   });
 });
 
@@ -253,7 +253,7 @@ test.describe('the private-key frame: a market buy of a token the frame cannot n
     }, msg);
     await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(2_000);
-    await page.getByTestId('signer-frame').screenshot({ path: shot('r9-frame-market-buy-unnamed') });
+    await page.getByTestId('signer-frame').screenshot({ path: shot('frame-market-buy-unnamed') });
   });
 });
 
@@ -288,7 +288,7 @@ test.describe('the private-key frame: amend, sweep and claim posted from builds'
       }, msg);
       await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
       await page.waitForTimeout(2_000);
-      await page.getByTestId('signer-frame').screenshot({ path: shot(`r9-frame-${name}`) });
+      await page.getByTestId('signer-frame').screenshot({ path: shot(`frame-${name}`) });
     });
   }
 });
@@ -315,7 +315,7 @@ test.describe('a flipped market (KAS/TOKEN): the confirmation of each order type
         await clickPlaceOnly(page);
         await expect(page.getByTestId('confirm-order')).toBeVisible({ timeout: 30_000 });
         await page.waitForTimeout(1_500);
-        await page.getByTestId('confirm-order').screenshot({ path: shot(`r9-flip-app-${name}`) });
+        await page.getByTestId('confirm-order').screenshot({ path: shot(`flip-app-${name}`) });
       });
     }
   });
@@ -338,7 +338,7 @@ test.describe('a flipped market (KAS/TOKEN): the confirmation of each order type
         await page.getByTestId('order-place').click();
         await expect(signer(page).getByTestId('signer-approve')).toBeVisible({ timeout: 30_000 });
         await readSignerFrame(page);
-        await page.getByTestId('signer-frame').screenshot({ path: shot(`r9-flip-frame-${name}`) });
+        await page.getByTestId('signer-frame').screenshot({ path: shot(`flip-frame-${name}`) });
       });
     }
   });
