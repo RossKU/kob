@@ -13,6 +13,7 @@ import { KobX402Error } from './errors.ts';
 import type { FacilitatorRequest, SettlementResponse, SupportedResponse, VerifyResponse } from './types.ts';
 import type { FetchLike } from './client.ts';
 import { assertSecureUrl } from './url-policy.ts';
+import { readBodyText, startDeadline, type Deadline } from './deadline.ts';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
@@ -93,6 +94,7 @@ export class FacilitatorClient implements Facilitator {
     for (let i = 0; i < attempts; i++) {
       if (i > 0) await new Promise((r) => setTimeout(r, (this.#o.retryDelayMs ?? 200) * i));
       let res: Response;
+      let deadline: Deadline;
       try {
         const headers: Record<string, string> = { accept: 'application/json' };
         if (body !== undefined) headers['content-type'] = 'application/json';
@@ -100,14 +102,15 @@ export class FacilitatorClient implements Facilitator {
           const h = (this.#o.apiKeyHeader ?? 'authorization').toLowerCase();
           headers[h] = h === 'authorization' ? `Bearer ${this.#o.apiKey}` : this.#o.apiKey;
         }
-        const init: RequestInit = { method, headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) };
+        deadline = startDeadline(timeoutMs);
+        const init: RequestInit = { method, headers, redirect: 'error', signal: deadline.signal };
         if (body !== undefined) init.body = JSON.stringify(body);
-        res = await this.#fetch(this.#base + path, init);
+        res = await deadline.race(this.#fetch(this.#base + path, init));
       } catch (e) {
         last = e; // network error or timeout: retry when allowed
         continue;
       }
-      const text = await readBounded(res);
+      const text = await readBounded(res, deadline);
       let json: unknown;
       try {
         json = JSON.parse(text);
@@ -123,8 +126,8 @@ export class FacilitatorClient implements Facilitator {
   }
 }
 
-async function readBounded(res: Response): Promise<string> {
-  const text = await res.text();
+async function readBounded(res: Response, deadline: Deadline): Promise<string> {
+  const text = await readBodyText(res, deadline);
   if (text.length > MAX_RESPONSE_BYTES) throw new KobX402Error('facilitator', 'facilitator response too large');
   return text;
 }

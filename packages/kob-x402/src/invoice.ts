@@ -28,6 +28,7 @@ import { KobX402Error } from './errors.ts';
 import type { FetchLike } from './client.ts';
 import type { KobWasm } from './wasm.ts';
 import { assertSecureUrl } from './url-policy.ts';
+import { readBodyText, startDeadline } from './deadline.ts';
 import { ASSET_KAS, BINDING_INTENT, INVOICE_VERSION, X402_VERSION } from './types.ts';
 import type { Invoice, InvoiceStatus, NetworkId, PaymentPayload, PaymentRequirements, SettlementResponse } from './types.ts';
 
@@ -173,15 +174,16 @@ export class InvoiceClient {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (keyed && this.#o.apiKey) headers.authorization = `Bearer ${this.#o.apiKey}`;
-    const init: RequestInit = { method, headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs ?? this.#o.timeoutMs ?? 10_000) };
+    const deadline = startDeadline(timeoutMs ?? this.#o.timeoutMs ?? 10_000);
+    const init: RequestInit = { method, headers, redirect: 'error', signal: deadline.signal };
     if (body !== undefined) init.body = JSON.stringify(body);
     let res: Response;
     try {
-      res = await this.#fetch(this.#base + path, init);
+      res = await deadline.race(this.#fetch(this.#base + path, init));
     } catch (e) {
       throw new KobX402Error('facilitator', `${method} ${path}: the facilitator is unreachable: ${(e as Error).message}`, { cause: e });
     }
-    const text = await res.text();
+    const text = await readBodyText(res, deadline);
     if (text.length > MAX_RESPONSE_BYTES) throw new KobX402Error('facilitator', 'facilitator response too large');
     let json: unknown;
     try {
@@ -224,8 +226,9 @@ export async function fetchInvoice(
   const id = invoiceIdFromUrl(url);
   const f = o.fetch ?? (globalThis.fetch as FetchLike | undefined);
   if (!f) throw new KobX402Error('unsupported', 'no fetch implementation available');
-  const res = await f(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(o.timeoutMs ?? 10_000) });
-  const text = await res.text();
+  const deadline = startDeadline(o.timeoutMs ?? 10_000);
+  const res = await deadline.race(f(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error', signal: deadline.signal }));
+  const text = await readBodyText(res, deadline);
   if (!res.ok) throw new KobX402Error('facilitator', `GET ${url}: HTTP ${res.status}`, { status: res.status });
   if (text.length > MAX_RESPONSE_BYTES) throw new KobX402Error('facilitator', 'invoice too large');
   const invoice = JSON.parse(text) as Invoice;

@@ -65,6 +65,7 @@ import { isRecord, payableAssets, rankOffers, parsePaymentRequired } from './off
 import type { PayerCapabilities, SelectedOffer } from './offers.ts';
 import { MemoryArtifactStore } from './artifact-store.ts';
 import { assertSecureUrl } from './url-policy.ts';
+import { startDeadline, type Deadline } from './deadline.ts';
 import type { ArtifactRecord, ArtifactStore } from './artifact-store.ts';
 import type { FetchedInvoice, InvoiceClient } from './invoice.ts';
 import type {
@@ -277,7 +278,8 @@ export interface KobX402ClientOptions {
    */
   allowResign?: (prior: ArtifactRecord[]) => boolean | Promise<boolean>;
   /**
-   * Abort a merchant request that has not finished after this many ms (default 30000; 0 disables).
+   * End a merchant request, the read of its body included, that has not finished after this many
+   * ms (default 30000; 0 disables).
    */
   requestTimeoutMs?: number;
   /**
@@ -464,6 +466,8 @@ export class KobX402Client {
   #locks = new Map<string, Promise<void>>();
   /** `policy.allowedOrigins`, normalized. `undefined` means not pinned. */
   #origins: Set<string> | undefined;
+  /** The deadline of each merchant response, which also bounds the read of its body. */
+  #deadlines = new WeakMap<Response, Deadline>();
 
   constructor(options: KobX402ClientOptions) {
     if (!options.privateKeys?.length && !options.wallet) throw new KobX402Error('bad_request', 'privateKeys or a wallet signer is required');
@@ -1011,7 +1015,7 @@ export class KobX402Client {
    */
   async #readKaspa(res: Response): Promise<{ diagnostic?: string; retryable?: boolean }> {
     try {
-      const k = (JSON.parse(await readText(res)) as { extensions?: { kaspa?: { diagnostic?: unknown; retryable?: unknown } } })?.extensions?.kaspa;
+      const k = (JSON.parse(await readText(res, this.#deadlines.get(res))) as { extensions?: { kaspa?: { diagnostic?: unknown; retryable?: unknown } } })?.extensions?.kaspa;
       const out: { diagnostic?: string; retryable?: boolean } = {};
       if (typeof k?.diagnostic === 'string') out.diagnostic = k.diagnostic;
       if (typeof k?.retryable === 'boolean') out.retryable = k.retryable;
@@ -1222,38 +1226,41 @@ export class KobX402Client {
   }
 
   async #send(expectedHref: string, init: RequestInit, stage: string, paid: boolean): Promise<Response> {
+    const deadline = this.#deadline(init);
     let res: Response;
     try {
-      res = await this.#fetch(expectedHref, this.#withTimeout(init));
+      res = deadline ? await deadline.race(this.#fetch(expectedHref, { ...init, signal: deadline.signal })) : await this.#fetch(expectedHref, init);
     } catch (e) {
       const msg = `${(e as Error).message} ${((e as Error).cause as Error | undefined)?.message ?? ''}`;
       if (/redirect/i.test(msg)) throw new KobX402Error('redirect', `${stage} was redirected; redirects are rejected`, { cause: e });
       if (paid) throw e;
       throw new KobX402Error('payment_failed', `${stage} failed: ${(e as Error).message}`, { cause: e });
     }
+    if (deadline) this.#deadlines.set(res, deadline);
     assertTarget(res, expectedHref, stage);
     return res;
   }
 
-  /** A merchant that never answers cannot stall the payer forever. */
-  #withTimeout(init: RequestInit): RequestInit {
+  /**
+   * A merchant that never answers, or never finishes its body, cannot stall the payer forever.
+   * There is none when the timeout is disabled.
+   */
+  #deadline(init: RequestInit): Deadline | undefined {
     const ms = this.#o.requestTimeoutMs ?? 30_000;
-    if (!(ms > 0)) return init;
-    const t = AbortSignal.timeout(ms);
-    return { ...init, signal: init.signal ? AbortSignal.any([init.signal, t]) : t };
+    return ms > 0 ? startDeadline(ms, init.signal) : undefined;
   }
 
   async #readPaymentRequired(res: Response): Promise<PaymentRequired> {
     const header = res.headers.get(HEADER_PAYMENT_REQUIRED);
     if (header) return parsePaymentRequired(header);
-    return parsePaymentRequired(await readText(res));
+    return parsePaymentRequired(await readText(res, this.#deadlines.get(res)));
   }
 
   async #readFailure(res: Response): Promise<KaspaFailure & { reason?: string }> {
     let pr: PaymentRequired | undefined;
     try {
       const header = res.headers.get(HEADER_PAYMENT_REQUIRED);
-      pr = parsePaymentRequired(header ?? (await readText(res)));
+      pr = parsePaymentRequired(header ?? (await readText(res, this.#deadlines.get(res))));
     } catch {
       return { diagnostic: 'unparsable_corrective_402', retryable: false, message: 'the corrective 402 could not be parsed' };
     }
@@ -1662,9 +1669,9 @@ function assertTarget(res: Response, expectedHref: string, stage: string): void 
 
 /**
  * Reads at most `MAX_BODY_BYTES`. The body is consumed in chunks and cancelled at the cap, never
- * buffered whole.
+ * buffered whole. Each chunk is awaited under the request's deadline when it has one.
  */
-async function readText(res: Response): Promise<string> {
+async function readText(res: Response, deadline: Deadline | undefined): Promise<string> {
   const tooLarge = (): KobX402Error => new KobX402Error('invalid_payment_required', 'response body too large');
   const declared = Number(res.headers.get('content-length') ?? '0');
   if (declared > MAX_BODY_BYTES) {
@@ -1676,7 +1683,7 @@ async function readText(res: Response): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = deadline ? await deadline.read(reader) : await reader.read();
     if (done) break;
     size += value.byteLength;
     if (size > MAX_BODY_BYTES) {
