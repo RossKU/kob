@@ -1,5 +1,5 @@
 // Tokens of more than 9 decimals quote per 10^9 base units, so their prices and tips have a step of
-// 10^(decimals-9) sompi per whole token (R10E-2).
+// 10^(decimals-9) sompi per whole token.
 import { describe, expect, it } from 'vitest';
 import { buildIntent, deltaInfo, formatPrice, priceInfo, statePriceOfTokenPrice, tipInfo } from './form-state';
 import { form } from './ticket-fixtures';
@@ -55,7 +55,7 @@ describe('a price or a tip off the step says the step', () => {
   });
 });
 
-describe('a trail or ladder distance off the step says the step (R10bH-2)', () => {
+describe('a trail or ladder distance off the step says the step', () => {
   it('8 decimals: a distance in sompi is never rounded', () => {
     expect(deltaInfo('trail.gap', '0.00000001', 'sell', D8)).toMatchObject({ rounded: false, step: '0.00000001' });
     expect(deltaInfo('ladder.step', '0.00000001', 'sell', D8)).toMatchObject({ rounded: false, step: '0.00000001' });

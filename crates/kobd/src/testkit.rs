@@ -84,7 +84,7 @@ pub const MATCHER: u8 = 5;
 /// Key number of the keeper.
 pub const KEEPER: u8 = 6;
 /// A spare key number, kept in step with `kob-protocol/tests/common`.
-pub const FOUNDER: u8 = 7;
+pub const SPARE: u8 = 7;
 
 /// The secret key of test key `n`.
 pub fn sk(n: u8) -> [u8; 32] {
@@ -1128,7 +1128,7 @@ impl MockNode {
     ///
     /// The header is whole at both verbosities, as the real node's is at `Full`, the verbosity the
     /// indexer asks the chain authority at in production: the follower takes the cursor's time only
-    /// from a header that hashes to its block (R5C1-L2). At `High` the transactions have neither
+    /// from a header that hashes to its block. At `High` the transactions have neither
     /// version nor lock time, as with the real node.
     fn block_json(b: &MBlock, full: bool) -> serde_json::Value {
         let hd = &b.header;

@@ -10,7 +10,7 @@ const LINE = DUST_LINE_SOMPI; // 0.5 KAS
 const limit = (side: 'buy' | 'sell', amount: bigint, price: bigint) => ({ type: 'limit', side, amount, price }) as unknown as Intent;
 
 describe('wouldBeDust: one fill worth less than half the listing minimum to a taker', () => {
-  it('is half the listing minimum the app knows (1 KAS), or half of the indexer minimum (R8B-L4)', () => {
+  it('is half the listing minimum the app knows (1 KAS), or half of the indexer minimum', () => {
     expect(LINE).toBe(50_000_000n);
     expect(dustLineOf(500_000_000n)).toBe(250_000_000n);
     expect(dustLineOf(0n)).toBe(LINE);
@@ -33,7 +33,7 @@ describe('wouldBeDust: one fill worth less than half the listing minimum to a ta
     expect(wouldBeDust(twap, SCALE)).toBe(true);
     expect(wouldBeDust({ ...twap, sliceAmount: SCALE } as Intent, SCALE)).toBe(false);
     expect(wouldBeDust({ ...twap, type: 'dca' } as Intent, SCALE)).toBe(true);
-    // a slice auction is valued at its lower end, as kobd values the window (R8B-L4): a sell slice of
+    // a slice auction is valued at its lower end, as kobd values the window: a sell slice of
     // 1 token starting at 0.6 KAS and decaying to 0.4 KAS is dust
     const decaying = { ...twap, sliceAmount: SCALE, price: 600_000_000n, priceEnd: 40_000_000n } as Intent;
     expect(wouldBeDust(decaying, SCALE)).toBe(true);

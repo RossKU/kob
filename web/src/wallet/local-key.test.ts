@@ -284,7 +284,7 @@ describe('private-key adapter: a token creation (KCC-23) on one confirmation', (
   });
 });
 
-describe('private-key adapter: the registry table (audit 2026-10-30 G7)', () => {
+describe('private-key adapter: the registry table (AUDIT-2026-10, section 16)', () => {
   it('goes with every request and every update to the frame, and only when the app has one', async () => {
     const table = [{ covenantId: 'a'.repeat(64), ticker: 'AAA', decimals: 8 }];
     const posted: Record<string, unknown>[] = [];

@@ -14,7 +14,7 @@ const older = (over: Partial<HealthView> = {}): HealthView => {
   return v as HealthView;
 };
 
-describe('lag_seconds sent as null is unknown, never read from the node\'s DAA claim (R8B-L1)', () => {
+describe('lag_seconds sent as null is unknown, never read from the node\'s DAA claim', () => {
   it('a current indexer that does not know its cursor time yet: no lag estimate, marked unknown', () => {
     const a = assessIndexerHealth({ ...base, health: view({ lag_seconds: null, lag_daa: 13_000 }) });
     expect(a.lagEstimate).toBeNull();
@@ -45,7 +45,7 @@ describe('assessIndexerHealth', () => {
     expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: null }) }).level).toBe('ok');
   });
 
-  it('a following indexer that says it is not ok (its chain authority failing) is lagging under the 2 min bound too (R6B-I2)', () => {
+  it('a following indexer that says it is not ok (its chain authority failing) is lagging under the 2 min bound too', () => {
     expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: 95 }) })).toMatchObject({ level: 'warn', code: 'lagging', lagSeconds: 95, fresh: false });
     expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: LAG_WARN_SECONDS }) }).code).toBe('lagging');
     expect(assessIndexerHealth({ ...base, health: view({ ok: true, lag_seconds: 95 }) })).toMatchObject({ level: 'ok', code: 'ok' });
@@ -76,7 +76,7 @@ describe('assessIndexerHealth', () => {
     expect(assessIndexerHealth({ ...base, health: view({ state: 'weird', ok: false }) })).toMatchObject({ level: 'warn', code: 'unknown-state' });
   });
 
-  it('a hung follower (stale) and a stopped one are as unusable as an unreachable indexer (audit 2026-11-23 C-M1)', () => {
+  it('a hung follower (stale) and a stopped one are as unusable as an unreachable indexer (finding C-M1)', () => {
     // Still says following, a lag of 0, but no progress for 10 minutes.
     expect(assessIndexerHealth({ ...base, health: view({ ok: false, stale: true }) })).toMatchObject({ level: 'bad', code: 'hung', fresh: false });
     expect(assessIndexerHealth({ ...base, health: view({ state: 'catching_up', stale: true, lag_seconds: 3 }) })).toMatchObject({ level: 'bad', code: 'hung' });

@@ -1,4 +1,4 @@
-// The lock-history check of deploy.mjs against a real git history (audit 2026-11-24 R4F-1).
+// The lock-history check of deploy.mjs against a real git history.
 //
 //   node --test scripts/lib/deploy.test.mjs
 //
@@ -96,7 +96,7 @@ test('a shallow clone fails; KOB_DEPLOY_NO_HISTORY=1 skips the check and says so
   assert.match(skip.stderr, /KOB_DEPLOY_NO_HISTORY=1: the lock-history check of .* is skipped/);
 });
 
-test('a merge that takes the side branch\'s copy of the record does not hide the copies behind it: fails (R5F-1)', () => {
+test('a merge that takes the side branch\'s copy of the record does not hide the copies behind it: fails', () => {
   const d = repo();
   commit(d, [cur], 'base');
   const main = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
@@ -117,7 +117,7 @@ test('a merge that takes the side branch\'s copy of the record does not hide the
   assert.match(r.stderr, new RegExp(`lock template KobLockAuto ${oldHash} was issued`));
 });
 
-test('a lock listed on a merged branch and dropped before the merge: refused, then accounted for by withdrawn_locks (R6T-5)', () => {
+test('a lock listed on a merged branch and dropped before the merge: refused, then accounted for by withdrawn_locks', () => {
   const d = repo();
   commit(d, [cur], 'base');
   const main = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
@@ -137,7 +137,7 @@ test('a lock listed on a merged branch and dropped before the merge: refused, th
   const rec = JSON.parse(readFileSync(join(d, 'out/deployment.json'), 'utf8'));
   assert.deepEqual(rec.locks.map((l) => l.hash), [cur.hash]);
   assert.deepEqual(rec.withdrawn_locks, [w], 'carried over');
-  // Every build says it aloud, with its reason (R7T-4).
+  // Every build says it aloud, with its reason.
   assert.ok(ok.stderr.includes(`WITHDRAWN lock template KobLockAuto ${oldHash}`) && ok.stderr.includes(w.why), ok.stderr);
   assert.match(readFileSync(join(d, 'out/DEPLOYMENT.md'), 'utf8'), /Withdrawn lock templates/);
   // Deleting the entry later refuses again; so does withdrawing a template that is listed.

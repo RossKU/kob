@@ -35,7 +35,7 @@ function withOrder(built: BuiltTx, next: OrderState, out = 0): { built: BuiltTx;
   return { built: b, kob: { ...kob, recoverOrders: () => clone(recovered) } };
 }
 
-describe('A1: an if-done entry whose committed exit pays another key', () => {
+describe('an if-done entry whose committed exit pays another key (AUDIT-2026-10, section 5)', () => {
   for (const name of ['create.ifdBid', 'create.ifdAsk']) {
     it(`${name}: the entry names the wallet as maker, its exit names OTHER: blocking (order-terms-invalid)`, () => {
       const placed = placeGolden(kob, name);
@@ -67,7 +67,7 @@ describe('A1: an if-done entry whose committed exit pays another key', () => {
   });
 });
 
-describe('A1-2: an open-list KCC-20 token: the commitment is the indexer\'s pick; the identity rows show it and a known mismatch blocks', () => {
+describe('an open-list KCC-20 token: the commitment is the indexer\'s pick; the identity rows show it and a known mismatch blocks (AUDIT-2026-10, section 5)', () => {
   it('a bid that pins ANY extension commitment decodes without a finding once the indexer\'s token is added to the registry', () => {
     const placed = placeGolden(kob, 'create.bid');
     const bid = placed.recovered[0]!.order as OrderState;

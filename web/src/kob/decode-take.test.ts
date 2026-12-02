@@ -248,7 +248,7 @@ describe('a take moves its own token only (mutations)', () => {
   });
 });
 
-describe("the frame holds a take's token line to the taken orders' scale (R8F2b-3, R8F2-I2)", () => {
+describe("the frame holds a take's token line to the taken orders' scale", () => {
   it('app decimals that do not fit the scale of the orders it takes block Approve; the fitting ones do not', async () => {
     const { summarize } = await import('../signer/summary');
     const a1 = resting('sell', 250_000_000n, 2n * TOK);

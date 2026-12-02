@@ -125,7 +125,7 @@ test('one-minute jump: the median candle move and the reference against a minute
   close(oneMinuteJump(venues, ['a', 'b', 'c'], 1, [], 0), 0.02);
   const history = [{ at: 0, kasUsd: 1.0 }, { at: 30_000, kasUsd: 1.01 }];
   close(oneMinuteJump({}, [], 1.05, history, 60_000), 0.05);
-  // While cycles back off, the newest reading at least a minute old counts whatever its age (T-5):
+  // While cycles back off, the newest reading at least a minute old counts whatever its age (finding T-5):
   // a 5 % drift over 200 s is still seen.
   close(oneMinuteJump({}, [], 1.05, [{ at: 0, kasUsd: 1 }], 200_000), 0.05);
   // A reading under a minute old is not one to compare with.
@@ -138,7 +138,7 @@ test('stable rate: live while fresh, then the fallback, else none', () => {
   assert.deepEqual(stableRate(null, 0, 300, null), { value: null, source: 'none' });
 });
 
-test('two venues must agree within pairAgreement: one venue 1.9 % off idles the bot (sec-ops MM-1)', () => {
+test('two venues must agree within pairAgreement: one venue 1.9 % off idles the bot', () => {
   const R = { minVenues: 2, maxDeviation: 0.01, pairAgreement: 0.00125 };
   const v = (vwap) => ({ fresh: true, vwap });
   const off = combine({ bybit: { fresh: false }, gate: { fresh: false }, kucoin: v(0.025), mexc: v(0.025 * 1.019) }, R);
@@ -151,7 +151,7 @@ test('two venues must agree within pairAgreement: one venue 1.9 % off idles the 
   close(three.kasUsd, 0.025);
 });
 
-test('USDT/USD: both sources asked; a reading far from 1 or two that disagree give no rate (sec-ops MM-2)', () => {
+test('USDT/USD: both sources asked; a reading far from 1 or two that disagree give no rate', () => {
   const o = { band: 0.01, agreement: 0.002 };
   assert.deepEqual(usdtRate({ kraken: 1.015, coinbase: 1.0 }, o), { value: 1.0, source: 'coinbase' }, 'kraken 1.5 % off is refused');
   assert.equal(usdtRate({ kraken: 1.004, coinbase: 0.999 }, o).value, null, 'two that differ by 0.5 %');
@@ -162,7 +162,7 @@ test('USDT/USD: both sources asked; a reading far from 1 or two that disagree gi
   assert.equal(usdtRate({}, o).reason, 'no reading');
 });
 
-test('USDT/USD: a lone source is held to the agreement bound, below half the spread (E-L5)', () => {
+test('USDT/USD: a lone source is held to the agreement bound, below half the spread', () => {
   const o = { band: 0.01, agreement: 0.002 };
   // Inside the 1 % band but 0.7 % off: alone it would move every USDT venue past a 0.5 % best quote.
   assert.equal(usdtRate({ kraken: 0.993, coinbase: null }, o).value, null);

@@ -1,6 +1,6 @@
 //! Regression tests for the defects found by the C6 fuzzers.
 //!
-//! * C6-1: [`kob_protocol::tx::masses`] (and so `verify::validate`, `tx::finalize`, kob-wasm
+//! * [`kob_protocol::tx::masses`] (and so `verify::validate`, `tx::finalize`, kob-wasm
 //!   `masses` / `validate` / `finalize`, the x402 verifiers' mass check) must not panic with
 //!   "attempt to divide by zero" inside rusty-kaspa's KIP-9 storage-mass calculator on a
 //!   transaction without inputs or with a zero-value output. Consensus refuses such a transaction
@@ -41,7 +41,7 @@ fn tx(inputs: Vec<TransactionInput>, outputs: Vec<TransactionOutput>) -> Transac
 }
 
 #[test]
-fn c6_1_masses_of_a_transaction_without_inputs_is_an_error_not_a_panic() {
+fn masses_of_a_transaction_without_inputs_is_an_error_not_a_panic() {
     let t = tx(vec![], vec![output(100_000_000)]);
     let m = masses(&t, &[]);
     assert_eq!(m.storage, u64::MAX);
@@ -50,7 +50,7 @@ fn c6_1_masses_of_a_transaction_without_inputs_is_an_error_not_a_panic() {
 }
 
 #[test]
-fn c6_1_masses_of_a_zero_value_output_is_an_error_not_a_panic() {
+fn masses_of_a_zero_value_output_is_an_error_not_a_panic() {
     for outs in [vec![output(0)], vec![output(100_000_000), output(0)], vec![output(0), output(0), output(5)]] {
         let ins: Vec<TransactionInput> = (1..=3).map(input).collect();
         let t = tx(ins, outs);
@@ -63,14 +63,14 @@ fn c6_1_masses_of_a_zero_value_output_is_an_error_not_a_panic() {
 }
 
 #[test]
-fn c6_1_masses_with_missing_entries_is_an_error_not_a_panic() {
+fn masses_with_missing_entries_is_an_error_not_a_panic() {
     let t = tx(vec![input(1), input(2)], vec![output(100_000_000)]);
     let m = masses(&t, &[entry(1_000_000_000)]);
     assert_eq!(m.storage, u64::MAX);
 }
 
 #[test]
-fn c6_1_masses_of_a_valid_transaction_are_unchanged() {
+fn masses_of_a_valid_transaction_are_unchanged() {
     let t = tx(vec![input(1)], vec![output(500_000_000), output(400_000_000)]);
     let m = masses(&t, &[entry(1_000_000_000)]);
     assert!(m.storage > 0 && m.storage < u64::MAX);

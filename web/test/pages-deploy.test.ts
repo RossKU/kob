@@ -131,7 +131,7 @@ describe('pages-config: config.json from the repository variables', () => {
     expect(pagesConfig({ KOB_PAGES_NETWORK: 'mainnet', KOB_PAGES_INDEXER_URL: IDX, KOB_PAGES_EXTRA_INDEXER_URLS: IDX }).config).toBeNull();
   });
 
-  it('pins the site to its network unless KOB_PAGES_NETWORK_SWITCH asks for the header switch (founder 2026-11-11: no mainnet switch on a public site before the launch)', () => {
+  it('pins the site to its network unless KOB_PAGES_NETWORK_SWITCH asks for the header switch (no mainnet switch on a public site before the launch)', () => {
     const base = { KOB_PAGES_NETWORK: 'testnet-10', KOB_PAGES_INDEXER_URL: IDX };
     expect(pagesConfig(base).config?.lockNetwork).toBe(true);
     for (const v of ['1', 'true', ' TRUE ']) expect(pagesConfig({ ...base, KOB_PAGES_NETWORK_SWITCH: v }).config).not.toHaveProperty('lockNetwork');
@@ -578,7 +578,7 @@ describe('the deploy workflow gate (the signer page it ships takes private keys)
     expect(dist).toBeGreaterThan(hashed);
     // only build writes the hashes and the dist (an artifact name is written once per run)
     expect(wf.match(/name: deployed-sha256-\$\{\{ matrix\.site \}\}/g)).toHaveLength(4);
-    // attest (F-04): build provenance of the hashed dist, in a job with no secret, no environment and no app code
+    // attest (finding F-04): build provenance of the hashed dist, in a job with no secret, no environment and no app code
     const attest = job('attest');
     expect(attest).toContain('needs: [config, build]');
     expect(attest).not.toMatch(/secrets\.|environment:|npm |node /);
@@ -724,7 +724,7 @@ describe('the Android release key is an environment secret too (release.yml, and
   });
 });
 
-describe('"ci passed for this commit" means every job ran and passed on it (audit 2026-11-24 R3F-1 to R3F-5)', () => {
+describe('"ci passed for this commit" means every job ran and passed on it (finding R3F-1)', () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const read = (f: string) => readFileSync(join(root, f), 'utf8').replace(/\r/g, '');
   const ci = read('.github/workflows/ci.yml');
@@ -813,13 +813,13 @@ describe('"ci passed for this commit" means every job ran and passed on it (audi
     }
   });
 
-  it('every cargo test of ci.yml runs with --no-fail-fast (R3F-2)', () => {
+  it('every cargo test of ci.yml runs with --no-fail-fast', () => {
     const lines = ci.split('\n').filter((l) => /cargo test /.test(l) && !l.trimStart().startsWith('#'));
     expect(lines.length).toBeGreaterThan(3);
     for (const l of lines) expect(l).toContain('--no-fail-fast');
   });
 
-  it('a file outside the Rust areas that a Rust test reads makes job changes run the Rust jobs (R3F-3)', () => {
+  it('a file outside the Rust areas that a Rust test reads makes job changes run the Rust jobs', () => {
     // the tracked Rust sources only (no target/, node_modules/ or soak run data)
     const ls = spawnSync('git', ['ls-files', '--', 'crates/*.rs', 'tools/*.rs'], { cwd: root, encoding: 'utf8' });
     expect(ls.status, ls.stderr).toBe(0);
@@ -834,18 +834,18 @@ describe('"ci passed for this commit" means every job ran and passed on it (audi
     for (const p of read_) expect(cases.some((l) => l.trim().split(')')[0]!.split('|').includes(p)), p).toBe(true);
   });
 
-  it('the Playwright configs forbid test.only in CI, and the CI e2e runs the app suite (R3F-4)', () => {
+  it('the Playwright configs forbid test.only in CI, and the CI e2e runs the app suite', () => {
     for (const f of ['web/playwright.config.ts', 'web/playwright.ghpages.config.ts']) expect(read(f), f).toContain('forbidOnly: !!process.env.CI,');
     expect(read('web/playwright.config.ts')).toContain("throw new Error('KOB_E2E_NO_BUILD=1 in CI, but there is no dist/index.html");
     expect(job(ci, 'web-e2e')).toContain('KOB_E2E_TARGET: app');
   });
 
-  it('the job that checks the deployment records has the whole history; the others say they skip the lock-history check (R3F-5)', () => {
+  it('the job that checks the deployment records has the whole history; the others say they skip the lock-history check', () => {
     expect(job(ci, 'contracts')).toContain('fetch-depth: 0');
     expect(job(ci, 'web')).toContain('KOB_DEPLOY_NO_HISTORY: "1"');
     expect(job(read('.github/workflows/deploy-pages.yml'), 'build')).toContain('KOB_DEPLOY_NO_HISTORY: "1"');
     expect(read('scripts/lib/deploy.mjs')).toContain("git('git rev-parse --is-shallow-repository').trim() !== 'false'");
-    // R4F-1: the check itself runs against a real temporary git history in the same job.
+    // The check itself runs against a real temporary git history in the same job.
     expect(job(ci, 'contracts')).toContain('node --test scripts/lib/deploy.test.mjs');
     expect(read('scripts/lib/deploy.mjs')).not.toContain('--diff-filter');
   });

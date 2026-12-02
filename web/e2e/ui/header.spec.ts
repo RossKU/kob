@@ -164,7 +164,7 @@ test('the brand leads to the landing screen (the empty hash), not to the market 
   await expect(page.getByTestId('brand')).toHaveAttribute('href', '#/');
 });
 
-test('desktop: Connect offers the one extension and the private key side by side (founder 2026-11-11); the extension connects, the chip shows the address and the buttons are gone', async ({ appPage: page }) => {
+test('desktop: Connect offers the one extension and the private key side by side; the extension connects, the chip shows the address and the buttons are gone', async ({ appPage: page }) => {
   await page.goto('/#/market');
   await page.getByTestId('wallet-connect').click();
   await expect(page.getByTestId('wallet-choose').getByRole('button')).toHaveText(['Connect KasWare', 'Private key']);

@@ -307,7 +307,7 @@ fn a_payment_whose_answer_was_lost_is_found_never_paid_again() {
     assert_eq!(r.settlement.extensions.as_ref().unwrap()["kob"]["replayed"], true, "the facilitator's cached settlement");
     assert!(
         r.settlement.extensions.as_ref().unwrap()["kob"]["answeredAgoMs"].as_str().is_some_and(|a| a.parse::<u64>().is_ok()),
-        "a repeat says how long ago the first answer was given (audit 2026-10-30 X10)"
+        "a repeat says how long ago the first answer was given (AUDIT-2026-10, section 15)"
     );
     assert!(f.chain.utxo(&coin).is_none());
     assert_eq!(merchant_outputs(&f), 1);

@@ -50,7 +50,7 @@ use kob_protocol::Family;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-/// Least KAS on a token output that KaspaCom's KCC20 0.2.5 accepts (C6-7, measured).
+/// Least KAS on a token output that KaspaCom's KCC20 0.2.5 accepts (measured).
 const KASPACOM_MIN_CARRIER: u64 = 50_000_000;
 
 /// A small carrier every token program takes (KaspaCom's floor; a 1-sompi carrier is probed too: the builders refuse it).
@@ -143,7 +143,7 @@ impl D {
                 self.note(format!("{rule}: builder output beyond the KIP-9 mass limit (dust output), not probed"));
                 return None;
             }
-            // C6-7: KaspaCom's KCC20 0.2.5 refuses a token output carrying less than 0.5 KAS (measured), a floor the builders
+            // KaspaCom's KCC20 0.2.5 refuses a token output carrying less than 0.5 KAS (measured), a floor the builders
             // do not know: a fill whose delivery carries less (a tiny deliveryCarrier) is refused by the token program
             let kaspacom_floor = m.outs.iter().any(|o| {
                 o.value < KASPACOM_MIN_CARRIER
@@ -152,7 +152,7 @@ impl D {
             });
             if kaspacom_floor && e.contains("VerifyError") {
                 self.st(rule).skipped += 1;
-                self.note(format!("{rule}: a KaspaCom token output below 0.5 KAS (C6-7), not probed"));
+                self.note(format!("{rule}: a KaspaCom token output below 0.5 KAS, not probed"));
                 return None;
             }
             let prog: Vec<String> = built.roles.iter().map(|r| r.to_string()).collect();
@@ -1692,7 +1692,7 @@ fn c6_budget_table_covers_every_fill_branch() {
     }
     assert!(invalid.is_empty(), "{} fixture shapes are not valid transactions", invalid.len());
     assert!(fallback_short.is_empty(), "the matcher's fallback budget is short for {} shapes", fallback_short.len());
-    // C6-2: every role the builders produce for a valid fill is measured (the library's `build` refused 152 of them)
+    // Every role the builders produce for a valid fill is measured (the library's `build` refused 152 of them)
     assert!(missing.is_empty(), "{} builder roles are missing from the compute-budget table", missing.len());
 }
 
@@ -1900,7 +1900,7 @@ fn c6_wallet_vectors_are_current() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ C6-5 / C6-6
+// ------------------------------------------------------------------------------------------------ stop entries that cannot fill
 
 /// `update` of an if-done stop entry requires an amount to fill (a repeating entry whose amount all
 /// sits in its exits must not be armable for the keeper's tip, although the merge bringing it back
@@ -1910,7 +1910,7 @@ fn c6_wallet_vectors_are_current() {
 /// inverted entry and its armed continuation) is refused by the covenant, while the same
 /// re-pointing with the original state is accepted.
 #[test]
-fn c6_5_an_empty_or_inverted_stop_entry_cannot_be_armed() {
+fn an_empty_or_inverted_stop_entry_cannot_be_armed() {
     let keys = keys();
     let c = cov(0x46);
     let armed = |s: &AnyState| match s {
@@ -1986,13 +1986,13 @@ fn c6_5_an_empty_or_inverted_stop_entry_cannot_be_armed() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ C6-7
+// ------------------------------------------------------------------------------------------------ token output floors
 
-/// C6-7: the smallest KAS value each supported token program accepts on a token output it authorises, measured in the
+/// The smallest KAS value each supported token program accepts on a token output it authorises, measured in the
 /// script engine by bisection over the recipient output of a plain token send (only the token program judges it), equals
 /// `TemplateId::min_token_output`: KaspaCom's KCC20 0.2.5 refuses less than 0.5 KAS, every other program takes any value.
 #[test]
-fn c6_7_token_output_floors_are_measured() {
+fn token_output_floors_are_measured() {
     let keys = keys();
     for p in TemplateId::ALL.into_iter().filter(|t| t.is_token()) {
         let send = Action::SendTokens(SendTokens {
@@ -2036,10 +2036,10 @@ fn c6_7_token_output_floors_are_measured() {
     }
 }
 
-/// C6-7 / dust: a new order whose token-output carrier is below its program's floor (or the dust bound) is refused by the
+/// Token output floor and dust: a new order whose token-output carrier is below its program's floor (or the dust bound) is refused by the
 /// order check, and a transaction with a token output below its program's floor is refused by every builder.
 #[test]
-fn c6_7_builders_refuse_token_outputs_below_the_program_floor() {
+fn builders_refuse_token_outputs_below_the_program_floor() {
     let kc = TemplateId::Kcc20KaspaCom025;
     let low = BidState { delivery_carrier: KASPACOM_MIN_CARRIER as i64 - 1, ..bid(MAKER_B, P245, kc) };
     let e = check_new_order(&AnyState::KobBid(low.clone())).unwrap_err().to_string();

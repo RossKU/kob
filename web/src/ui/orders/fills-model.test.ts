@@ -10,7 +10,7 @@ const ev = (id: number, over: Partial<EventView> = {}): EventView => ({
   token: 'cd'.repeat(32), side: 1, amount: String(2n * TOKEN), price: '250000000', payout: '499000000', closes: false, detail: null, confirmations: 10, settled: true, ...over,
 });
 
-describe('fillHistory (R-8)', () => {
+describe('fillHistory', () => {
   it('per-fill rows oldest first, amount-weighted average price per token, duplicates and non-fills skipped', () => {
     const h = fillHistory([ev(3, { amount: String(TOKEN), price: '260000000', payout: '259000000' }), ev(1), ev(1), ev(2, { kind: 'arm', amount: null }), ev(4, { kind: 'cancel', amount: '0' })], TOKEN);
     expect(h.rows.map((r) => r.txid.slice(-1))).toEqual(['1', '3']);

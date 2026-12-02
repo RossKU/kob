@@ -333,7 +333,7 @@ describe('confirmations and time', () => {
   });
 });
 
-describe('number formats of the log (review H-05, M-03, L-05)', () => {
+describe('number formats of the log', () => {
   it('an amount shows at most four fraction digits, plain digits, with the exact amount for the title', () => {
     expect(amountCell(1_500_000_000n, 8)).toEqual({ text: '15', exact: null });
     expect(amountCell(123_456_789n, 8)).toEqual({ text: '1.2346', exact: '1.23456789' });

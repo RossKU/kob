@@ -1,4 +1,4 @@
-// The funding lookup against a node that accepts the socket and then misbehaves (R3T-4).
+// The funding lookup against a node that accepts the socket and then misbehaves.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -28,7 +28,7 @@ async function node(reply = () => {}) {
 /** One unmasked text frame, as a server sends it. */
 const frame = (text) => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
 
-test('a node that never answers: the call is rejected at the timeout (R3T-4)', async () => {
+test('a node that never answers: the call is rejected at the timeout', async () => {
   const n = await node();
   try {
     const t0 = Date.now();
@@ -39,7 +39,7 @@ test('a node that never answers: the call is rejected at the timeout (R3T-4)', a
   }
 });
 
-test('a node that answers with a frame that is not JSON: rejected, nothing thrown uncaught (R3T-4)', async () => {
+test('a node that answers with a frame that is not JSON: rejected, nothing thrown uncaught', async () => {
   const n = await node((s) => s.write(frame('not json')));
   try {
     await assert.rejects(withNode(n.url, (call) => call('getBlockDagInfo'), 2_000), /not JSON/);
@@ -48,7 +48,7 @@ test('a node that answers with a frame that is not JSON: rejected, nothing throw
   }
 });
 
-test('a node that closes the socket: the pending call is rejected (R3T-4)', async () => {
+test('a node that closes the socket: the pending call is rejected', async () => {
   const n = await node((s) => s.destroy());
   try {
     await assert.rejects(withNode(n.url, (call) => call('getBlockDagInfo'), 5_000), /closed|did not answer/);
@@ -57,7 +57,7 @@ test('a node that closes the socket: the pending call is rejected (R3T-4)', asyn
   }
 });
 
-test('a silent node holds the write queue only until the funding lookup times out: a cancel goes on (R3T-4)', async () => {
+test('a silent node holds the write queue only until the funding lookup times out: a cancel goes on', async () => {
   const n = await node();
   try {
     const t = setup({ mode: 'auto' });

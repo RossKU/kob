@@ -1,4 +1,4 @@
-// Finding AUD-EXT, off-chain mitigation in the wallet: the stop-trigger evidence of the conditional
+// Off-chain mitigation in the wallet (AUDIT-2026-10, section 5): the stop-trigger evidence of the conditional
 // / if-done covenants does not compare the KCC-20 extension commitment, so trades under a second
 // commitment of the same covenant id (a look-alike only a genesis can mint) can arm or trail a
 // stop. A token whose genesis the registry verified (`genesis_verified: true`) has one commitment;
@@ -14,7 +14,7 @@ import { market8x8 } from '../testing/fixtures';
 const CODE = 'STOP_EVIDENCE_GENESIS_UNVERIFIED';
 const flagged = (p: { issues: { code: string; severity: string }[] }) => p.issues.filter((i) => i.code === CODE);
 
-describe('AUD-EXT: stops on a KCC-20 token without a verified single-commitment genesis are flagged', () => {
+describe('stops on a KCC-20 token without a verified single-commitment genesis are flagged (AUDIT-2026-10, section 5)', () => {
   const unverified = () => makeEnv({ market: market3x3() });
   const verified = () => makeEnv({ market: market3x3({ genesis_verified: true }) });
   const stops: [string, Intent][] = [

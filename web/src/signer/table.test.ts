@@ -15,7 +15,7 @@ const rows = (): RegistryRow[] => [
 ];
 const hint = (r: RegistryRow, over: Partial<TokenHint> = {}): TokenHint => ({ ...r, ...over });
 
-describe('G7 (b): the signer frame trusts a listed token only through the pinned registry table', () => {
+describe('the signer frame trusts a listed token only through the pinned registry table (AUDIT-2026-10, section 16)', () => {
   it('the hash is of the canonical table: the order of the rows does not matter, every field does', () => {
     const h = tableHash(rows());
     expect(h).toMatch(/^[0-9a-f]{64}$/);
@@ -60,7 +60,7 @@ describe('G7 (b): the signer frame trusts a listed token only through the pinned
     ]);
   });
 
-  it('a hint with a source for a token the pinned table lists takes the table row, never its own decimals (R9FB2-3)', () => {
+  it('a hint with a source for a token the pinned table lists takes the table row, never its own decimals (finding R9FB2-3)', () => {
     const pinned = tableHash(rows());
     const out = trustedHints([hint(rows()[1]!, { decimals: 12, ticker: 'AAA', source: 'declared' }), hint({ covenantId: C, ticker: 'CCC', decimals: 3 }, { source: 'program' })], rows(), pinned);
     expect(out[0]).toEqual({ covenantId: A, ticker: 'AAA', decimals: 8 });

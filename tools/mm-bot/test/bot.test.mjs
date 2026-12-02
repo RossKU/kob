@@ -25,13 +25,13 @@ let kasUsd = 0.025; // what every venue trades at; the tests move it
 let venuesDown = false;
 let indexerDown = false;
 let usdcUsd = 1.0; // Kraken USDC/USD; the tests move it out of the peg band (null: Kraken does not quote it)
-let hiddenIds = new Set(); // orders a lying indexer leaves out of every answer (T-4)
+let hiddenIds = new Set(); // orders a lying indexer leaves out of every answer (finding T-4)
 let listHidden = new Set(); // orders it leaves out of the maker's list only (its per-order view still answers)
-let showOnly = null; // a Set: the indexer lists only these ids (every new order is never listed, R2-T1 case A)
-let staleViews = new Map(); // id -> a view a lying indexer keeps serving (R2-T1 case C), listed even once the order ended
+let showOnly = null; // a Set: the indexer lists only these ids (every new order is never listed; finding R2-T1, case A)
+let staleViews = new Map(); // id -> a view a lying indexer keeps serving (finding R2-T1, case C), listed even once the order ended
 let fillsFeed = []; // the indexer's fill events, newest first
 let indexerAheadMs = 0;
-let listCut = false; // the maker's list is all newer orders of others, with more pages left (R4T-3)
+let listCut = false; // the maker's list is all newer orders of others, with more pages left
 let orderUrls = []; // the list reads the bot made // the indexer judges expiry this far in the future (time passing while the bot is dead)
 
 /**
@@ -112,7 +112,7 @@ function setup(safety = {}, quotes = {}) {
   bot.log.quiet = true;
   bot.kob = new Kob(cfg, { prefixArgs: [fileURLToPath(new URL('./fake-kob.mjs', import.meta.url))] });
   const chain = () => JSON.parse(readFileSync(chainFile, 'utf8'));
-  // A test's node read also shows what the chain paid the bot back (a cancel's carrier, R6T-2).
+  // A test's node read also shows what the chain paid the bot back (a cancel's carrier; finding R6T-2).
   let outs = null;
   Object.defineProperty(bot, 'nodeOutputs', { configurable: true, get: () => outs, set: (f) => { outs = f && (async (...a) => [...(chain().outputs ?? []), ...(await f(...a))]); } });
   const calls = () => readFileSync(process.env.FAKE_KOB_LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((a) => a.includes('--yes'));
@@ -225,7 +225,7 @@ test('one side without inventory idles alone, with a deposit message; the other 
   assert.match(asks.message, /^Insufficient TUSDC6 \(0101.*\): asks need 45% = 450 USD = 450 TUSDC6, 0 TUSDC6 \(0%\) held; deposit 450 TUSDC6 to kaspatest:qzsanlgngufgqyddqqmtqau5n43jwn2a8w9vsdghwmpse9z77tp0kmzydclw7 to resume asks\.$/);
 });
 
-test('STOP with the indexer down: the quotes are cancelled through the node from the bot\'s own records (sec-ops MM-4, R2-T1)', { timeout: 60_000 }, async () => {
+test('STOP with the indexer down: the quotes are cancelled through the node from the bot\'s own records (finding R2-T1)', { timeout: 60_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -271,7 +271,7 @@ test('the indexer down while quoting normally: nothing is cancelled blind', { ti
   }
 });
 
-// Review finding E-L4: every quote carries a short expiry and is renewed in place, so the quotes of
+// Every quote carries a short expiry and is renewed in place, so the quotes of
 // a dead bot lapse by themselves.
 const MIN = 60_000;
 const gtdOf = (a) => (a.includes('--gtd') ? Date.parse(a[a.indexOf('--gtd') + 1]) : null);
@@ -323,7 +323,7 @@ test('quotes expire lifeMin after their last action, are renewed in place after 
   for (const id of ids) assert.equal(c.orders[id].price, prices[id]);
   assert.equal(bot.state.fees.byKind.renew.n, 6);
   assert.equal(bot.state.fees.byKind.renew.sompi, 6 * 500000);
-  // The founder's rules hold through the renewal: a 1 % total gap, no self-trade, 150 tokens a level.
+  // The rules hold through the renewal: a 1 % total gap, no self-trade, 150 tokens a level.
   const b = book(c);
   assert.ok(b.bestBid < b.bestAsk);
   assert.equal((b.bestAsk - b.bestBid) / 40e8, 0.01);
@@ -341,7 +341,7 @@ test('quotes expire lifeMin after their last action, are renewed in place after 
   const viewed = JSON.parse(JSON.stringify(c.orders));
   assert.ok(Object.values(viewed).every((o) => Date.now() + indexerAheadMs >= o.expiresAt), 'all lapsed');
 
-  // The indexer's 'expired' flag alone moves nothing: the expiry is the bot's own record (T-8).
+  // The indexer's 'expired' flag alone moves nothing: the expiry is the bot's own record.
   const early = new Bot(bot.cfg);
   early.log.quiet = true;
   early.kob = bot.kob;
@@ -369,7 +369,7 @@ test('quotes expire lifeMin after their last action, are renewed in place after 
   assert.ok(actions.some((a) => a.type === 'amend' && a.renewOnly && /^renew: expiry due/.test(a.reason) && a.gtd));
 });
 
-test('renewals keep the founder rules: the peg band idles and resumes, the fee cap idles, alerts go to alerts.jsonl, the bot never stops', { timeout: 90_000 }, async () => {
+test('renewals keep the rules: the peg band idles and resumes, the fee cap idles, alerts go to alerts.jsonl, the bot never stops', { timeout: 90_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -420,7 +420,7 @@ test('renewals keep the founder rules: the peg band idles and resumes, the fee c
 
 const alertsOf = (dir) => (existsSync(paths(dir).alerts) ? readFileSync(paths(dir).alerts, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-test('a lying indexer that hides a quote: the node keeps it in the state file and it is cancelled from its view (T-4)', { timeout: 60_000 }, async () => {
+test('a lying indexer that hides a quote: the node keeps it in the state file and it is cancelled from its view (finding T-4)', { timeout: 60_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -448,7 +448,7 @@ test('a lying indexer that hides a quote: the node keeps it in the state file an
   }
 });
 
-test('STOP does not end on the indexer\'s count while the node has not confirmed the quotes ended (T-4)', { timeout: 60_000 }, async () => {
+test('STOP does not end on the indexer\'s count while the node has not confirmed the quotes ended (finding T-4)', { timeout: 60_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -480,7 +480,7 @@ test('STOP does not end on the indexer\'s count while the node has not confirmed
   }
 });
 
-test('the indexer down while fair drifts past half the spread: the quotes are pulled through the node (T-5)', { timeout: 60_000 }, async () => {
+test('the indexer down while fair drifts past half the spread: the quotes are pulled through the node (finding T-5)', { timeout: 60_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -508,7 +508,7 @@ test('the indexer down while fair drifts past half the spread: the quotes are pu
   }
 });
 
-test('an indexer view whose covenant_id is not 64 hex is ignored (sec-ops L21)', async () => {
+test('an indexer view whose covenant_id is not 64 hex is ignored', async () => {
   const saved = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ items: [
     { covenant_id: '--yes', token: TOKEN, side: 1, status: 'open', price: '1', current: {} },
@@ -523,7 +523,7 @@ test('an indexer view whose covenant_id is not 64 hex is ignored (sec-ops L21)',
   }
 });
 
-test('no live USDC/USD and no fallback (the default): IDLE, nothing quoted, and it resumes by itself (L25)', { timeout: 60_000 }, async () => {
+test('no live USDC/USD and no fallback (the default): IDLE, nothing quoted, and it resumes by itself', { timeout: 60_000 }, async () => {
   kasUsd = 0.025;
   venuesDown = false;
   indexerDown = false;
@@ -545,8 +545,8 @@ test('no live USDC/USD and no fallback (the default): IDLE, nothing quoted, and 
   }
 });
 
-// R2-T1: the bot tracks every order by the outpoint its own place or amend produced, never by the
-// indexer's listing.
+// The bot tracks every order by the outpoint its own place or amend produced, never by the
+// indexer's listing (finding R2-T1).
 const reset = () => {
   kasUsd = 0.025;
   venuesDown = false;
@@ -563,7 +563,7 @@ const reset = () => {
 };
 const places = (calls) => calls().filter((a) => a[0] === 'place');
 
-test('a placed order the indexer never lists is kept, counted and not placed again (R2-T1 case A)', { timeout: 60_000 }, async () => {
+test('a placed order the indexer never lists is kept, counted and not placed again (finding R2-T1, case A)', { timeout: 60_000 }, async () => {
   reset();
   showOnly = new Set(); // the indexer lists nothing, ever: no template can be learned either
   const { bot, chain, calls, dir } = setup({ orderVisibleTimeoutSec: 0 });
@@ -578,7 +578,7 @@ test('a placed order the indexer never lists is kept, counted and not placed aga
   }
 });
 
-test('the capital cap holds while the indexer never lists the new orders (R2-T1 case A)', { timeout: 120_000 }, async () => {
+test('the capital cap holds while the indexer never lists the new orders (finding R2-T1, case A)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls } = setup({ orderVisibleTimeoutSec: 0 });
   try {
@@ -606,7 +606,7 @@ test('the capital cap holds while the indexer never lists the new orders (R2-T1 
   }
 });
 
-test('an amended order the indexer hides is kept and cancelled through the node (R2-T1 case B)', { timeout: 60_000 }, async () => {
+test('an amended order the indexer hides is kept and cancelled through the node (finding R2-T1, case B)', { timeout: 60_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   try {
@@ -629,7 +629,7 @@ test('an amended order the indexer hides is kept and cancelled through the node 
   }
 });
 
-test('STOP cancels an order whose indexer view is stale and ends (R2-T1 case C)', { timeout: 60_000 }, async () => {
+test('STOP cancels an order whose indexer view is stale and ends (finding R2-T1, case C)', { timeout: 60_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -653,9 +653,9 @@ test('STOP cancels an order whose indexer view is stale and ends (R2-T1 case C)'
   }
 });
 
-// R2-T3: every placement names --decimals; refused placements idle the bot with an alert, and it
+// Every placement names --decimals; refused placements idle the bot with an alert, and it
 // resumes by itself.
-test('placements refused by the CLI raise an alert and IDLE, and resume by themselves (R2-T3)', { timeout: 60_000 }, async () => {
+test('placements refused by the CLI raise an alert and IDLE, and resume by themselves', { timeout: 60_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   bot.kob.env.FAKE_KOB_REFUSE_PLACE = '1';
@@ -664,7 +664,7 @@ test('placements refused by the CLI raise an alert and IDLE, and resume by thems
     await bot.cycle();
     assert.equal(`${bot.state.mode.mode}/${bot.state.mode.reason}`, 'IDLE/placement');
     assert.ok(alertsOf(dir).some((a) => a.reason === 'placement' && a.level === 'error'));
-    // The alert names the CLI's refusal, so a refusal the bot cannot fix (R3T-5) is not silent.
+    // The alert names the CLI's refusal, so a refusal the bot cannot fix is not silent.
     assert.ok(alertsOf(dir).some((a) => a.reason === 'placement' && /decimals come from the indexer alone/.test(a.message)));
     await bot.cycle();
     assert.equal(bot.state.mode.mode, 'IDLE', 'never stops by itself');
@@ -681,8 +681,8 @@ test('placements refused by the CLI raise an alert and IDLE, and resume by thems
   }
 });
 
-// R3T-2: an order anyone made under the bot's key is not the bot's.
-test('an uncancellable order someone else made under the bot\'s key does not freeze quoting (R3T-2)', { timeout: 120_000 }, async () => {
+// An order anyone made under the bot's key is not the bot's (finding R3T-2).
+test('an uncancellable order someone else made under the bot\'s key does not freeze quoting (finding R3T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -729,7 +729,7 @@ test('an uncancellable order someone else made under the bot\'s key does not fre
   }
 });
 
-test('a retired token\'s order whose cancel keeps failing is given up after three tries, with one alert (R3T-2)', async () => {
+test('a retired token\'s order whose cancel keeps failing is given up after three tries, with one alert (finding R3T-2)', async () => {
   reset();
   const { bot, dir } = setup({ orderVisibleTimeoutSec: 0 });
   const OLD = '0f'.repeat(32);
@@ -747,9 +747,9 @@ test('a retired token\'s order whose cancel keeps failing is given up after thre
   reset();
 });
 
-// R4T-3: the list is read for the quoted token only, and a list cut at its page cap is no proof
+// The list is read for the quoted token only, and a list cut at its page cap is no proof
 // that the indexer hides an order.
-test('a maker list cut at its page cap does not cancel the quotes as hidden (R4T-3)', { timeout: 120_000 }, async () => {
+test('a maker list cut at its page cap does not cancel the quotes as hidden', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   try {
@@ -769,7 +769,7 @@ test('a maker list cut at its page cap does not cancel the quotes as hidden (R4T
   }
 });
 
-test('a retired token\'s cancels are bounded per cycle, and its failure counts cover only listed orders (R4T-4)', async () => {
+test('a retired token\'s cancels are bounded per cycle, and its failure counts cover only listed orders', async () => {
   reset();
   const { bot } = setup({ orderVisibleTimeoutSec: 0 });
   const OLD = '0f'.repeat(32);
@@ -807,8 +807,8 @@ test('a retired token\'s cancels are bounded per cycle, and its failure counts c
   reset();
 });
 
-// R3T-3: an ask the node cannot find is kept until there is proof it ended.
-test('a partly filled ask hidden by the indexer is kept, counted and not placed again; the indexer\'s per-order view finds it (R3T-3)', { timeout: 120_000 }, async () => {
+// An ask the node cannot find is kept until there is proof it ended (finding R3T-3).
+test('a partly filled ask hidden by the indexer is kept, counted and not placed again; the indexer\'s per-order view finds it (finding R3T-3)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -838,7 +838,7 @@ test('a partly filled ask hidden by the indexer is kept, counted and not placed 
   }
 });
 
-test('an ask the node cannot find is not forgotten on that alone; a bid not found is spent and ends (R3T-3)', { timeout: 120_000 }, async () => {
+test('an ask the node cannot find is not forgotten on that alone; a bid not found is spent and ends (finding R3T-3)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -871,8 +871,8 @@ test('an ask the node cannot find is not forgotten on that alone; a bid not foun
   }
 });
 
-// R3T-3 follow-up: a fully filled ask is proven by a payment the node shows, never by the
-// indexer's word alone (and kept as proven, R5T-1); an unproven one gives its level back at its
+// A fully filled ask is proven by a payment the node shows, never by the
+// indexer's word alone (and kept as proven; findings R3T-3, R5T-1); an unproven one gives its level back at its
 // own expiry.
 async function filledAsk(bot, chain) {
   for (let i = 0; i < 3; i++) await bot.cycle();
@@ -891,7 +891,7 @@ async function filledAsk(bot, chain) {
   return { id, o, txid, proceeds };
 }
 
-test('a fully filled ask whose payment the node shows is proven in the same cycle and gives its level back (R3T-3, R5T-1)', { timeout: 120_000 }, async () => {
+test('a fully filled ask whose payment the node shows is proven in the same cycle and gives its level back (findings R3T-3, R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   try {
@@ -909,7 +909,7 @@ test('a fully filled ask whose payment the node shows is proven in the same cycl
   }
 });
 
-test('fills the indexer reports with no payment on the node do not end an ask (R3T-3)', { timeout: 120_000 }, async () => {
+test('fills the indexer reports with no payment on the node do not end an ask (finding R3T-3)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -932,7 +932,7 @@ test('fills the indexer reports with no payment on the node do not end an ask (R
   }
 });
 
-test('a payment the bot saw on the node and later spent still proves the fill (R3T-3)', { timeout: 120_000 }, async () => {
+test('a payment the bot saw on the node and later spent still proves the fill (finding R3T-3)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -952,9 +952,9 @@ test('a payment the bot saw on the node and later spent still proves the fill (R
   }
 });
 
-// R4T-2: a payment proves a fill only once, and only when the node first showed it after the
-// ask's last placement or amend.
-test('a payment the node showed before the ask was placed proves nothing (R4T-2)', { timeout: 120_000 }, async () => {
+// A payment proves a fill only once, and only when the node first showed it after the
+// ask's last placement or amend (finding R4T-2).
+test('a payment the node showed before the ask was placed proves nothing (finding R4T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -971,7 +971,7 @@ test('a payment the node showed before the ask was placed proves nothing (R4T-2)
   }
 });
 
-test('a payment record proves one fill once (R4T-2)', { timeout: 120_000 }, async () => {
+test('a payment record proves one fill once (finding R4T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1001,8 +1001,8 @@ test('a payment record proves one fill once (R4T-2)', { timeout: 120_000 }, asyn
   }
 });
 
-// R4T-5: more than one page of fills between two reads is read back to the last one seen.
-test('a fill behind 150 newer fills of the token is still recorded and proves the ask (R4T-5)', { timeout: 120_000 }, async () => {
+// More than one page of fills between two reads is read back to the last one seen.
+test('a fill behind 150 newer fills of the token is still recorded and proves the ask', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1019,8 +1019,8 @@ test('a fill behind 150 newer fills of the token is still recorded and proves th
   }
 });
 
-// R4T-5: the operator drops an unresolved ask by id, after the node was asked, never while it is live.
-test('an unresolved ask is dropped by the operator only when the node does not show it live (R4T-5)', { timeout: 120_000 }, async () => {
+// The operator drops an unresolved ask by id, after the node was asked, never while it is live.
+test('an unresolved ask is dropped by the operator only when the node does not show it live', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1037,7 +1037,7 @@ test('an unresolved ask is dropped by the operator only when the node does not s
     hiddenIds = new Set([id, b]);
     await bot.cycle();
     assert.deepEqual(bot.unresolvedOrders().map((o) => o.id).sort(), [id, b].sort());
-    // mm-bot unresolved writes the records it lists for kob recover, whatever the last cycle looked up (R5T-I3).
+    // mm-bot unresolved writes the records it lists for kob recover, whatever the last cycle looked up.
     const cfgFile = join(dir, 'config.json');
     writeFileSync(cfgFile, JSON.stringify({ network: 'testnet-10', keyFile: 'bot.key', dataDir: dir, indexer: 'http://indexer.test', token: { covenantId: TOKEN, decimals: 6 } }));
     const u = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/mm-bot.mjs', import.meta.url)), 'unresolved', '--config', cfgFile], { encoding: 'utf8', timeout: 30_000 });
@@ -1053,7 +1053,7 @@ test('an unresolved ask is dropped by the operator only when the node does not s
     const normal = Object.keys(bot.state.orders).find((k) => !bot.state.orders[k].unconfirmed && !bot.state.orders[k].parked);
     assert.equal((await bot.operatorDrop(normal)).ok, false);
     // The filled one: not found on the node, but the indexer reported a fill of it since its
-    // placement, so it may sit at an amount the search did not reach: refused without --force (R5T-3).
+    // placement, so it may sit at an amount the search did not reach: refused without --force.
     const doubt = await bot.operatorDrop(id);
     assert.equal(doubt.ok, false);
     assert.match(doubt.message, /the indexer reported 1 fill\(s\) of it since its last placement or amend/);
@@ -1088,7 +1088,7 @@ test('an unresolved ask is dropped by the operator only when the node does not s
   }
 });
 
-test('an unproven ask past its own expiry is parked: still counted, and STOP does not wait for it (R3T-3)', { timeout: 120_000 }, async () => {
+test('an unproven ask past its own expiry is parked: still counted, and STOP does not wait for it (finding R3T-3)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   try {
@@ -1122,8 +1122,8 @@ test('an unproven ask past its own expiry is parked: still counted, and STOP doe
   }
 });
 
-// T-7: a placement or amend that would meet the bot's own order on the other side is skipped.
-test('the bot never sends a quote that meets its own (T-7)', () => {
+// A placement or amend that would meet the bot's own order on the other side is skipped.
+test('the bot never sends a quote that meets its own', () => {
   reset();
   const { bot } = setup();
   bot.state.orders = { a: { side: 'sell', price: 4020000000 }, b: { side: 'buy', price: 3980000000 } };
@@ -1133,7 +1133,7 @@ test('the bot never sends a quote that meets its own (T-7)', () => {
   assert.equal(bot.crossesOwn({ kind: 'cancel', id: 'a', side: 'sell' }), null);
 });
 
-test('a long stderr keeps its last line, where the CLI says what failed (T-13)', () => {
+test('a long stderr keeps its last line, where the CLI says what failed', () => {
   const long = `${'x'.repeat(5000)} | error: submit: socket closed`;
   const cut = cutMiddle(long, 600);
   assert.equal(cut.length, 600);
@@ -1141,11 +1141,11 @@ test('a long stderr keeps its last line, where the CLI says what failed (T-13)',
   assert.equal(cutMiddle('short', 600), 'short');
 });
 
-// R5T-1: a payment proof is not bound to the ask, so it never makes the bot forget one. A paid
+// A payment proof is not bound to the ask, so it never makes the bot forget one (finding R5T-1). A paid
 // ask is kept as proven: its level and cap share are free, it is still looked up and cancelled.
 const provenIds = (bot) => Object.keys(bot.state.orders).filter((k) => bot.state.orders[k].proven);
 
-test('a_payout_of_another_ask_never_proves_a_hidden_ask (R5T-1)', { timeout: 120_000 }, async () => {
+test('a_payout_of_another_ask_never_proves_a_hidden_ask (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1193,7 +1193,7 @@ test('a_payout_of_another_ask_never_proves_a_hidden_ask (R5T-1)', { timeout: 120
   }
 });
 
-test('the amount left after each fill the indexer reported is a lookup hint: a hidden, partly filled ask is found (R5T-1)', { timeout: 120_000 }, async () => {
+test('the amount left after each fill the indexer reported is a lookup hint: a hidden, partly filled ask is found (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1218,7 +1218,7 @@ test('the amount left after each fill the indexer reported is a lookup hint: a h
   }
 });
 
-test('a proven ask frees its level and cap share, and ends 2 h after its expiry, not before (R5T-1)', { timeout: 120_000 }, async () => {
+test('a proven ask frees its level and cap share, and ends 2 h after its expiry, not before (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain, calls } = setup();
   try {
@@ -1257,7 +1257,7 @@ function cloneProven(bot, id, n) {
   return ids;
 }
 
-test('proven asks are looked up a few a cycle, in rotation (R5T-1)', { timeout: 120_000 }, async () => {
+test('proven asks are looked up a few a cycle, in rotation (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1279,7 +1279,7 @@ test('proven asks are looked up a few a cycle, in rotation (R5T-1)', { timeout: 
   }
 });
 
-test('a full proven list frees no level on a new proof, and warns (R5T-1)', { timeout: 180_000 }, async () => {
+test('a full proven list frees no level on a new proof, and warns (finding R5T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   try {
@@ -1312,7 +1312,7 @@ test('a full proven list frees no level on a new proof, and warns (R5T-1)', { ti
   }
 });
 
-test('an output of the bot\'s own transaction never counts as a payment, after its txid rolled out (R5T-1)', { timeout: 120_000 }, async () => {
+test('an output of the bot\'s own transaction never counts as a payment, after its txid rolled out (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1337,7 +1337,7 @@ test('an output of the bot\'s own transaction never counts as a payment, after i
   }
 });
 
-test('a state file of the previous format loads and nothing in it is dropped (R5T-1)', { timeout: 120_000 }, async () => {
+test('a state file of the previous format loads and nothing in it is dropped (finding R5T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1374,8 +1374,8 @@ test('a state file of the previous format loads and nothing in it is dropped (R5
   }
 });
 
-// R5T-1 follow-up: when a STOP (or an IDLE pull) begins, every proven ask gets one node lookup
-// before the pull counts as finished, PROVEN_PASS_BATCH a cycle.
+// When a STOP (or an IDLE pull) begins, every proven ask gets one node lookup
+// before the pull counts as finished, PROVEN_PASS_BATCH a cycle (finding R5T-1).
 async function stopUntilDone(bot, max) {
   writeFileSync(bot.p.stop, 'stop\n');
   for (let i = 1; i <= max; i++) {
@@ -1386,7 +1386,7 @@ async function stopUntilDone(bot, max) {
   return null;
 }
 
-test('a STOP looks up every proven ask: one live on the node is cancelled before the stop is reported done (R5T-1)', { timeout: 180_000 }, async () => {
+test('a STOP looks up every proven ask: one live on the node is cancelled before the stop is reported done (finding R5T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1423,7 +1423,7 @@ test('a STOP looks up every proven ask: one live on the node is cancelled before
   }
 });
 
-test('a STOP with 60 proven asks that are gone ends within the bounded number of cycles (R5T-1)', { timeout: 180_000 }, async () => {
+test('a STOP with 60 proven asks that are gone ends within the bounded number of cycles (finding R5T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   try {
@@ -1447,11 +1447,11 @@ test('a STOP with 60 proven asks that are gone ends within the bounded number of
   }
 });
 
-// R6T-2: an order ends on its cancel only once the node shows the cancel's own transaction (an
-// output of it to the bot's address), never because the cancel was submitted.
+// An order ends on its cancel only once the node shows the cancel's own transaction (an
+// output of it to the bot's address), never because the cancel was submitted (finding R6T-2).
 const age = (bot) => { for (const s of Object.values(bot.state.orders)) if (s.pending) s.pending.since -= 200_000; };
 
-test('a_cancel_that_never_confirmed_does_not_end_a_hidden_ask (R6T-2)', { timeout: 120_000 }, async () => {
+test('a_cancel_that_never_confirmed_does_not_end_a_hidden_ask (finding R6T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1482,7 +1482,7 @@ test('a_cancel_that_never_confirmed_does_not_end_a_hidden_ask (R6T-2)', { timeou
   }
 });
 
-test('a cancel that confirms on the node ends the ask (R6T-2)', { timeout: 120_000 }, async () => {
+test('a cancel that confirms on the node ends the ask (finding R6T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1505,7 +1505,7 @@ test('a cancel that confirms on the node ends the ask (R6T-2)', { timeout: 120_0
   }
 });
 
-test('a cancel-replaced order is kept until the node shows the replace; one a fill displaced stays tracked (R6T-2)', { timeout: 120_000 }, async () => {
+test('a cancel-replaced order is kept until the node shows the replace; one a fill displaced stays tracked (finding R6T-2)', { timeout: 120_000 }, async () => {
   for (const how of ['ok', 'lost']) {
     reset();
     const { bot, chain } = setup();
@@ -1542,9 +1542,9 @@ test('a cancel-replaced order is kept until the node shows the replace; one a fi
   }
 });
 
-// R6T-1: every partial fill of an ask pays the bot an output the node shows, so the amount left
-// after it can be found from the payment alone, whatever the indexer reports.
-test('a_lie_about_the_first_fill_leaves_a_proven_ask_unfound (R6T-1): the payment names the true amount, and the ask is cancelled before the stop is done', { timeout: 180_000 }, async () => {
+// Every partial fill of an ask pays the bot an output the node shows, so the amount left
+// after it can be found from the payment alone, whatever the indexer reports (finding R6T-1).
+test('a_lie_about_the_first_fill_leaves_a_proven_ask_unfound (finding R6T-1): the payment names the true amount, and the ask is cancelled before the stop is done', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1581,7 +1581,7 @@ test('a_lie_about_the_first_fill_leaves_a_proven_ask_unfound (R6T-1): the paymen
   }
 });
 
-test('a proven ask is found by a payment the node shows after the proof (R6T-1)', { timeout: 180_000 }, async () => {
+test('a proven ask is found by a payment the node shows after the proof (finding R6T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, dir } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1614,7 +1614,7 @@ test('a proven ask is found by a payment the node shows after the proof (R6T-1)'
   }
 });
 
-test('two odd fills the indexer never reports: the sum of their payments finds the ask (R6T-1)', { timeout: 120_000 }, async () => {
+test('two odd fills the indexer never reports: the sum of their payments finds the ask (finding R6T-1)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1639,7 +1639,7 @@ test('two odd fills the indexer never reports: the sum of their payments finds t
   }
 });
 
-test('a payment that could pay for more than 200 fill amounts is skipped as a hint, with a log line (R6T-1)', () => {
+test('a payment that could pay for more than 200 fill amounts is skipped as a hint, with a log line (finding R6T-1)', () => {
   reset();
   const { bot, dir } = setup();
   bot.nodeOutputs = async () => [];
@@ -1656,9 +1656,9 @@ test('a payment that could pay for more than 200 fill amounts is skipped as a hi
   assert.deepEqual(bot.payHints(id), [50_000_000 - 1_500_007]);
 });
 
-// R6T-3: without --force, mm-bot drop takes an ask only on the node's word that it ended, or past
+// Without --force, mm-bot drop takes an ask only on the node's word that it ended, or past
 // the end rule (2 h past its expiry).
-test('drop refuses, without --force, an ask the node cannot find when no fill was reported (R6T-3)', { timeout: 120_000 }, async () => {
+test('drop refuses, without --force, an ask the node cannot find when no fill was reported', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1688,8 +1688,8 @@ test('drop refuses, without --force, an ask the node cannot find when no fill wa
   }
 });
 
-// R6T-6: in a STOP or IDLE pull the pull's own cancels go out before the pass over the proven asks.
-test('a STOP sends the pull\'s cancels before the pass over the proven asks (R6T-6)', { timeout: 180_000 }, async () => {
+// In a STOP or IDLE pull the pull's own cancels go out before the pass over the proven asks.
+test('a STOP sends the pull\'s cancels before the pass over the proven asks', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   try {
@@ -1746,7 +1746,7 @@ test('whole fills: every ask is placed with its minimum fill at its amount, and 
   }
 });
 
-test('whole fills: the R6T-1 sketch cannot hide an ask; a hidden live one is cancelled, a filled one frees its level at once', { timeout: 180_000 }, async () => {
+test('whole fills: an ask cannot be made unfindable (finding R6T-1); a hidden live one is cancelled, a filled one frees its level at once', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup({}, WHOLE);
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1825,7 +1825,7 @@ test('whole fills: an amend of unknown outcome or a new CLI build keeps the ask 
     // A template the indexer names differently from the proven one.
     s.own.tpl = 'ee'.repeat(32);
     assert.equal(bot.wholeGone(s), false);
-    // A failed amend that may have gone out is in flight (R7T-1): its planned state is looked up
+    // A failed amend that may have gone out is in flight (finding R7T-1): its planned state is looked up
     // beside the order's own, and there is no whole-fill end until the node settles it.
     s.own.tpl = null;
     bot.kob.amend = async () => ({ ok: false, error: 'exit 1: socket closed', sentFee: 500000, doc: { plan: { inPlace: true, replacement: { ...s.own.state, state: { ...s.own.state.state, price: '4100000000' } } }, transaction: { txid: 'fe'.repeat(32) } } });
@@ -1839,7 +1839,7 @@ test('whole fills: an amend of unknown outcome or a new CLI build keeps the ask 
   }
 });
 
-// R7T-1: a transaction of the bot's own is in flight until the node shows it. A timeout proves
+// A transaction of the bot's own is in flight until the node shows it (finding R7T-1). A timeout proves
 // nothing, so an order whose placement or amend confirms late is never ended for it.
 /** Mines what the fake's mempool holds: placements, then amends whose input is still unspent. */
 function mine(file) {
@@ -1854,7 +1854,7 @@ function mine(file) {
   writeFileSync(file, JSON.stringify(c));
 }
 
-test('a_placement_that_confirms_after_the_timeout_stays_tracked_and_is_found (R7T-1)', { timeout: 180_000 }, async () => {
+test('a_placement_that_confirms_after_the_timeout_stays_tracked_and_is_found (finding R7T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup({}, WHOLE);
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1900,7 +1900,7 @@ test('a_placement_that_confirms_after_the_timeout_stays_tracked_and_is_found (R7
   }
 });
 
-test('an_amend_rolled_back_then_confirmed_leaves_the_ask_tracked_at_its_new_state (R7T-1)', { timeout: 180_000 }, async () => {
+test('an_amend_rolled_back_then_confirmed_leaves_the_ask_tracked_at_its_new_state (finding R7T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain } = setup({}, WHOLE);
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1936,9 +1936,9 @@ test('an_amend_rolled_back_then_confirmed_leaves_the_ask_tracked_at_its_new_stat
   }
 });
 
-// R7T-2: a cancel-replace's replacement is looked up every cycle until the node has held it, so a
+// A cancel-replace's replacement is looked up every cycle until the node has held it, so a
 // replacement filled in full a cycle later still settles the old record.
-test('a cancel-replace whose replacement is filled in full later still ends the old record (R7T-2)', { timeout: 120_000 }, async () => {
+test('a cancel-replace whose replacement is filled in full later still ends the old record', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup();
   const file = process.env.FAKE_KOB_CHAIN;
@@ -1977,9 +1977,9 @@ test('a cancel-replace whose replacement is filled in full later still ends the 
   }
 });
 
-// R7T-5: the CLI build is read every cycle and before a drop, so a `kob` swapped under a running
+// The CLI build is read every cycle and before a drop, so a `kob` swapped under a running
 // bot never lets the whole-fill end touch the orders the earlier build placed.
-test('a kob binary swapped under the running bot: no whole-fill end for the earlier build\'s asks; drop reads the build too (R7T-5, R7T-I1)', { timeout: 120_000 }, async () => {
+test('a kob binary swapped under the running bot: no whole-fill end for the earlier build\'s asks; drop reads the build too', { timeout: 120_000 }, async () => {
   reset();
   const { bot, chain } = setup({}, WHOLE);
   const file = process.env.FAKE_KOB_CHAIN;
@@ -2013,9 +2013,9 @@ test('a kob binary swapped under the running bot: no whole-fill end for the earl
   }
 });
 
-// R8T-1: a stray on an order makes kob replace refuse for good; the bot cancels that order through
-// the node after AMEND_REFUSALS refusals, with an alert, and places its level again.
-test('a_refused_amend_with_strays_cancels_and_requotes (R8T-1)', { timeout: 180_000 }, async () => {
+// A stray on an order makes kob replace refuse for good; the bot cancels that order through
+// the node after AMEND_REFUSALS refusals, with an alert, and places its level again (finding R8T-1).
+test('a_refused_amend_with_strays_cancels_and_requotes (finding R8T-1)', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, calls, dir } = setup();
   try {
@@ -2047,8 +2047,8 @@ test('a_refused_amend_with_strays_cancels_and_requotes (R8T-1)', { timeout: 180_
   }
 });
 
-// R8T-2: the real kob replace names the replacement's state in plan.replacement only.
-test('cancel_replace_record_carries_the_replacement_state (R8T-2)', { timeout: 120_000 }, async () => {
+// The real kob replace names the replacement's state in plan.replacement only (finding R8T-2).
+test('cancel_replace_record_carries_the_replacement_state (finding R8T-2)', { timeout: 120_000 }, async () => {
   reset();
   const { bot } = setup();
   try {
@@ -2069,9 +2069,9 @@ test('cancel_replace_record_carries_the_replacement_state (R8T-2)', { timeout: 1
   }
 });
 
-// R8T-4: an amend's two states are read in two node calls, and it can confirm between them, so
+// An amend's two states are read in two node calls, and it can confirm between them, so
 // "gone" at both never settles it: only a live sighting or an output of its transaction does.
-test('an exact amend not found at either state stays in flight (R8T-4)', () => {
+test('an exact amend not found at either state stays in flight', () => {
   reset();
   const { bot } = setup();
   const s = { inflight: [{ kind: 'amend', txid: 'f1'.repeat(32), state: { kind: 'KobAsk', state: { price: '2' } }, from: { kind: 'KobAsk', state: { price: '1' } }, input: 'f0'.repeat(32), exact: true }] };
@@ -2122,7 +2122,7 @@ test('a disputed chain time skips timed placements with one alert, not counted a
   }
 });
 
-test('a token list read in part is a lower bound, with one alert (R9T-1 at the CLI)', { timeout: 120_000 }, async () => {
+test('a token list read in part is a lower bound, with one alert (finding R9T-1, at the CLI)', { timeout: 120_000 }, async () => {
   reset();
   const { bot, dir } = setup();
   try {
@@ -2140,8 +2140,8 @@ test('a token list read in part is a lower bound, with one alert (R9T-1 at the C
   }
 });
 
-// R9T-2: a full fill that beats an in-place amend of a whole-fill ask frees the level at once.
-test('whole fills: an amend beaten by a full fill is settled on the node at once, and the level is placed again (R9T-2)', { timeout: 180_000 }, async () => {
+// A full fill that beats an in-place amend of a whole-fill ask frees the level at once.
+test('whole fills: an amend beaten by a full fill is settled on the node at once, and the level is placed again', { timeout: 180_000 }, async () => {
   reset();
   const { bot, chain, calls } = setup({}, WHOLE);
   const file = process.env.FAKE_KOB_CHAIN;
@@ -2172,16 +2172,16 @@ test('whole fills: an amend beaten by a full fill is settled on the node at once
   }
 });
 
-// R9T-4: "nothing sent" is the CLI's last error line, and never a submit error's text.
-test('sentNothing reads the last error line, and a submit error is never nothing sent (R9T-4)', () => {
+// "Nothing sent" is the CLI's last error line, and never a submit error's text.
+test('sentNothing reads the last error line, and a submit error is never nothing sent', () => {
   assert.equal(sentNothing('error: the plan has errors: nothing signed'), true);
   assert.equal(sentNothing('note: x | error: the new price crosses the market (best bid at 1): refused, nothing signed. Pass --crossing limit'), true);
   assert.equal(sentNothing('error: submit: the node says: nothing sent, try later'), false, 'the node\'s text');
   assert.equal(sentNothing('error: submission failed: orphan'), false);
 });
 
-// R9T-5, R9T-6: refusals count in consecutive cycles only; the alert is once, then daily.
-test('amend refusals count in consecutive cycles only, and alert once (R9T-5, R9T-6)', { timeout: 180_000 }, async () => {
+// Refusals count in consecutive cycles only; the alert is once, then daily.
+test('amend refusals count in consecutive cycles only, and alert once', { timeout: 180_000 }, async () => {
   reset();
   const { bot, dir } = setup();
   try {

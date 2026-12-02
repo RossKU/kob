@@ -90,7 +90,7 @@ describe('the scope a logo is gated under', () => {
   });
 });
 
-describe('a token the connected wallet holds (R2B-M1)', () => {
+describe('a token the connected wallet holds (finding R2B-M1)', () => {
   beforeEach(() => logoGate.reset());
 
   it('is gated wherever it shows, a listed row included; a token it does not hold is not', () => {
@@ -121,7 +121,7 @@ describe('a token the connected wallet holds (R2B-M1)', () => {
     expect(logoGate.holding(null, A)).toBe('unknown');
   });
 
-  it('a token in an order naming the key counts as held, and stays so after a holdings read without it (R3B-M1)', () => {
+  it('a token in an order naming the key counts as held, and stays so after a holdings read without it (finding R3B-M1)', () => {
     logoGate.noteHoldings('k', '*', []);
     expect(logoGate.holding('k', A)).toBe('not-held');
     logoGate.noteRelated('k', [A.toUpperCase(), 'junk']);
@@ -142,7 +142,7 @@ describe('a token the connected wallet holds (R2B-M1)', () => {
   });
 });
 
-describe('what the wallet acquired by its own action (R2B-M1)', () => {
+describe('what the wallet acquired by its own action (finding R2B-M1)', () => {
   beforeEach(() => logoGate.reset());
 
   const ref = (covenantId: string) => ({ covenantId });

@@ -33,7 +33,7 @@ const num = (rows: Row[], id: string): number => {
   return parseFloat(r.value.replace(/,/g, ''));
 };
 
-describe('C5-U1: the all-in guarantee of an auction is its worst price', () => {
+describe('the all-in guarantee of an auction is its worst price', () => {
   it('market SELL: "receive at least" is not above the auction end price', () => {
     const rows = orderRowsOf('create.ask.market');
     expect(num(rows, 'allIn')).toBeLessThanOrEqual(num(rows, 'auction'));

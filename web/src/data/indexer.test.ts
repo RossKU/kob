@@ -108,7 +108,7 @@ describe('HttpIndexer requests', () => {
     expect((await new HttpIndexer({ baseUrl: 'http://x', fetch: finite.f }).allOrders()).map((o) => o.covenant_id)).toEqual(['a', 'b']);
   });
 
-  it('allOrders reads past empty pages that carry a cursor, and marks a list it cut at maxPages (R7B-L3, R7C2b-2)', async () => {
+  it('allOrders reads past empty pages that carry a cursor, and marks a list it cut at maxPages (finding R7C2b-2)', async () => {
     // three empty pages with a cursor (a status read's scan stretch), then the orders
     const s = stub((u) => {
       const n = Number(u.searchParams.get('cursor') ?? 0);
@@ -174,7 +174,7 @@ describe('HttpIndexer errors and backoff', () => {
     expect(s3.calls).toHaveLength(1);
   });
 
-  it('a 503 overloaded is retried 3 times, each after a jittered 1-1.5 x Retry-After (R5B-L1)', async () => {
+  it('a 503 overloaded is retried 3 times, each after a jittered 1-1.5 x Retry-After (finding R5B-L1)', async () => {
     const waits: number[] = [];
     const rnd = [0, 0.5, 0.999];
     const s = stub(() => json({ error: { code: 'overloaded', message: 'too many requests in flight' } }, 503, { 'retry-after': '1' }));
@@ -190,7 +190,7 @@ describe('HttpIndexer errors and backoff', () => {
     expect(busy.calls).toHaveLength(3);
   });
 
-  it('never has more than 6 reads in flight per base URL, across clients (R5B-L1)', async () => {
+  it('never has more than 6 reads in flight per base URL, across clients (finding R5B-L1)', async () => {
     let open = 0;
     let peak = 0;
     const f = (async () => {
@@ -209,7 +209,7 @@ describe('HttpIndexer errors and backoff', () => {
     expect(peak).toBe(6);
   });
 
-  it('over http: (HTTP/1.1 in a browser) it keeps 5, so one socket stays free for the health probe (R6B-I3)', async () => {
+  it('over http: (HTTP/1.1 in a browser) it keeps 5, so one socket stays free for the health probe', async () => {
     let open = 0;
     let peak = 0;
     const f = (async () => {
@@ -224,7 +224,7 @@ describe('HttpIndexer errors and backoff', () => {
     expect(peak).toBe(5);
   });
 
-  it('a waiting high read gets the next free place, then the unmarked ones, then low; reads in flight are not interrupted (R6B-L1)', async () => {
+  it('a waiting high read gets the next free place, then the unmarked ones, then low; reads in flight are not interrupted', async () => {
     const pending: (() => void)[] = [];
     const order: string[] = [];
     const aborted: string[] = [];
@@ -254,7 +254,7 @@ describe('HttpIndexer errors and backoff', () => {
     await Promise.all([...held, low, plain, high, high2]);
   });
 
-  it('a read in flight that its caller gives up on frees its place at once (R6B-L1)', async () => {
+  it('a read in flight that its caller gives up on frees its place at once', async () => {
     const urls: string[] = [];
     const f = ((input: RequestInfo | URL, init?: RequestInit) => {
       urls.push(new URL(String(input)).searchParams.get('limit') ?? '?');
@@ -275,7 +275,7 @@ describe('HttpIndexer errors and backoff', () => {
     await Promise.all([...held, next]);
   });
 
-  it('the health probe does not wait behind a full queue, and a queued read that is aborted never reaches fetch (R5B-L1)', async () => {
+  it('the health probe does not wait behind a full queue, and a queued read that is aborted never reaches fetch (finding R5B-L1)', async () => {
     const pending: (() => void)[] = [];
     const urls: string[] = [];
     const f = ((input: RequestInfo | URL) => {
@@ -303,7 +303,7 @@ describe('HttpIndexer errors and backoff', () => {
     expect(urls.filter((u) => u.startsWith('/v1/stats/'))).toHaveLength(7);
   });
 
-  it('time spent in the queue does not count against the timeout (R5B-L1)', async () => {
+  it('time spent in the queue does not count against the timeout (finding R5B-L1)', async () => {
     const f = (async () => {
       await new Promise((r) => setTimeout(r, 30));
       return json({ token: H1, price_basis: 'kas' });
@@ -375,7 +375,7 @@ describe('HttpIndexer.tokenUtxos', () => {
     expect(all!.map((x) => x.index)).toEqual([0, 1, 2, 3]);
     expect(all!.truncated).toBeUndefined();
     expect(calls.map((u) => u.searchParams.get('cursor'))).toEqual([null, 'c1', 'c2']);
-    // cut at maxPages with a cursor still set: the same items, marked as maybe incomplete (R5B-I3)
+    // cut at maxPages with a cursor still set: the same items, marked as maybe incomplete
     const capped = stub(() => json({ items: [mk(0)], next_cursor: 'again' }));
     const cut = await new HttpIndexer({ baseUrl: 'http://x', fetch: capped.f }).tokenUtxos({ owner: H1, maxPages: 3 });
     expect(cut).toHaveLength(3);

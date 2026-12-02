@@ -196,7 +196,7 @@ function markdown(entries) {
     }
   }
   lines.push(
-    'What to do: read the release notes, run the real-wallet gate on the founder machine (`web/e2e-real`, `--ext latest` fetches the newest build without touching the pins),',
+    'What to do: read the release notes, run the real-wallet gate (`web/e2e-real`, `--ext latest` fetches the newest build without touching the pins),',
     'then move the pin in `tools/wallet-gate/lib/extension-pins.mjs` and regenerate the baseline (`node tools/wallet-gate/scripts/check-latest.mjs --write-baseline`).',
     'A text diff is a prompt to look, not proof.',
     '',

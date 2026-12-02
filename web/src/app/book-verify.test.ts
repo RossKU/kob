@@ -189,7 +189,7 @@ describe('verifyBook: the orders of the book must exist on the node as the index
     expect(Date.now() - t0).toBeLessThan(2_000);
   });
 
-  it('an order read goes first in the indexer queue, and one that times out is cancelled and marks its side unread (R6B-L1)', async () => {
+  it('an order read goes first in the indexer queue, and one that times out is cancelled and marks its side unread', async () => {
     const w = world();
     const asked: { priority?: string; signal?: AbortSignal }[] = [];
     const deps: BookVerifyDeps = { ...w.deps, orderTimeoutMs: 30, indexer: { order: (_id, o) => (asked.push(o ?? {}), new Promise(() => undefined)) } };
@@ -201,7 +201,7 @@ describe('verifyBook: the orders of the book must exist on the node as the index
     expect(asked[0]!.signal?.aborted).toBe(true);
   });
 
-  it('a failed read ahead of the confirmed touch marks the side unread; an order the indexer does not know (404) does not (R6B-L1)', async () => {
+  it('a failed read ahead of the confirmed touch marks the side unread; an order the indexer does not know (404) does not', async () => {
     const real0 = world().real;
     const better = forge(real0, 0xe1, priceOf(real0) / 2n);
     const w = world([better]);
@@ -241,7 +241,7 @@ describe('readMarketPart hands the planners the book the node confirms', () => {
     expect(part.bookUnavailable).toBe(false);
   });
 
-  it('a "Fill now" limit is not re-planned at the click as a plain resting limit when the ask side could not be checked (R6B-L1)', async () => {
+  it('a "Fill now" limit is not re-planned at the click as a plain resting limit when the ask side could not be checked', async () => {
     const w = world();
     const s = services(w, w.chain, [rowOf(w.real)]);
     const slow = { ...s, indexer: { ...s.indexer!, order: async () => { throw new Error('The indexer did not answer within 5s.'); } } } as typeof s;
@@ -307,7 +307,7 @@ describe('a Collected bid that has bought (its fills spend its bought-custody)',
   });
 });
 
-describe('an auction-shaped order is checked and shown at the price it trades at now (R9FC2-1)', () => {
+describe('an auction-shaped order is checked and shown at the price it trades at now (finding R9FC2-1)', () => {
   it('the row sits at the state quote; an indexer quote off by more than the margin allows is dropped as changed', async () => {
     const placed = placeGolden(kob, 'create.ask.dutch', MAKER);
     const real = placed.snapshots[0]!;

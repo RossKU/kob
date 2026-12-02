@@ -39,7 +39,7 @@ const plan = (intent: ReturnType<typeof buildIntent>['intent'], daa = 0n) => {
 const sign = (built: BuiltTx, id: string, extra: Record<string, unknown> = {}) => ({ type: 'sign', id, built, tokens: [], ...extra });
 const rowsOf = (b: BuiltTx) => summarize(kob, b, MAKER_PK, []).orders.flatMap((o) => o.rows.map((r) => `${r.label}=${r.value}`));
 
-describe('G3: a silent re-time pins the decay slope and ties the expiry to the start', () => {
+describe('a silent re-time pins the decay slope and ties the expiry to the start (AUDIT-2026-10, section 14)', () => {
   it('a Dutch sell with another decay slope is not taken without asking', () => {
     const slow = buildIntent(form('dutch', 'sell', { amount: '5', price: '2.8', priceEnd: '2.6', duration: '10' }), CTX).intent!;
     const fast = buildIntent(form('dutch', 'sell', { amount: '5', price: '2.8', priceEnd: '2.6', duration: '1' }), CTX).intent!;
@@ -68,7 +68,7 @@ describe('G3: a silent re-time pins the decay slope and ties the expiry to the s
   });
 });
 
-describe('G1: the keeper tip of an if-done stop entry is a row of the frame, plain and pair', () => {
+describe('the keeper tip of an if-done stop entry is a row of the frame, plain and pair (AUDIT-2026-10, section 14)', () => {
   const forCase = (name: string) => {
     const c = CASES.find((x) => x[0] === name)!;
     const p = planOrder(at(0n), buildIntent(form(c[1], c[2], c[3]), CTX).intent!);
@@ -99,7 +99,7 @@ describe('G1: the keeper tip of an if-done stop entry is a row of the frame, pla
   });
 });
 
-describe('G2: the frame says the auction seconds and the pair trigger sizes', () => {
+describe('the frame says the auction seconds and the pair trigger sizes (AUDIT-2026-10, section 14)', () => {
   it('two Dutch orders that differ only in duration read differently', () => {
     const dutch = (duration: string) => plan(buildIntent(form('dutch', 'sell', { amount: '5', price: '2.8', priceEnd: '2.6', duration }), CTX).intent!);
     const a = rowsOf(dutch('10'));

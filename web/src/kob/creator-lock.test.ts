@@ -357,7 +357,7 @@ describe('the signer protocol', () => {
   });
 });
 
-describe('the lock share is given only for the class the market trades (R8FX-6)', () => {
+describe('the lock share is given only for the class the market trades', () => {
   const E = 'aa'.repeat(32);
   const lock = { amount: '400', supply: '1000', extensionCommitment: E, otherClass: false };
   it('the same class: the share; another class, an unknown one or a genesis with another class: none', () => {

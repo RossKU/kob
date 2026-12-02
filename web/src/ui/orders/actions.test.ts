@@ -110,7 +110,7 @@ describe('snapshotFor', () => {
     expect(snap.strays[0].state.amount).toBe('9');
   });
 
-  it('a per-order token list cut at its page bound marks the strays unknown (R5B-I3)', async () => {
+  it('a per-order token list cut at its page bound marks the strays unknown', async () => {
     const a = place('create.ask');
     const stray = strayFor(a.snap, 9n);
     const view = { ...tokenUtxoView(stray, 'stray'), owner: a.rec.covenantId };
@@ -187,7 +187,7 @@ describe('snapshotFor: every UTXO is re-read from the node', () => {
   });
 });
 
-describe('a decoy of another class named as the custody is never spent (R8F4-1)', () => {
+describe('a decoy of another class named as the custody is never spent (finding R8F4-1)', () => {
   /**
    * The golden ask with a decoy on the chain: the same amount, owned by the order, of another class
    * (extension commitment). A hostile indexer names the decoy as the custody and lists the real
@@ -240,8 +240,8 @@ describe('a decoy of another class named as the custody is never spent (R8F4-1)'
   });
 });
 
-describe('strays a cancel would leave behind for good (R8F4-2)', () => {
-  it('a stray list the indexer cut never stops the cancel: it goes on, and says strays are left behind (R9B-L1)', async () => {
+describe('strays a cancel would leave behind for good (finding R8F4-2)', () => {
+  it('a stray list the indexer cut never stops the cancel: it goes on, and says strays are left behind (finding R9B-L1)', async () => {
     const a = place('create.ask');
     const stray = strayFor(a.snap, 9n);
     const view = { ...tokenUtxoView(stray, 'stray'), owner: a.rec.covenantId };
@@ -276,7 +276,7 @@ describe('strays a cancel would leave behind for good (R8F4-2)', () => {
   });
 });
 
-describe('with the indexer down, a maker gets an order back from its record and the node alone (R8B-M1)', () => {
+describe('with the indexer down, a maker gets an order back from its record and the node alone (finding R8B-M1)', () => {
   const down = () => Promise.reject(new TypeError('fetch failed'));
   for (const name of ['create.condAsk', 'create.condBid', 'create.ifdBid', 'create.ifdAsk', 'create.curve', 'pair.create.ask', 'pair.create.bid']) {
     it(name + ': the cancel is built, and its confirmation says the strays could not be checked', async () => {
@@ -288,7 +288,7 @@ describe('with the indexer down, a maker gets an order back from its record and 
     });
   }
 
-  it('a stray list the indexer answered but cut goes on too (nothing an outsider sends stops the maker, R9B-L1)', async () => {
+  it('a stray list the indexer answered but cut goes on too (nothing an outsider sends stops the maker; finding R9B-L1)', async () => {
     const a = place('create.ask');
     const stray = strayFor(a.snap, 9n);
     const cut = async () => Object.assign([{ ...tokenUtxoView(stray, 'stray'), owner: a.rec.covenantId }], { truncated: true as const });
@@ -299,7 +299,7 @@ describe('with the indexer down, a maker gets an order back from its record and 
   });
 });
 
-describe('the record path is tried whenever the view lacks a UTXO the state holds (R8FX-1, R8FX2-I1)', () => {
+describe('the record path is tried whenever the view lacks a UTXO the state holds (finding R8FX-1)', () => {
   it('a missing custody, and the missing bought-custody of a Collected bid, send it to the record; a whole view does not', () => {
     const a = place('create.ask');
     expect(lacksHeldUtxo(a.snap)).toBe(false);
@@ -313,7 +313,7 @@ describe('the record path is tried whenever the view lacks a UTXO the state hold
   });
 });
 
-describe('a sweep never moves the custody of the order it keeps (R8FX-1)', () => {
+describe('a sweep never moves the custody of the order it keeps (finding R8FX-1)', () => {
   it('the indexer leaves the custody out, lists it as a stray and says side 2: the record path finds the custody, and the sweep moves only true strays', async () => {
     const a = place('create.ask');
     const real = a.snap.custody!;
@@ -459,7 +459,7 @@ describe('dropRecords', () => {
   });
 });
 
-describe('markCancelling (C5-06, and an in-place amend is not a cancel)', () => {
+describe('markCancelling (an in-place amend is not a cancel)', () => {
   const env = (): CancelEnv => ({ kob, maker: MAKER.pk, funding: [keyUtxo(MAKER.pk, 100n * KAS, 201)], tokenUtxos: [], clock: { daa: 1000n } });
   it('marks the record of a cancelled order with the tx and the outpoint it spends', async () => {
     const a = place('create.ask');
@@ -481,7 +481,7 @@ describe('markCancelling (C5-06, and an in-place amend is not a cancel)', () => 
   });
 });
 
-describe('nothing an outsider sends to an order stops its maker from ending it (R9B-L1)', () => {
+describe('nothing an outsider sends to an order stops its maker from ending it (finding R9B-L1)', () => {
   it('a view of listed twins with strays_total above the list still cancels, with the note; a sweep has nothing to move', async () => {
     const a = place('create.ask');
     const amount = BigInt((a.snap.custody!.state as Kcc20State).amount);
@@ -498,7 +498,7 @@ describe('nothing an outsider sends to an order stops its maker from ending it (
     expect(sweep.plan.ok).toBe(false);
   });
 
-  it('a refund says it leaves the strays (a cancel returns them, R9B-L2)', async () => {
+  it('a refund says it leaves the strays (a cancel returns them)', async () => {
     const a = place('create.ask');
     const stray = strayFor(a.snap, 4n, 92);
     const { planRefund } = await import('../../kob/cancel');
@@ -510,7 +510,7 @@ describe('nothing an outsider sends to an order stops its maker from ending it (
   });
 });
 
-describe('standalone: the stream book reads no strays, and a cancel says so (R9B-L3)', () => {
+describe('standalone: the stream book reads no strays, and a cancel says so', () => {
   it('a view marked strays_unread gives a cancel that states the strays could not be checked', async () => {
     const { snapshotFromOrderView } = await import('../../kob/cancel');
     const a = place('create.ask');

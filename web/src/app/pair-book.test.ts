@@ -148,7 +148,7 @@ describe('verifyPairBook: the orders of the pair book must exist on the node as 
     expect(w.chain.calls.length).toBe(0);
   });
 
-  it('an order read that fails or times out ahead of the confirmed touch marks the side unread, and is cancelled (R7B-L2)', async () => {
+  it('an order read that fails or times out ahead of the confirmed touch marks the side unread, and is cancelled', async () => {
     const w = world();
     const asked: { signal?: AbortSignal; priority?: string }[] = [];
     const slow = w.deps({ orderTimeoutMs: 10, indexer: { order: (id: string, o?: { signal?: AbortSignal; priority?: string }) => (id === w.askView.covenant_id ? (asked.push(o ?? {}), new Promise(() => undefined)) : Promise.resolve(w.bidView)) } as never });
@@ -191,7 +191,7 @@ describe('routeLevels: the route of the pair is derived from the two node-confir
   });
 });
 
-describe('buildPairPlanEnv hands the planners the node-confirmed pair book (audit round 2, R1: PoC H8)', () => {
+describe('buildPairPlanEnv hands the planners the node-confirmed pair book (AUDIT-2026-10, section 13, PoC H8)', () => {
   const registry = parseRegistry(tradableRegistryJson(), { kob });
   const a = registry.tokens[0]!;
   const b = registry.tokens[1]!;
@@ -225,7 +225,7 @@ describe('buildPairPlanEnv hands the planners the node-confirmed pair book (audi
     expect(plan.issues.map((i) => i.code)).toContain('NO_LIQUIDITY');
   });
 
-  it('a pair ask whose order read failed, or a listing cut at its page bound, makes the book unavailable: a crossing pair limit is refused, not planned as resting (R7B-L2, R7B-L3)', async () => {
+  it('a pair ask whose order read failed, or a listing cut at its page bound, makes the book unavailable: a crossing pair limit is refused, not planned as resting', async () => {
     const w = world();
     const ask = clone(w.askView) as OrderView & { pair: { base: string; quote: string } };
     ask.pair.base = a.covenantId;
@@ -249,7 +249,7 @@ describe('buildPairPlanEnv hands the planners the node-confirmed pair book (audi
     expect(env3.guardsUnavailable ?? []).not.toContain('book');
   });
 
-  it('thousands of active orders of A do not shut the pair ticket: a complete list of B, or cut lists that hold the pair orders the book counts, are read (R8B-M2)', async () => {
+  it('thousands of active orders of A do not shut the pair ticket: a complete list of B, or cut lists that hold the pair orders the book counts, are read (finding R8B-M2)', async () => {
     const w = world();
     const ask = clone(w.askView) as OrderView & { pair: { base: string; quote: string } };
     ask.pair.base = a.covenantId;
@@ -267,7 +267,7 @@ describe('buildPairPlanEnv hands the planners the node-confirmed pair book (audi
     expect((await buildPairPlanEnv(svc, { pubkey: MAKER.pk }, a, b)).guardsUnavailable ?? []).not.toContain('book');
   });
 
-  it('the pair route lists the pair orders whatever either token holds; more than it reads is said as too many, not "try again" (R9B-L4)', async () => {
+  it('the pair route lists the pair orders whatever either token holds; more than it reads is said as too many, not "try again"', async () => {
     const w = world();
     const ask = clone(w.askView) as OrderView & { pair: { base: string; quote: string } };
     ask.pair.base = a.covenantId;

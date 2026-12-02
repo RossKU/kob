@@ -114,7 +114,7 @@ test.describe('Kastle (behind the feature flag)', () => {
   });
 });
 
-test.describe('Kastle: the one-time covenant-signing check (C5-10)', () => {
+test.describe('Kastle: the one-time covenant-signing check', () => {
   test.use({ walletId: 'kastle', covenantChecked: false });
 
   test('before the first order Kastle signs a test cancel (never sent); once it passes, ordering is enabled and remembered', async ({ appPage: page, mock, wallet }) => {

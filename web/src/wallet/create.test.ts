@@ -154,7 +154,7 @@ describe('signAndSubmitCreation: one approval (the private-key signer)', () => {
     expect(listCreations(NET, MAKER_PK, s.storage)).toEqual([]);
   });
 
-  it('"Finish the creation" sends a stored signed genesis only when it is the one its re-plan checked (R8F2-I3)', async () => {
+  it('"Finish the creation" sends a stored signed genesis only when it is the one its re-plan checked', async () => {
     const s = setup();
     const real = s.node.submitTransaction.bind(s.node);
     let n = 0;
@@ -398,7 +398,7 @@ describe('signAndSubmitCreation: an extension wallet that checks its inputs on i
     expect(w.signs()).toBe(1);
   });
 
-  it('a creation whose genesis is on chain but whose record stayed (the page closed first) finishes: no "start a new one", nothing signed (audit 2026-11-23 B3-L4)', async () => {
+  it('a creation whose genesis is on chain but whose record stayed (the page closed first) finishes: no "start a new one", nothing signed', async () => {
     const s = setup();
     const w = kasware(s);
     s.node.rejectNext(new Error('websocket closed'));

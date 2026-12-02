@@ -56,7 +56,7 @@ describe('the measured match fee', () => {
   });
 });
 
-describe('the founder case (2026-11-17)', () => {
+describe('a 306 KAS buy of about 8.3 tokens', () => {
   it('a 306 KAS buy of about 8.3 tokens: the tip in all is about 1.25 x one fill, not 1.25 x per minimum fill', () => {
     // a 0.0172 KAS match; 8.3 tokens; a tip per 0.27-token minimum fill would be about 30 x as much
     const fee = 1_720_000n;

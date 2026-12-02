@@ -213,7 +213,7 @@ fn pair_orders_crossing_each_other_are_planned_within_the_budget() {
 /// group unbounded by the token slots 10.1 M netting steps (then counted without skipped entries; 57 s
 /// against 6 s, all other counts unchanged), and with all three fixes undone every plan runs into its
 /// 30 s book budget (`cut_short` 4 of 5): each failed this test, by count and not by time. Since
-/// R8F3b-1 the netting steps count skipped entries too, and each netting group has its own bounded
+/// The netting steps count skipped entries too (finding R8F3b-1), and each netting group has its own bounded
 /// share of a plan's work (`matcher::batch`, `NET_BOOK_WORK`).
 #[test]
 fn a_big_untipped_pair_book_does_not_starve_the_plain_crossings() {
@@ -230,8 +230,8 @@ fn a_big_untipped_pair_book_does_not_starve_the_plain_crossings() {
     assert_work(&rep, "300 + 300 untipped pair orders", WORK_STARVE);
 }
 
-/// R8F3b-1: an attacker's pair book on its own two tokens: `n` whole-fill pair asks (`minFill = amountLeft`) at the best
-/// rate and one tiny pair bid on the other side. Every ask's netted part breaks its own minimum fill. Before, netting ran
+/// An attacker's pair book on its own two tokens: `n` whole-fill pair asks (`minFill = amountLeft`) at the best
+/// rate and one tiny pair bid on the other side (finding R8F3b-1). Every ask's netted part breaks its own minimum fill. Before, netting ran
 /// first in every allocation, restarted its scan after each such ask and forgot them between the allocations of one plan,
 /// so the plan ran past its 5 s book budget and the executor built nothing, not even the plain KAS crossings of another
 /// token in the same view. Now no set of orders on one token pair can take the planning time of the others: the plain
@@ -301,5 +301,5 @@ fn unprofitable_pair_refunds_are_not_built() {
 // Work bounds [allocation passes, candidate pairs tried, netting steps], about 4x the counts measured on the fixed planner
 // (`TickReport::work`, deterministic: the same on every machine while no plan is cut short).
 const WORK_LOSS: [u64; 3] = [240, 2_000, 100]; // measured 57, 456, 0
-const WORK_PAIR: [u64; 3] = [1_000, 2_400_000, 4_000_000]; // measured 260, 583,668, 992,143 (net steps count skipped entries since R8F3b-1)
+const WORK_PAIR: [u64; 3] = [1_000, 2_400_000, 4_000_000]; // measured 260, 583,668, 992,143 (net steps count skipped entries since the fix of finding R8F3b-1)
 const WORK_STARVE: [u64; 3] = [1_000, 3_000_000, 50_000_000]; // measured 258, 774,476, 12,766,620 (skipped entries counted)

@@ -19,7 +19,7 @@ describe("the frame's words for the app's notes", () => {
   });
 });
 
-describe('the note of token UTXOs a closing order leaves behind (R8F4-2)', () => {
+describe('the note of token UTXOs a closing order leaves behind (finding R8F4-2)', () => {
   it('passes the protocol as a count only and is worded by the frame', async () => {
     const { sanitizeNotes } = await import('./protocol');
     expect(sanitizeNotes([{ kind: 'straysLost', utxos: 2 }])).toEqual([{ kind: 'straysLost', utxos: 2 }]);
@@ -28,7 +28,7 @@ describe('the note of token UTXOs a closing order leaves behind (R8F4-2)', () =>
   });
 });
 
-describe('the note of a closing order whose strays could not be checked (R8B-M1)', () => {
+describe('the note of a closing order whose strays could not be checked (finding R8B-M1)', () => {
   it('passes the protocol with no payload and is worded by the frame', async () => {
     const { sanitizeNotes } = await import('./protocol');
     expect(sanitizeNotes([{ kind: 'straysUnchecked' }])).toEqual([{ kind: 'straysUnchecked' }]);

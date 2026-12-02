@@ -125,13 +125,13 @@ describe('planSweep: the order continues under the same script, its strays retur
     expect(tokenAmountText(own, sp.strays)).toBe('0.012 TST');
     expect(sp.otherStrays).toHaveLength(1);
     expect(sp.otherStrays[0]).toMatchObject({ foreign: true, amount: 42n });
-    expect(tokenLabel(sp.otherStrays[0]!.ref, tr, registry)).toBe('81'.repeat(32)); // whole, never shortened in the middle (founder 2026-11-12)
+    expect(tokenLabel(sp.otherStrays[0]!.ref, tr, registry)).toBe('81'.repeat(32)); // whole, never shortened in the middle
     expect(sp.otherStrays[0]!.ref.covenantId).toBe(ALIEN.covenantId);
     // 3 stray UTXOs and their 25 KAS return to the maker; the order continues at output 0
     expect(sp.sweptTo).toMatchObject({ output: 0, utxos: 3, kas: 25n * KAS });
   });
 
-  it('"continues unchanged" only when the continuation keeps the order input\'s KAS; else it says both values (R2B-I5)', () => {
+  it('"continues unchanged" only when the continuation keeps the order input\'s KAS; else it says both values', () => {
     const plan = planSweep(env(), withStrays(snapOf('create.ask'), [foreignGroup(snapOf('create.ask'), EIGHT, [300n], 0xa1)]));
     const built = plan.built!;
     const same = decode(built, plan.expected);

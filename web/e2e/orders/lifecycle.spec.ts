@@ -40,7 +40,7 @@ const localText = (unix: number, tz: number): string => {
 const slack = (secs: number) => Math.round(secs * 10 * 0.01) + 600;
 const daaAt = (placed: { daa: number; unix: number }, target: number) => placed.daa + (target - placed.unix) * 10;
 
-test.describe('exit lifetime (R-10)', () => {
+test.describe('exit lifetime', () => {
   const cases: { name: string; type: string; side: 'buy' | 'sell'; fields: FieldValues; exitKind: string }[] = [
     { name: 'IFD buy-first', type: 'ifd', side: 'buy' as const, fields: { amount: '2', price: '0.0245', 'exit.takeProfit': '0.026' }, exitKind: 'KobCondAsk' },
     { name: 'IFO sell-first', type: 'ifo', side: 'sell' as const, fields: { amount: '2', price: '0.026', 'exit.takeProfit': '0.0245', 'exit.stop': '0.027' }, exitKind: 'KobCondBid' },
@@ -95,7 +95,7 @@ test.describe('exit lifetime (R-10)', () => {
   });
 });
 
-test.describe('timed start (R-11)', () => {
+test.describe('timed start', () => {
   const cases: { name: string; type: string; side: 'buy' | 'sell'; fields: FieldValues; kind: string }[] = [
     { name: 'stop-market sell', type: 'stopMarket', side: 'sell' as const, fields: { amount: '2', stop: '0.023' }, kind: 'KobCondAsk' },
     { name: 'take-profit buy', type: 'takeProfit', side: 'buy' as const, fields: { amount: '2', price: '0.023' }, kind: 'KobCondBid' },
@@ -144,7 +144,7 @@ test.describe('timed start (R-11)', () => {
   });
 });
 
-test.describe('repeat ladder (R-14)', () => {
+test.describe('repeat ladder', () => {
   test('three repeat IFD levels from one ticket: one click, one wallet request and transaction per level, prices one step apart', async ({ appPage: page, mock, wallet }) => {
     await fund(mock);
     await openMarket(page, mock);

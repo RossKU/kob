@@ -42,7 +42,7 @@ const place = (name: string) => {
   return { p, rec, snap: p.snapshots[0] };
 };
 
-describe('C5-L1: a killed IOC / FOK / market order is a terminal status, not "unknown"', () => {
+describe('a killed IOC / FOK / market order is a terminal status, not "unknown"', () => {
   // The indexer closes an IOC whose unfilled rest is returned, and every IOC or FOK kill, with
   // status `killed` (crates/kobd/src/indexer/processor.rs). A partly filled market order must
   // therefore read as done, not "unknown". ORDER_STATUSES, statusOf and the positions TERMINAL set
@@ -66,7 +66,7 @@ describe('C5-L1: a killed IOC / FOK / market order is a terminal status, not "un
   });
 });
 
-describe('C5-L2: a live order older than the newest 20 pages of history is still listed', () => {
+describe('a live order older than the newest 20 pages of history is still listed', () => {
   // loadOrders asks `allOrders({ maker, limit: 200 })` without a status filter. The indexer pages
   // newest first and allOrders stops after 20 pages (4,000 orders). A repeat IFD books one exit
   // per entry fill, so an active trap repeat can pass that. Its ENTRY is the oldest order of the
@@ -94,7 +94,7 @@ describe('C5-L2: a live order older than the newest 20 pages of history is still
   });
 });
 
-describe('C5-L3: dust strays must not make an order uncancellable from the UI', () => {
+describe('dust strays must not make an order uncancellable from the UI', () => {
   // Anyone can send token UTXOs of the order's token to its covenant id. With more strays than
   // the token program's input room (3/3 program: custody + 2), planCancel refuses
   // (`cancel.strays-exceed-slots`) unless `allowAbandonStrays` is set. If the UI never set it,
@@ -138,7 +138,7 @@ describe('C5-L3: dust strays must not make an order uncancellable from the UI', 
   });
 });
 
-describe('C5-L4: if-done exits survive an indexer outage (the wallet keeps a record of them)', () => {
+describe('if-done exits survive an indexer outage (the wallet keeps a record of them)', () => {
   // An exit is created by its entry's fill, so it has no placement record. The wallet's records
   // (localStorage, backup files) hold only the ENTRY. When the indexer is down or gone,
   // `loadOrders` lists only records. Every exit would then disappear from My orders and could not

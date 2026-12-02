@@ -34,7 +34,7 @@ const recordOf = (name: string) => {
 };
 const edit = (o: OrderState, fields: Record<string, string>): OrderState => ({ ...o, state: { ...(o.state as unknown as Record<string, string>), ...fields } } as unknown as OrderState);
 
-describe('C5-K1: an order restored from the maker-recovery file can be cancelled from the node alone', () => {
+describe('an order restored from the maker-recovery file can be cancelled from the node alone', () => {
   it.each(['create.ask', 'create.condAsk', 'create.ifdAsk'])('%s: if the row offers Cancel, the cancel is buildable', async (name) => {
     const { p, rec } = recordOf(name);
     const back = importIndexerRecovery(exportIndexerRecovery([rec], 'testnet-10'), kob, { maker: MAKER.pk, network: 'testnet-10' });
@@ -53,7 +53,7 @@ describe('C5-K1: an order restored from the maker-recovery file can be cancelled
   });
 });
 
-describe('C5-K2: a record of another template version is not reported as spent', () => {
+describe('a record of another template version is not reported as spent', () => {
   it('create.ask with a template hash this build does not pin, nothing found on the node: unknown, never spent', async () => {
     const { rec } = recordOf('create.ask');
     const old = { ...rec, templateHash: 'aa'.repeat(32) };
@@ -62,7 +62,7 @@ describe('C5-K2: a record of another template version is not reported as spent',
   });
 });
 
-describe('C5-K3: a trailing stop that has trailed is found from its record', () => {
+describe('a trailing stop that has trailed is found from its record', () => {
   it('stopPrice + 2 * trailStep resolves live', async () => {
     const { rec } = recordOf('create.condAsk');
     const base = kob.decodeState(rec.kind as OrderState['kind'], rec.state) as OrderState;

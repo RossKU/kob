@@ -90,7 +90,7 @@ describe('pollWallet: incoming token payments', () => {
   };
   const payments = (r: { events: { kind: string }[] }) => r.events.filter((e) => e.kind === 'payment').length;
 
-  it('a holding left out of a list cut at its page bound is not a new payment when it is listed again (R5B-I3)', async () => {
+  it('a holding left out of a list cut at its page bound is not a new payment when it is listed again', async () => {
     const st = store();
     await pollWallet(withTokens([held(0), held(1)]), st, PK, NOW);
     expect(payments(await pollWallet(withTokens(Object.assign([held(0)], { truncated: true as const })), st, PK, NOW + 15_000))).toBe(0);

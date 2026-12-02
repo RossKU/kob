@@ -125,7 +125,7 @@ pub const MAKER_C: u8 = 3;
 pub const TAKER: u8 = 4;
 pub const MATCHER: u8 = 5;
 pub const KEEPER: u8 = 6;
-pub const FOUNDER: u8 = 7;
+pub const SPARE: u8 = 7;
 pub const MERCHANT: u8 = 8;
 
 /// Every fixture key: x-only pubkey -> secret key.

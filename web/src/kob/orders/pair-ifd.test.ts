@@ -151,7 +151,7 @@ describe.each(combos)('KobIfdPair on %s', (_name, mkA, mkB) => {
 });
 
 describe('KobIfdPair economics and refusals', () => {
-  it('AUD-33: a sell-first repeating exit whose B moves 3 token outputs per transaction takes profit only whole (its minimum fill)', () => {
+  it('a sell-first repeating exit whose B moves 3 token outputs per transaction takes profit only whole (its minimum fill; AUDIT-2026-10, section 5)', () => {
     const amount = 4_000n;
     const b3 = (): TokenMarket => market3x3({ covenant_id: B_COV, ticker: 'B3', decimals: 2 });
     const env3 = () => makePairEnv({ a: tokenA(), b: b3() });

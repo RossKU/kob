@@ -64,7 +64,7 @@ describe('issueText: parameter formatting', () => {
     expect(issueText(issue('NO_LIQUIDITY', { counterparty: 'bids' }), {})).toContain('No bids');
   });
 
-  it('names 64-hex ids and outpoints whole (founder 2026-11-12), and stringifies everything else', () => {
+  it('names 64-hex ids and outpoints whole, and stringifies everything else', () => {
     const t = issueText(issue('SELF_TRADE', { ownCovenantId: COV, ownPrice: 250_000_000n }), {});
     expect(t).toContain(COV);
     expect(t).not.toContain('…');

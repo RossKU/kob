@@ -33,7 +33,7 @@ describe('i18n key usage', () => {
     expect(sources.length).toBeGreaterThan(30);
   });
 
-  it('every static t() key of the UI-1 sources exists', () => {
+  it('every static t() key of the UI sources exists', () => {
     const missing: string[] = [];
     for (const f of sources) {
       const text = readFileSync(f, 'utf8');

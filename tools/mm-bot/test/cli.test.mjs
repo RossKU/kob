@@ -110,10 +110,10 @@ test('config: the defaults plus a token pass; bad values are listed together', (
   assert.ok(validate({ ...ok, reference: { ...ok.reference, pairAgreement: 0.006 } }).some((p) => /pairAgreement must be below half/.test(p)));
   assert.ok(validate({ ...ok, reference: { ...ok.reference, pairAgreement: null } }).some((p) => /pairAgreement/.test(p)), 'off only with minVenues 3');
   assert.deepEqual(validate({ ...ok, reference: { ...ok.reference, pairAgreement: null, minVenues: 3 } }), []);
-  // E-L5: one USDT/USD source may sit up to usdtAgreement from 1, so it too stays below half the spread.
+  // One USDT/USD source may sit up to usdtAgreement from 1, so it too stays below half the spread.
   assert.ok(validate({ ...ok, reference: { ...ok.reference, usdtAgreement: 0.006 } }).some((p) => /usdtAgreement must be below half/.test(p)));
   assert.ok(bad.some((p) => /must not exceed 100/.test(p)));
-  // R4T-6: a wrong token USD rate inside the peg band moves fair by up to the band: at most half the spread.
+  // A wrong token USD rate inside the peg band moves fair by up to the band: at most half the spread.
   assert.deepEqual(validate({ ...ok, token: { ...ok.token, pegBand: 0.005 } }), [], 'the default: half the 1 % spread');
   assert.ok(validate({ ...ok, token: { ...ok.token, pegBand: 0.02 } }).some((p) => /pegBand must be at most half/.test(p)));
   assert.deepEqual(validate({ ...ok, token: { ...ok.token, pegBand: 0.02 }, quotes: { ...ok.quotes, spreadPct: 4 } }), []);
@@ -133,14 +133,14 @@ test('the Kaspa address of an x-only key (vectors from the Kaspa SDK)', () => {
   assert.throws(() => addressOfXOnly('xyz', 'mainnet'));
 });
 
-test('a failed --yes reports its planned fee to count, unless the CLI says nothing was sent (L25)', async () => {
+test('a failed --yes reports its planned fee to count, unless the CLI says nothing was sent', async () => {
   let { kob } = fake('submit-fail');
   assert.equal((await kob.cancel('cd'.repeat(32))).sentFee, 427000, 'a failed submission may have been relayed');
   ({ kob } = fake('plan-error'));
   assert.equal((await kob.cancel('cd'.repeat(32))).sentFee, undefined, 'refused at the plan: nothing sent');
 });
 
-// R4T-5: on mainnet a full fill is proven only with a JSON wRPC node, so check, run and once refuse without one.
+// On mainnet a full fill is proven only with a JSON wRPC node, so check, run and once refuse without one.
 test('mainnet without a JSON wRPC node: check, run and once refuse; testnet-10 warns', () => {
   const bin = fileURLToPath(new URL('../bin/mm-bot.mjs', import.meta.url));
   const cfgFile = (over) => {
@@ -183,8 +183,8 @@ test('mainnet without quotes.askPartialFills: check, run and once refuse, naming
   assert.equal(run('check', cfgFile({ network: 'testnet-10' })).status, 0, 'testnet-10: partial fills by default');
 });
 
-// R7T-I2: the timers and switches the config left unchecked are checked like the rest.
-test('config: orderVisibleTimeoutSec, backoff, stable age, cross-check and the CLI switches are validated (R7T-I2)', async () => {
+// The timers and switches the config left unchecked are checked like the rest.
+test('config: orderVisibleTimeoutSec, backoff, stable age, cross-check and the CLI switches are validated', async () => {
   const { DEFAULTS, validate } = await import('../src/config.mjs');
   const ok = { ...JSON.parse(JSON.stringify(DEFAULTS)), network: 'testnet-10', token: { ...DEFAULTS.token, covenantId: TOKEN, decimals: 6 } };
   assert.deepEqual(validate(ok), []);
@@ -197,7 +197,7 @@ test('config: orderVisibleTimeoutSec, backoff, stable age, cross-check and the C
   assert.match(bad((c) => { c.cli.preflight = 1; }), /cli.preflight/);
 });
 
-// R7T-1 (d): the CLI's congestion note is not dropped as noise; it reaches the bot's log.
+// The CLI's congestion note is not dropped as noise; it reaches the bot's log (finding R7T-1).
 test('the CLI note that blocks are contended reaches onNote, and is not taken for an error', async () => {
   const { kob } = fake('ok');
   const notes = [];
@@ -212,8 +212,8 @@ test('the CLI note that blocks are contended reaches onNote, and is not taken fo
   }
 });
 
-// R8T-I1: on mainnet the indexer is read over TLS only.
-test('config: an http:// indexer is refused on mainnet (R8T-I1)', () => {
+// On mainnet the indexer is read over TLS only.
+test('config: an http:// indexer is refused on mainnet', () => {
   const ok = { ...JSON.parse(JSON.stringify(DEFAULTS)), network: 'mainnet', token: { ...DEFAULTS.token, covenantId: TOKEN, decimals: 6 } };
   assert.match(validate({ ...ok, indexer: 'http://idx.example' }).join('; '), /https:\/\/ URL on mainnet/);
   assert.deepEqual(validate({ ...ok, indexer: 'https://idx.example' }), []);

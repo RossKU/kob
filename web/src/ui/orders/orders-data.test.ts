@@ -198,7 +198,7 @@ describe('loadOrders', () => {
   });
 });
 
-describe('records follow the order (C5-06: a cancel drops the record only once it is final)', () => {
+describe('records follow the order (a cancel drops the record only once it is final)', () => {
   const mark = async (store: MemoryRecordStore, rec: ReturnType<typeof place>['rec'], spends: string, atUnix = CLOCK.unixSeconds) =>
     store.put({ ...rec, cancelling: { txid: 'cc'.repeat(32), spends, atUnix: atUnix.toString() } });
 
@@ -296,7 +296,7 @@ describe('a record whose cancel was sent, before the node answers', () => {
   });
 });
 
-describe('records for orders the wallet did not place (C5-03: exits survive an indexer outage)', () => {
+describe('records for orders the wallet did not place (exits survive an indexer outage)', () => {
   it('a live view without a record gets one with its proven state, its extension commitment and origin "indexer"; a closed one does not', async () => {
     const a = place('create.ask');
     const b = place('create.bid');

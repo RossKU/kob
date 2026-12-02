@@ -46,7 +46,7 @@ function mutate(p: PlanResult, patch: Record<string, string>): BuiltTx {
   return kob.build({ ...p.request, order: { kind: order.kind, state: { ...st, ...patch } } as unknown as OrderState } as never);
 }
 
-describe('G5: a flat approval is not re-timed into a steep decay', () => {
+describe('a flat approval is not re-timed into a steep decay (AUDIT-2026-10, section 15)', () => {
   it('slope 0 approved, slope 1e9 / step 1 re-timed: shown again, on the re-time and on the update path', () => {
     const p = planCase('limit sell');
     const approved = mutate(p, { slope: '0', priceEnd: '1', decayStep: '0' });
@@ -81,7 +81,7 @@ describe('G5: a flat approval is not re-timed into a steep decay', () => {
   });
 });
 
-describe('G6: the flipped view says a sell that decays to zero', () => {
+describe('the flipped view says a sell that decays to zero (AUDIT-2026-10, section 15)', () => {
   it('a Dutch sell to 0 KAS under an inverted hint reads "at least 0 KAS" with the decay rows, as the plain view says 0', () => {
     const dutch = planCase('dutch sell');
     const bad = mutate(dutch, { priceEnd: '0', slope: '1000000000' });
@@ -98,7 +98,7 @@ describe('G6: the flipped view says a sell that decays to zero', () => {
   });
 });
 
-describe('G7: the decimals the app gives are labelled, and an order that does not fit them blocks Approve', () => {
+describe('the decimals the app gives are labelled, and an order that does not fit them blocks Approve (AUDIT-2026-10, section 15)', () => {
   const limitSell = () => planCase('limit sell').built!;
   const tokenOf = (b: BuiltTx) => decode(b).orders[0]!.description.tokenCovId;
 
@@ -159,7 +159,7 @@ describe('G7: the decimals the app gives are labelled, and an order that does no
   });
 });
 
-describe('W4: forgetting the key takes the approval with it', () => {
+describe('forgetting the key takes the approval with it (AUDIT-2026-10, section 15)', () => {
   it('a re-time approved under the old key is not signed after forget + import of another key', () => {
     const p = planCase('limit sell');
     const first = p.built!;

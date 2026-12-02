@@ -27,7 +27,7 @@ const kob = loadKobNode();
 const CLOCK: Clock = { daa: 1000n, unixSeconds: 1_790_000_000n, rateMilli: 10_000 };
 const ctx = { kob, clock: CLOCK };
 
-describe('C5-S1: a repeat entry waiting for its exits is not an unfundable bid', () => {
+describe('a repeat entry waiting for its exits is not an unfundable bid', () => {
   it('create.ifdBid.repeat with amount 0 left and re-arms available', () => {
     const p = placeGolden(kob, 'create.ifdBid.repeat');
     const view = orderViewOf(kob, p.snapshots[0], { status: 'partial', filled_amount: '5', amount_left: '0', repeat: { role: 'entry', rpt_amount: '6', rearm_amount: '5' } });
@@ -38,7 +38,7 @@ describe('C5-S1: a repeat entry waiting for its exits is not an unfundable bid',
   });
 });
 
-describe('C5-S2: an order whose indexer state is not proven can still be cancelled through the wallet record', () => {
+describe('an order whose indexer state is not proven can still be cancelled through the wallet record', () => {
   const p = placeGolden(kob, 'create.ask');
   const snap = p.snapshots[0];
   const [rec] = recordsFromBuilt(kob, p.built, { maker: MAKER.pk, network: 'testnet-10', placedAtUnix: 1_789_999_000n, placedAtDaa: 900n });

@@ -1,6 +1,6 @@
 // An order stored as an auction (a crossing limit's default shape, a Dutch order) keeps its start in
 // `price` and its limit in `priceEnd`. An amend with a price must leave a plain fixed-price order, or
-// it trades at the old limit at once (R9FC2-1). The decoder blocks the old construction, made at the
+// it trades at the old limit at once (finding R9FC2-1). The decoder blocks the old construction, made at the
 // transaction level, in the app decode and in the frame decode.
 import { describe, expect, it } from 'vitest';
 import { planCancelReplace, type CancelEnv, type OrderSnapshot } from '../../kob/cancel';
@@ -44,7 +44,7 @@ function oldConstruction(snap: OrderSnapshot, honest: BuiltTx, price: bigint): B
   return b;
 }
 
-describe('an amend with a price leaves a fixed-price order (R9FC2-1)', () => {
+describe('an amend with a price leaves a fixed-price order (finding R9FC2-1)', () => {
   for (const [name, sell] of [['create.ask', true], ['create.bid', false]] as const) {
     for (const dir of ['up', 'down'] as const) {
       it(`${sell ? 'an ask' : 'a bid'} stored as an auction, amended ${dir}: slope 0, no end price, the price typed`, () => {
@@ -107,7 +107,7 @@ describe('the amend follows the builder\'s check_amend_terms', () => {
   });
 });
 
-describe('R9FC2-1, both lines: the wasm recovery refuses a repriced auction that keeps its schedule, and the decoder\'s own rule still fires when it does not', () => {
+describe('both lines: the wasm recovery refuses a repriced auction that keeps its schedule, and the decoder\'s own rule still fires when it does not (finding R9FC2-1)', () => {
   it('first line blocks with the verifier\'s reason; with the recovery stubbed, order-terms-invalid blocks', () => {
     const base = BigInt((placeGolden(kob, 'create.ask').snapshots[0]!.order.state.state as unknown as { price: string }).price);
     const snap = auctionShaped('create.ask', base * 2n, base);

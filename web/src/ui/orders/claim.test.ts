@@ -60,7 +60,7 @@ describe('claim and sell', () => {
   });
 });
 
-describe('the merge count box (R10bH-3)', () => {
+describe('the merge count box', () => {
   it('reads a whole number, capped at the room', () => {
     expect(readMergeCount('3', 5)).toEqual({ ok: true, count: 3 });
     expect(readMergeCount(' 7 ', 5)).toEqual({ ok: true, count: 5 });

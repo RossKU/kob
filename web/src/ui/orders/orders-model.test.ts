@@ -372,7 +372,7 @@ describe('merging with placement records', () => {
     expect(row.price).toBe(250_000_000n);
   });
 
-  it('a node-resolved Collected bid holding bought tokens is cancellable only once its bought-custody was found; the block says whether it was looked for (R3A-1)', () => {
+  it('a node-resolved Collected bid holding bought tokens is cancellable only once its bought-custody was found; the block says whether it was looked for (finding R3A-1)', () => {
     const bid = placeGolden(kob, 'create.bid');
     const brec = recordsFromBuilt(kob, bid.built, { maker: MAKER.pk, network: 'testnet-10', placedAtUnix: 1n, placedAtDaa: 1000n })[0]!;
     const o = bid.snapshots[0]!.order;

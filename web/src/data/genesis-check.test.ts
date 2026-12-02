@@ -131,7 +131,7 @@ describe('verifying recorded tokens', () => {
     expect(await run(checkerFor(recorded(caseOf('brw'))), caseOf('brw'))).toMatchObject({ mintAllowance: null, mintersUnspent: null });
   });
 
-  it('a KRON minter is unbounded: no allowance of 0 is reported for it (audit 2026-10-29 F7)', async () => {
+  it('a KRON minter is unbounded: no allowance of 0 is reported for it', async () => {
     const c = caseOf('brw');
     const asKron = (r: GenesisRequest) => ({ ...verifyGenesis(kob, r), program: 'KronToken2433', minterOutputs: [0], mintAllowance: 0n }) as ReturnType<typeof verifyGenesis>;
     const r = await run(checkerFor(recorded(c), { verify: asKron }), c);

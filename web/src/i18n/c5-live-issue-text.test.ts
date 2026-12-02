@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { tIssue } from './index';
 
-describe('C5-I1: a refused cancel / refund names the reason', () => {
+describe('a refused cancel / refund names the reason', () => {
   it("cancel.build-failed shows the builder's message, not a raw placeholder", () => {
     const text = tIssue('orders.issue', { code: 'cancel.build-failed', message: 'token-holding order: custody token UTXO required' });
     expect(text).toContain('custody token UTXO required');

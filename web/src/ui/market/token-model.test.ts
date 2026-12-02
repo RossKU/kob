@@ -280,11 +280,11 @@ describe('powers and empty tickers (GET /v1/tokens)', () => {
     expect(sharedTickerIds(rows.slice(0, 1))).toEqual(new Set([ID('5')]));
   });
 
-  it('a ticker in a look-alike script (Cherokee, Lisu) is flagged alone too (R2B-M2)', () => {
+  it('a ticker in a look-alike script (Cherokee, Lisu) is flagged alone too (finding R2B-M2)', () => {
     expect(sharedTickerIds([{ covenantId: ID('5'), ticker: 'ᏦᎪᏚ' }, { covenantId: ID('6'), ticker: 'ꓗꓮꓢ' }, { covenantId: ID('9'), ticker: 'OTH' }])).toEqual(new Set([ID('5'), ID('6')]));
   });
 
-  it('the note says what is true: another token, KAS, or look-alike letters only (R3B-I4)', () => {
+  it('the note says what is true: another token, KAS, or look-alike letters only', () => {
     const rows = [{ covenantId: ID('5'), ticker: 'SAME' }, { covenantId: ID('6'), ticker: 'SAME' }, { covenantId: ID('7'), ticker: 'ΒΕΤΑ' }, { covenantId: ID('8'), ticker: 'KA5' }, { covenantId: ID('9'), ticker: 'OTH' }];
     expect(tickerNoteOf(rows, ID('5'), 'SAME')).toBe(true);
     expect(tickerNoteOf(rows, ID('8'), 'KA5')).toBe(true);
@@ -413,7 +413,7 @@ describe('the genesis line of a row: kascov\'s remark and KOB\'s own check', () 
     expect(mint.genesis).toMatchObject({ status: 'verified', mintAllowance: 500n });
   });
 
-  it('a bridge-issued genesis is a ticket risk: its minter counts as a live mint authority, and the words assert no backing (audit 2026-11-23 A3-1, B2-M1)', () => {
+  it('a bridge-issued genesis is a ticket risk: its minter counts as a live mint authority, and the words assert no backing (findings A3-1, B2-M1)', () => {
     const bridged = applyGenesisCheck(row(['genesis_unverified']), verified({ bridge: true, mintUnbounded: true, bridgeMinter: { kind: 'federated', facts: {} } }));
     expect(tokenRiskCodes(bridged)).toContain('mint_unbounded');
     expect(riskFactIds(bridged)).toEqual(['mint_allowance']);
@@ -423,14 +423,14 @@ describe('the genesis line of a row: kascov\'s remark and KOB\'s own check', () 
     expect(t('market.bridge.text')).not.toMatch(/This token is minted by a bridge against/);
   });
 
-  it('an unchecked creation of a program with a mint authority says a minter may still exist (audit 2026-11-23 A3-3)', () => {
+  it('an unchecked creation of a program with a mint authority says a minter may still exist', () => {
     const kron = { ...row(['genesis_unverified']), powers: ['mint-authority'] };
     expect(factText(kron, 'genesis_unverified')).toMatch(/a minter its program allows may still exist/);
     expect(factText({ ...kron, genesis: { status: 'unavailable', reason: 'history' } }, 'genesis_unverified')).toMatch(/may still exist.*history is not available/);
     expect(factText(row(['genesis_unverified']), 'genesis_unverified')).not.toMatch(/minter/);
   });
 
-  it('the mint-authority sentences name a KRON minter only for a KRON program (R2B-I3)', () => {
+  it('the mint-authority sentences name a KRON minter only for a KRON program', () => {
     const of = (templateId: string) => ({ ...row(['genesis_unverified', 'mint-authority']), info: null, templateId, powers: ['mint-authority'] });
     const kron = of('kron-2433');
     const kaspacom = of('kcc20-kaspacom-0-2-5');

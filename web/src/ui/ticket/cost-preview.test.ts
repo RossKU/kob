@@ -29,7 +29,7 @@ const words: Record<string, string> = { dash: '—', exact: '{value}', buy: '≈
 const tr = (key: string, params: Record<string, string>) => words[key]!.replace(/\{(\w+)\}/g, (_m, k: string) => params[k] ?? '');
 const line = (p: CostPreview) => costLine(p, fmt, fmtBase, tr);
 
-describe('the cost preview includes its own tip and the fee (audit 2026-10-29 round 2, R4)', () => {
+describe('the cost preview includes its own tip and the fee (AUDIT-2026-10, section 13)', () => {
   const TIP = KAS / 2n;
   const withTip = (intent: Intent): Intent => ({ ...intent, tip: TIP }) as Intent;
   it('a limit buy pays price + tip per token, a limit sell receives price - tip', () => {

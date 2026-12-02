@@ -332,7 +332,7 @@ test.describe('1280 px wide', () => {
   });
 });
 
-test.describe('390 px wide: the cards have no sort control (founder 2026-11-11)', () => {
+test.describe('390 px wide: the cards have no sort control', () => {
   test.use({ viewport: { width: 390, height: 900 } });
 
   test('Order history, Fills and Balances: a phone is cards, in the own order of the list, with no header and no sort control; widened, the headers sort', async ({ appPage: page, mock }) => {
@@ -366,7 +366,7 @@ test.describe('390 px wide: the cards have no sort control (founder 2026-11-11)'
     }
   });
 
-  test('Activity: a phone has no sort (founder 2026-11-11): the cards read newest first and the tools stay one row', async ({ appPage: page, mock }) => {
+  test('Activity: a phone has no sort: the cards read newest first and the tools stay one row', async ({ appPage: page, mock }) => {
     test.setTimeout(Number(process.env.KOB_SORT_TIMEOUT ?? 240_000));
     await forgetStored(page);
     await page.addInitScript(() => localStorage.setItem('kob.theme', 'dark'));

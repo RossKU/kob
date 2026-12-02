@@ -93,7 +93,7 @@ const hex4 = (n: number): string => n.toString(16).padStart(4, '0').repeat(16);
 const mfOf = (p: { states: { state: unknown }[] }): string => (p.states[0]!.state as Record<string, string>).minFill!;
 const planEnv = (book: unknown) => ({ ...makeEnv({ funding: [1_000_000n * KAS] }), book: book as never, clock: CLOCK });
 
-describe('the unchecked tail of the book sets nothing the order signs (audit 2026-10-29 round 2, R3)', () => {
+describe('the unchecked tail of the book sets nothing the order signs (AUDIT-2026-10, section 13)', () => {
   /** Three real asks, then `n` phantom rows (on no chain), each claiming `amount` tokens. */
   async function withTail(n: number, amount: string) {
     const w = world();
@@ -151,13 +151,13 @@ describe('the unchecked tail of the book sets nothing the order signs (audit 202
     expect(lie.book.bidOrders![0]!.amount).toBeLessThan(1_000_000_000_000n);
     // a claim within the cap is kept as it is
     expect((await claim('1')).book.bidOrders![0]!.amount).toBe(1n);
-    // what one fill can take now (an if-done bid keeps its carriers) is the bid's word when smaller (R6B-I4)
+    // what one fill can take now (an if-done bid keeps its carriers) is the bid's word when smaller
     const slice = await readMarketPart(w.services([], [rowOf(bid, { amount_left: '5', fillable_now: '3' })]), w.market);
     expect(slice.book.bidOrders![0]!.amount).toBe(3n);
   });
 });
 
-describe('the start of a market order is the node-confirmed best price, with or without a reference indexer (audit 2026-10-29 round 2, R2)', () => {
+describe('the start of a market order is the node-confirmed best price, with or without a reference indexer (AUDIT-2026-10, section 13)', () => {
   const intent = { type: 'market', side: 'buy', amount: 5n * TOK } as const;
   const start = (book: unknown, extra: object = {}) => planOrder({ ...planEnv(book), ...extra } as never, intent);
 
@@ -183,7 +183,7 @@ describe('the start of a market order is the node-confirmed best price, with or 
   });
 });
 
-describe('the node check binds the book to the market (audit 2026-10-29 F2)', () => {
+describe('the node check binds the book to the market', () => {
   it('B1: asks listed dearest first: the book is sorted, the touch is the cheapest REAL ask, the auction starts there', async () => {
     const w = world();
     const p = priceOf(w.real);
@@ -224,7 +224,7 @@ describe('the node check binds the book to the market (audit 2026-10-29 F2)', ()
     const ext = w.reg(realOrder(w.real, 0xb3, { price: p / 3n, state: { extensionCommitment: '11'.repeat(32) } }, w.chain));
     const part = await readMarketPart(w.services([rowOf(ext), rowOf(tpl), rowOf(w.real)]), w.market);
     // the order pinning another class holds a custody of the market's class: that UTXO is not the custody its state implies, so the node
-    // check does not confirm it (R8F4-1)
+    // check does not confirm it (finding R8F4-1)
     expect(part.dropped.map((d) => [d.covenantId, d.reason])).toEqual([[ext.covenantId, 'not-on-node'], [tpl.covenantId, 'not-on-node']]);
     expect(part.book.asks.map((l) => l.price)).toEqual([p]);
   });

@@ -124,11 +124,7 @@ fn c5_a_cancel_of_a_token_intent_without_its_lock_is_refused_not_built() {
         fee: Default::default(),
     };
     let built = build_cancel_intent(&r, &intent_budgets);
-    assert!(
-        built.is_err(),
-        "C5-4: a cancel was built that spends the intent and leaves the {} locked tokens orphaned for ever",
-        3 * WHOLE
-    );
+    assert!(built.is_err(), "a cancel was built that spends the intent and leaves the {} locked tokens orphaned for ever", 3 * WHOLE);
 }
 
 /// The payer must be able to exit its intent whatever `keeperValue` it chose, or the SDK / verifier
@@ -144,7 +140,7 @@ fn c5_an_intent_that_cannot_pay_for_its_own_exit_is_refused_or_cancellable() {
         Err(_) => {} // refused at creation: fine
         Ok(p) => {
             let c = cancel_intent(&p, None);
-            assert!(c.is_ok(), "C5-5: the payer locked tokens in an intent it cannot cancel: {:?}", c.err());
+            assert!(c.is_ok(), "the payer locked tokens in an intent it cannot cancel: {:?}", c.err());
             let x = build_expire_intent(
                 &ExpireIntent {
                     actor: p.actor.clone(),
@@ -155,7 +151,7 @@ fn c5_an_intent_that_cannot_pay_for_its_own_exit_is_refused_or_cancellable() {
                 },
                 &intent_budgets,
             );
-            assert!(x.is_ok(), "C5-5: nor can anyone expire it: {:?}", x.err());
+            assert!(x.is_ok(), "nor can anyone expire it: {:?}", x.err());
         }
     }
 }
@@ -190,7 +186,7 @@ fn c5_an_expirer_cannot_keep_the_lock_carrier() {
     let res = execute(&bad, &entries, true).unwrap();
     assert!(
         res[0].is_err(),
-        "C5-6: the router accepted an expiry that moves {} sompi of the payer's lock carrier to a third party",
+        "the router accepted an expiry that moves {} sompi of the payer's lock carrier to a third party",
         carrier - carrier / 5
     );
 }

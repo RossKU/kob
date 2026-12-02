@@ -175,7 +175,7 @@ pub fn keys_json() -> Value {
         4 => "taker",
         5 => "matcher",
         6 => "keeper",
-        7 => "founder",
+        7 => "spare",
         8 => "merchant",
         11 => "x402 payer",
         12 => "keeper (intents)",

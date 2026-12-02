@@ -127,7 +127,7 @@ test('arguments that would read as options or units without a unit are refused',
   assert.equal(t.calls().filter((a) => a[0] !== 'balances').length, 0);
 });
 
-test('a send whose reply is lost counts toward the cap (MCP-1)', async () => {
+test('a send whose reply is lost counts toward the cap', async () => {
   const t = setup({ mode: 'auto', limits: { perTxKas: 20, perDayKas: 30 } });
   process.env.FAKE_KOB_SUBMIT_LOST = '1';
   const buy = { token: 'TUSD', side: 'buy', amount: '40TUSD', price: '0.25KAS' }; // 10 + 1 + fee
@@ -158,7 +158,7 @@ async function restingSell() {
   return { t, svc, id: s.newCovenantIds[0] };
 }
 
-test('kob_replace: a sell repriced far below the reference is refused, with no indexer view of the order (E-M4)', async () => {
+test('kob_replace: a sell repriced far below the reference is refused, with no indexer view of the order', async () => {
   const { t, svc, id } = await restingSell();
   // The indexer (http://127.0.0.1:9) is down: the side and token come from the node-checked plan.
   const r = await svc.write('kob_replace', { id, price: '0.01KAS' });
@@ -169,7 +169,7 @@ test('kob_replace: a sell repriced far below the reference is refused, with no i
   assert.match((await svc.write('kob_replace', { id: bid.newCovenantIds[0], price: '1KAS' })).reason, /^PRICE_BAND: a buy at 1 KAS/);
 });
 
-test('kob_replace: a sell priced down counts its custody under the token caps; priced up it does not (E-M4)', async () => {
+test('kob_replace: a sell priced down counts its custody under the token caps; priced up it does not', async () => {
   const { t, svc, id } = await restingSell();
   // 200 out at placement + 200 (the repriced custody) is within 50 % of the day's 1,000.
   const down = await svc.write('kob_replace', { id, price: '0.2KAS' });
@@ -184,7 +184,7 @@ test('kob_replace: a sell priced down counts its custody under the token caps; p
   assert.equal(t.yesCalls().length, 4);
 });
 
-test('kob_replace: with no reference any reprice is refused; with one, a plan with no current state counts as against the maker (E-M4, R2-T2)', async () => {
+test('kob_replace: with no reference any reprice is refused; with one, a plan with no current state counts as against the maker (finding R2-T2)', async () => {
   const { t, svc, id } = await restingSell();
   const refs = svc.cfg.refs;
   svc.cfg.refs = new Map(); // no operator price, and the thin stand-in book gives none
@@ -198,7 +198,7 @@ test('kob_replace: with no reference any reprice is refused; with one, a plan wi
   assert.deepEqual(t.ledger().at(-2).tokens, { [TUSD]: String(200e8) });
 });
 
-test('the ledger skips a torn line and the next entry starts a new line (MCP-5)', async () => {
+test('the ledger skips a torn line and the next entry starts a new line', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   writeFileSync(svc.ledger.file, '{"ts":"2026-11-17T00:00:00.000Z","kind":"rese');
@@ -207,7 +207,7 @@ test('the ledger skips a torn line and the next entry starts a new line (MCP-5)'
   assert.deepEqual(svc.ledger.entries().map((e) => e.kind), ['reserve', 'settle']);
 });
 
-test('a node that rejects the submit keeps the reservation: it may have relayed it (E-L3)', async () => {
+test('a node that rejects the submit keeps the reservation: it may have relayed it', async () => {
   const t = setup({ mode: 'auto' });
   process.env.FAKE_KOB_SUBMIT_FAIL = '1';
   try {
@@ -227,7 +227,7 @@ test('a node that rejects the submit keeps the reservation: it may have relayed 
   assert.equal(t.ledger()[1].outcome, 'unknown');
 });
 
-test('sentNothing: a submit error never reads as nothing sent; refusals before signing do (E-L3)', () => {
+test('sentNothing: a submit error never reads as nothing sent; refusals before signing do', () => {
   assert.equal(sentNothing('error: submit: node rejected the request: orphan'), false);
   assert.equal(sentNothing('error: submit: socket: timed out'), false);
   assert.equal(sentNothing('error: node wss://n: node rejected the request: bad address'), true, 'a read before signing');
@@ -358,7 +358,7 @@ test('claim and delivery: refused unless the CLI help names them; offered when i
   }
 });
 
-test('token outflows are capped: a share of the confirmed holding by default (MCP-2)', async () => {
+test('token outflows are capped: a share of the confirmed holding by default', async () => {
   const t = setup({ mode: 'auto', limits: { perTxKas: 2, perDayKas: 4 } }); // the wallet holds 1,000 TUSD
   const svc = new KobService(t.cfg);
   const sell = (amount) => svc.write('kob_place_limit', { token: 'TUSD', side: 'sell', amount, price: '0.25KAS' });
@@ -388,7 +388,7 @@ test('token outflows: an own cap per token; an unconfirmed holding is refused', 
   assert.equal(u.yesCalls().length, 0);
 });
 
-test('take: the token is required and pinned (sec-ops M15)', async () => {
+test('take: the token is required and pinned', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   const id = 'ab'.repeat(32);
@@ -410,7 +410,7 @@ const chainSet = (over) => {
   writeFileSync(process.env.FAKE_KOB_CHAIN, JSON.stringify({ ...chain, ...over }));
 };
 
-test('kob_replace: a tip-only amend is banded on the all-in price and its tip is capped (T-1)', async () => {
+test('kob_replace: a tip-only amend is banded on the all-in price and its tip is capped (finding T-1)', async () => {
   const { t, svc, id } = await restingSell();
   // 0.25 - 0.2 tip = 0.05 KAS all-in to the maker: far below the reference.
   const r = await svc.write('kob_replace', { id, tip: '0.2KAS' });
@@ -424,7 +424,7 @@ test('kob_replace: a tip-only amend is banded on the all-in price and its tip is
   assert.deepEqual(t.ledger().at(-2).tokens, { [TUSD]: String(200e8) });
 });
 
-test('kob_replace: with the band off, a tip-only amend still meets the tip caps (T-1)', async () => {
+test('kob_replace: with the band off, a tip-only amend still meets the tip caps (finding T-1)', async () => {
   const t = setup({ mode: 'auto', limits: { priceBandPct: null } });
   const svc = new KobService(t.cfg);
   const s = await svc.write('kob_place_limit', { token: 'TUSD', side: 'sell', amount: '200TUSD', price: '0.25KAS' });
@@ -433,7 +433,7 @@ test('kob_replace: with the band off, a tip-only amend still meets the tip caps 
   assert.equal(t.yesCalls().length, 1);
 });
 
-test('kob_place_limit: the tip is capped and the band judges the all-in price (T-1, T-9)', async () => {
+test('kob_place_limit: the tip is capped and the band judges the all-in price (finding T-1)', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   // 0.3 + 0.02 tip = 0.32 a token: above +25 % of the 0.25 last fill.
@@ -445,7 +445,7 @@ test('kob_place_limit: the tip is capped and the band judges the all-in price (T
   assert.match((await new KobService(t2.cfg).write('kob_place_limit', sell)).reason, /^TIP_CAP: the order's tips come to 0\.5 KAS/);
 });
 
-test('kob_replace: a buy priced up counts its whole escrow under the KAS caps (T-3)', async () => {
+test('kob_replace: a buy priced up counts its whole escrow under the KAS caps (finding T-3)', async () => {
   const t = setup({ mode: 'auto' }); // 100 KAS per transaction, 150 per day
   const svc = new KobService(t.cfg);
   const b = await svc.write('kob_place_limit', { ...place, amount: '200TUSD' }); // 50 escrow + 1 carrier
@@ -460,8 +460,8 @@ test('kob_replace: a buy priced up counts its whole escrow under the KAS caps (T
   assert.equal(t.yesCalls().length, 3);
 });
 
-// R2-T2: the reference is the operator's price, or a book reference with refDepthKas behind it on
-// both the fills and the resting side; with neither, a priced write is refused.
+// The reference is the operator's price, or a book reference with refDepthKas behind it on
+// both the fills and the resting side; with neither, a priced write is refused (finding R2-T2).
 const rows = (bids, asks = []) => ({ bids, asks });
 const row = (price, amount, extra = {}) => ({ price: String(price), amount_left: String(amount), fillable_now: String(amount), min_fill: '100000000', scale: 100000000, maker: 'aa'.repeat(32), quote: String(price), status: 'open', settled: true, expired: false, deadline_passed: false, ...extra });
 const fills = (price, amount, n = 1) => ({ items: Array.from({ length: n }, () => ({ price: String(price), amount: String(amount) })) });
@@ -473,7 +473,7 @@ function bookService(over = {}) {
   return { t, svc };
 }
 
-test('a take with no reference is refused (R2-T2)', async () => {
+test('a take with no reference is refused (finding R2-T2)', async () => {
   const { t, svc } = bookService();
   await svc.balances();
   chainBook({ last_fill: null, best_bid: null, bids: [], asks: [{ price: '100000000000', amount: '1', orders: 1 }] });
@@ -483,7 +483,7 @@ test('a take with no reference is refused (R2-T2)', async () => {
   assert.equal(t.yesCalls().length, 0);
 });
 
-test('a printed fill on a thin book does not set the band (R2-T2)', async () => {
+test('a printed fill on a thin book does not set the band (finding R2-T2)', async () => {
   const { t, svc } = bookService();
   // 5 KAS of bids, and a fill printed at 100 times the bids.
   svc.book$ = { rows: rows([row(25000000, 20e8)]), fills: fills(2500000000, 1e8) };
@@ -494,7 +494,7 @@ test('a printed fill on a thin book does not set the band (R2-T2)', async () => 
   assert.equal(t.yesCalls().length, 0);
 });
 
-test('a book reference needs refDepthKas of fills and of resting orders that are not the wallet\'s own (R2-T2)', async () => {
+test('a book reference needs refDepthKas of fills and of resting orders that are not the wallet\'s own (finding R2-T2)', async () => {
   const { t, svc } = bookService();
   // 1,200 KAS of bids at 0.24 and 1,250 KAS of fills at 0.25: a buy is judged against 0.24.
   svc.book$ = { rows: rows([row(24000000, 5000e8)]), fills: fills(25000000, 1000e8, 5) };
@@ -509,7 +509,7 @@ test('a book reference needs refDepthKas of fills and of resting orders that are
   assert.equal(t.yesCalls().length, 1);
 });
 
-test('a TWAP slice or an older indexer without fillable_now sets no book reference: refused, refPrice named (R3T-1)', async () => {
+test('a TWAP slice or an older indexer without fillable_now sets no book reference: refused, refPrice named (finding R3T-1)', async () => {
   const { t, svc } = bookService();
   // 1,200 KAS left at 0.24, but 10 KAS fillable now (one slice): no reference.
   svc.book$ = { rows: rows([row(24000000, 5000e8, { fillable_now: String(40e8) })]), fills: fills(25000000, 1000e8, 5) };
@@ -521,7 +521,7 @@ test('a TWAP slice or an older indexer without fillable_now sets no book referen
   assert.equal(t.yesCalls().length, 0);
 });
 
-test('the operator\'s refPrice bounds the band, and the book may only tighten it (R2-T2)', async () => {
+test('the operator\'s refPrice bounds the band, and the book may only tighten it (finding R2-T2)', async () => {
   const { t, svc } = bookService({ tokens: { [TUSD]: { refPrice: '0.25', bandPct: 10 } } });
   // No book reference: the operator's price and band alone.
   assert.equal((await svc.write('kob_place_limit', { ...place, price: '0.275KAS' })).status, 'submitted');
@@ -535,7 +535,7 @@ test('the operator\'s refPrice bounds the band, and the book may only tighten it
   assert.equal(t.yesCalls().length, 1);
 });
 
-test('kob_claim with sell_price: banded, and the claimed tokens count under the token caps (T-2, M17)', async () => {
+test('kob_claim with sell_price: banded, and the claimed tokens count under the token caps (finding T-2)', async () => {
   const t = setup({ mode: 'auto' });
   process.env.FAKE_KOB_FEATURES = 'claim';
   try {
@@ -558,7 +558,7 @@ test('kob_claim with sell_price: banded, and the claimed tokens count under the 
   }
 });
 
-test('kob_claim with sell_price takes the token from the node, never from the indexer (R2-T4)', async () => {
+test('kob_claim with sell_price takes the token from the node, never from the indexer', async () => {
   const t = setup({ mode: 'auto' });
   process.env.FAKE_KOB_FEATURES = 'claim';
   try {
@@ -584,7 +584,7 @@ test('kob_claim with sell_price takes the token from the node, never from the in
   }
 });
 
-test('a STOP file written during the dry run stops the send (L23)', async () => {
+test('a STOP file written during the dry run stops the send', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   svc.kob.env.FAKE_KOB_STOP_ON_DRY = t.cfg.killSwitchFile;
@@ -594,7 +594,7 @@ test('a STOP file written during the dry run stops the send (L23)', async () => 
   assert.equal(t.ledger().length, 0, 'nothing reserved');
 });
 
-test('a book that cannot be read refuses place and take instead of skipping the band (L23)', async () => {
+test('a book that cannot be read refuses place and take instead of skipping the band', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   svc.kob.env.FAKE_KOB_BOOK_FAIL = '1';
@@ -608,7 +608,7 @@ test('a book that cannot be read refuses place and take instead of skipping the 
   assert.equal((await off.write('kob_place_limit', place)).status, 'submitted');
 });
 
-test('fee estimate: enum arguments are checked, and a creation estimate leaves no files (L23)', async () => {
+test('fee estimate: enum arguments are checked, and a creation estimate leaves no files', async () => {
   const t = setup();
   const svc = new KobService(t.cfg);
   assert.match((await svc.write('kob_place_limit', { ...place, side: '--yes' }, { estimate: true })).reason, /^BAD_ARGUMENT: side/);
@@ -622,7 +622,7 @@ test('fee estimate: enum arguments are checked, and a creation estimate leaves n
   assert.equal(t.yesCalls().length, 0);
 });
 
-test('a long stderr keeps its last line, where the CLI says what failed (T-13)', () => {
+test('a long stderr keeps its last line, where the CLI says what failed', () => {
   const long = `${'x'.repeat(5000)} | error: submit: socket closed`;
   const cut = cutMiddle(long, 1500);
   assert.equal(cut.length, 1500);
@@ -630,9 +630,9 @@ test('a long stderr keeps its last line, where the CLI says what failed (T-13)',
   assert.equal(cutMiddle('short', 1500), 'short');
 });
 
-// R6T-4: an older kobd mixes up to 200 dust orders into its best book rows. The read leaves room
+// An older kobd mixes up to 200 dust orders into its best book rows. The read leaves room
 // for them, and they count as nothing.
-test('200 dust bids above one real level do not empty the book reference (R6T-4)', async () => {
+test('200 dust bids above one real level do not empty the book reference', async () => {
   const { t, svc } = bookService();
   // The indexer returns the best `depth` rows, as kobd does, up to its max_page_size.
   let cap = 1000;
@@ -656,8 +656,8 @@ test('200 dust bids above one real level do not empty the book reference (R6T-4)
   assert.equal(t.yesCalls().length, 1);
 });
 
-// R8T-5: strays make kob cancel refuse until swept; kob_sweep returns them, and the cancel goes.
-test('kob_sweep returns the strays an order owns, then kob_cancel goes through (R8T-5)', async () => {
+// Strays make kob cancel refuse until swept; kob_sweep returns them, and the cancel goes.
+test('kob_sweep returns the strays an order owns, then kob_cancel goes through', async () => {
   const t = setup({ mode: 'auto' });
   const svc = new KobService(t.cfg);
   await svc.balances();

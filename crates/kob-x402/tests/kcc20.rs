@@ -1458,7 +1458,7 @@ fn owner_and_funding_signatures_are_executed_by_the_engine() {
 // =================================================================================================
 
 #[test]
-fn founder_point_1_custody_is_an_enforced_field_not_a_label() {
+fn custody_is_an_enforced_field_not_a_label() {
     use Custody::{IssuerControlled as IC, Unconditional as UC};
     // (allowlist custody, offer custody, policy opt-in) -> outcome
     let cases = [
@@ -1506,7 +1506,7 @@ fn founder_point_1_custody_is_an_enforced_field_not_a_label() {
 }
 
 #[test]
-fn founder_point_2_owner_witnesses_alone_authorize_the_payment_through_the_commitment() {
+fn owner_witnesses_alone_authorize_the_payment_through_the_commitment() {
     let fx = Fx::new();
     let offer = fx.offer(500);
     // two token inputs of two different owners, NO plain P2PK input, the fee paid from the carriers

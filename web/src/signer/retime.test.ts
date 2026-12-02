@@ -20,7 +20,7 @@ const at = (daa: bigint, o: Parameters<typeof ticketEnv>[0] = {}) => {
 };
 const market = buildIntent(form('market', 'buy', { amount: '2' }), CTX).intent!;
 
-describe('sameOrBetter: a re-time is bounded in distance (audit 2026-10-29 S3)', () => {
+describe('sameOrBetter: a re-time is bounded in distance (AUDIT-2026-10, section 13)', () => {
   it('times later by a slow approval pass, by more than an hour of DAA they do not', () => {
     const approved = decode(planOrder(at(0n), market));
     expect(sameOrBetter(approved, decode(planOrder(at(150n), market)))).toBe(true);

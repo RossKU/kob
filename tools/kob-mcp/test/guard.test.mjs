@@ -46,7 +46,7 @@ test('caps: per transaction, per day and fee', () => {
 
 const ref = (n, d = 1n, what = 'ref') => ({ num: BigInt(n), den: BigInt(d), what });
 
-test('price band: a buy far above or a sell far below the reference is refused; no reference refuses (R2-T2)', () => {
+test('price band: a buy far above or a sell far below the reference is refused; no reference refuses (finding R2-T2)', () => {
   const at = (side, price, extra = {}) => bandCheck({ side, price, ref: ref(25_000_000), scale: 100_000_000, bandPct: 25, decimals: 8, ...extra });
   assert.equal(at('buy', 31_250_000n).ok, true, 'exactly at +25 % passes');
   assert.match(at('buy', 31_250_001n).reason, /^PRICE_BAND/);
@@ -86,7 +86,7 @@ test('price band: a state price per its own scale is judged exactly (12 decimals
 // The fields of a book row a taker can fill now: quoted at its limit, live, settled.
 const live = (price) => ({ quote: String(price), status: 'open', settled: true, expired: false, deadline_passed: false });
 
-test('book reference: depth on the resting side and on the fills, the own and large-minimum orders left out (R2-T2)', () => {
+test('book reference: depth on the resting side and on the fills, the own and large-minimum orders left out (finding R2-T2)', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (price, amount, extra = {}) => ({ price: String(price), amount_left: String(amount), fillable_now: String(amount), min_fill: '100000000', scale, maker: 'aa'.repeat(32), ...live(price), ...extra });
@@ -115,7 +115,7 @@ test('book reference: depth on the resting side and on the fills, the own and la
   assert.equal(bandReference({ side: 'buy', op: null, book: null }), null);
 });
 
-test('book reference: a TWAP or DCA order counts only what a taker can fill now; a row without fillable_now counts nothing (R3T-1)', () => {
+test('book reference: a TWAP or DCA order counts only what a taker can fill now; a row without fillable_now counts nothing (finding R3T-1)', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (price, amount, fillable, extra = {}) => ({ price: String(price), amount_left: String(amount), ...(fillable == null ? {} : { fillable_now: String(fillable) }), min_fill: '100000000', scale, maker: 'aa'.repeat(32), ...live(price), ...extra });
@@ -134,7 +134,7 @@ test('book reference: a TWAP or DCA order counts only what a taker can fill now;
   assert.equal(bookReference({ side: 'buy', rows: { bids: [row(250e6, 500e8, 500e8)] }, fills, scale, depth }).ref.num, 250_000_000n);
 });
 
-test('book reference: printed fills never loosen it past the resting side (R3T-1)', () => {
+test('book reference: printed fills never loosen it past the resting side (finding R3T-1)', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (price, amount) => ({ price: String(price), amount_left: String(amount), fillable_now: String(amount), min_fill: '100000000', scale, maker: 'aa'.repeat(32), ...live(price) });
@@ -146,7 +146,7 @@ test('book reference: printed fills never loosen it past the resting side (R3T-1
   assert.equal(bookReference({ side: 'sell', rows: { asks: [row(25e6, 5000e8)] }, fills: low, scale, depth }).ref.num, 25_000_000n);
 });
 
-test('book reference: an armed if-done entry counts at its quote, not its limit (R4T-1)', () => {
+test('book reference: an armed if-done entry counts at its quote, not its limit (finding R4T-1)', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   // Fair 0.25 KAS a token. An entry bid: limit 2.5 (10x fair), quote 0.225 (its band auction at
@@ -162,11 +162,11 @@ test('book reference: an armed if-done entry counts at its quote, not its limit 
   const ask = row(2.5e6, 30e6, 5000e8, { contract: 'KobIfdAsk' });
   const low = [{ price: String(2.5e6), amount: String(100000e8) }];
   assert.equal(bookReference({ side: 'sell', rows: { asks: [ask] }, fills: low, scale, depth }).ref.num, 30_000_000n);
-  // A rising bid whose quote is above its start: a taker sells into it at the quote (R5T-2).
+  // A rising bid whose quote is above its start: a taker sells into it at the quote.
   assert.equal(bookReference({ side: 'buy', rows: { bids: [row(24e6, 30e6, 5000e8, { auction: { kind: 'rise' } })] }, fills, scale, depth }).ref.num, 30_000_000n);
 });
 
-test('book reference: a decaying ask counts at its quote, not its far start (R5T-2)', () => {
+test('book reference: a decaying ask counts at its quote, not its far start', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   // Fair 0.25 KAS a token. A decaying ask that started at 100x fair and rests at fair: 40 tokens,
@@ -189,7 +189,7 @@ test('book reference: a decaying ask counts at its quote, not its far start (R5T
   assert.equal(bookReference({ side: 'sell', rows: { asks: [{ ...decay, quote: decay.price }] }, fills, scale, depth }).ref.num, 2_500_000_000n);
 });
 
-test('book reference: a row a taker cannot fill now counts nothing (R4T-1)', () => {
+test('book reference: a row a taker cannot fill now counts nothing (finding R4T-1)', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (extra = {}) => ({ price: String(24e6), quote: String(24e6), amount_left: String(5000e8), fillable_now: String(5000e8), min_fill: '100000000', scale, maker: 'aa'.repeat(32), status: 'open', settled: true, expired: false, deadline_passed: false, ...extra });
@@ -248,13 +248,13 @@ test('config: testnet by default, mainnet only with allowMainnet, the allow-list
   assert.throws(() => checkConfig({ ...base, network: 'mainnet', allowMainnet: true }, '.', {}), /withdrawTo/, 'a testnet address on mainnet');
   assert.throws(() => checkConfig({ ...base, withdrawTo: ['kaspatest:nothex'] }, '.', {}), /withdrawTo/);
   assert.throws(() => checkConfig({ ...base, keyFile: null }, '.', {}), /KOB_KEY/);
-  // R7T-I7: an indexer URL is checked; on mainnet it is https only.
+  // An indexer URL is checked; on mainnet it is https only.
   assert.throws(() => checkConfig({ ...base, indexer: 'ftp://x' }, '.', {}), /indexer must be an http/);
   assert.throws(() => checkConfig({ ...base, network: 'mainnet', allowMainnet: true, withdrawTo: [], indexer: 'http://idx.example' }, '.', {}), /https:\/\/ URL on mainnet/);
   assert.doesNotThrow(() => checkConfig({ ...base, indexer: 'http://127.0.0.1:8080' }, '.', {}));
   assert.doesNotThrow(() => checkConfig({ ...base, keyFile: null }, '.', { KOB_KEY: 'x' }));
   assert.equal(JSON.stringify(publicConfig(c)).includes('k.key'), false, 'the key path is not shown');
-  assert.equal(publicConfig({ ...c, indexer: 'https://u:secret@idx.example/api?key=secret' }).indexer, 'https://idx.example/api', 'no indexer credentials (R3T-I3)');
+  assert.equal(publicConfig({ ...c, indexer: 'https://u:secret@idx.example/api?key=secret' }).indexer, 'https://idx.example/api', 'no indexer credentials');
 });
 
 test('config: KOB_MCP_* variables (the extension form) override the file; placeholders and empty values do not', () => {
@@ -268,7 +268,7 @@ test('config: KOB_MCP_* variables (the extension form) override the file; placeh
   assert.throws(() => loadConfig(null, {}), /no config/);
 });
 
-test('book reference: 200 dust rows above one real level neither count nor hide it (R6T-4)', () => {
+test('book reference: 200 dust rows above one real level neither count nor hide it', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (price, amount, maker = 'aa'.repeat(32)) => ({ price: String(price), amount_left: String(amount), fillable_now: String(amount), min_fill: '1', scale, maker, ...live(price) });
@@ -287,7 +287,7 @@ test('book reference: 200 dust rows above one real level neither count nor hide 
   assert.ok(REF_BOOK_ROWS >= 400, 'the read leaves room for the 200 dust rows of an older kobd');
 });
 
-test('book reference: rows of 0.5 to 1 KAS count, whether or not the indexer says it applies the dust rule (R7T-3)', () => {
+test('book reference: rows of 0.5 to 1 KAS count, whether or not the indexer says it applies the dust rule', () => {
   const scale = 100_000_000;
   const depth = 1000n * 100_000_000n;
   const row = (price, amount) => ({ price: String(price), amount_left: String(amount), fillable_now: String(amount), min_fill: '1', scale, maker: 'aa'.repeat(32), ...live(price) });

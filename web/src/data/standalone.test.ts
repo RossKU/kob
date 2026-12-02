@@ -77,14 +77,14 @@ describe('the mode', () => {
     h.c.report(good);
     expect(h.c.state.active).toBe(true);
     await vi.advanceTimersByTimeAsync(RETURN_CHECK_MS + 10);
-    // not before MIN_AUTO_MS after it started (R3B-I1)
+    // not before MIN_AUTO_MS after it started
     expect(h.c.state.active).toBe(true);
     await vi.advanceTimersByTimeAsync(MIN_AUTO_MS);
     expect(h.c.state).toMatchObject({ active: false, reason: null, phase: 'off' });
     expect(h.subs).toHaveLength(0);
   });
 
-  it('an indexer that goes up and down every 10 s switches the page at most twice a minute each way (R3B-I1)', async () => {
+  it('an indexer that goes up and down every 10 s switches the page at most twice a minute each way', async () => {
     const h = harness();
     let starts = 0;
     let was = false;
@@ -102,7 +102,7 @@ describe('the mode', () => {
     expect(starts).toBeLessThanOrEqual(120);
   });
 
-  it('re-entries back off: each one soon after an exit stays twice as long, up to 5 min; 10 calm minutes reset it (R4B-I2)', async () => {
+  it('re-entries back off: each one soon after an exit stays twice as long, up to 5 min; 10 calm minutes reset it', async () => {
     const h = harness();
     const stays: number[] = [];
     let since = 0;
@@ -247,7 +247,7 @@ describe('the mode', () => {
     expect(real.book).toHaveBeenCalledTimes(1);
   });
 
-  it('a hung follower (stale) and a stopped one start it as a down indexer does (audit 2026-11-23 C-M1)', async () => {
+  it('a hung follower (stale) and a stopped one start it as a down indexer does (finding C-M1)', async () => {
     for (const h0 of [{ ...health('following'), ok: false, stale: true }, { ...health('stopped'), ok: false, halt_reason: 'follower died' }] as HealthView[]) {
       const h = harness();
       h.setHealth(h0);
@@ -317,7 +317,7 @@ describe('an indexer that falls behind the chain', () => {
     expect(h.c.state).toMatchObject({ active: false, behind: false });
   });
 
-  it('a steady 30 s cursor age (a host clock that runs fast) still lets an automatic mode end (R5B-L2)', async () => {
+  it('a steady 30 s cursor age (a host clock that runs fast) still lets an automatic mode end', async () => {
     expect(LAG_RETURN_SECONDS).toBe(100);
     expect(LAG_SWITCH_SECONDS).toBe(120);
     const h = harness();
@@ -331,7 +331,7 @@ describe('an indexer that falls behind the chain', () => {
     expect(h.c.state).toMatchObject({ active: false, behind: false });
   });
 
-  it("a steady lag of 90 s (kobd's lasting keep-up tolerance) ends an automatic mode; one of 110 s does not (R6B-M1)", async () => {
+  it("a steady lag of 90 s (kobd's lasting keep-up tolerance) ends an automatic mode; one of 110 s does not (finding R6B-M1)", async () => {
     for (const [sec, ends] of [[90, true], [110, false]] as const) {
       const h = harness();
       h.setHealth(lagged(130));
@@ -372,7 +372,7 @@ describe('an indexer that falls behind the chain', () => {
     return { starts, onMs };
   }
 
-  it('a node that spends its whole budget on climbs (lag 90 s, a 16 s spell at 130 s every 10 minutes) holds a tab in the mode about 6 % of the time, not half (R7B-L1)', async () => {
+  it('a node that spends its whole budget on climbs (lag 90 s, a 16 s spell at 130 s every 10 minutes) holds a tab in the mode about 6 % of the time, not half', async () => {
     const r = await lagRun((t) => (t % 600_000 >= 300_000 && t % 600_000 < 316_000 ? 130 : 90), 7_200_000);
     expect(r.starts).toBe(12);
     // each stay is the fixed shortest one, plus the second look: no back-off for a lag entry
@@ -380,13 +380,13 @@ describe('an indexer that falls behind the chain', () => {
     expect(r.onMs / 7_200_000).toBeLessThan(0.07);
   });
 
-  it('a lag that wanders between 95 s and 125 s every 15 s: each entry ends at the fixed shortest stay, at most one a minute (R7B-L1)', async () => {
+  it('a lag that wanders between 95 s and 125 s every 15 s: each entry ends at the fixed shortest stay, at most one a minute', async () => {
     const r = await lagRun((t) => (Math.floor(t / 15_000) % 2 === 0 ? 125 : 95), 3_600_000);
     expect(r.starts).toBeGreaterThan(1);
     expect(r.starts).toBeLessThanOrEqual(60);
   });
 
-  it('an indexer that goes down keeps its back-off, and a lag entry in between does not reset or raise it (R4B-I2, R7B-L1)', async () => {
+  it('an indexer that goes down keeps its back-off, and a lag entry in between does not reset or raise it', async () => {
     const h = harness();
     const stays: number[] = [];
     let since = 0;
@@ -416,7 +416,7 @@ describe('an indexer that falls behind the chain', () => {
     expect(stays[3]).toBeGreaterThanOrEqual(4 * MIN_AUTO_MS);
   });
 
-  it('lag_seconds sent as null (the cursor time not known yet) neither starts nor ends the mode, whatever the DAA lag claims (R8B-L1)', async () => {
+  it('lag_seconds sent as null (the cursor time not known yet) neither starts nor ends the mode, whatever the DAA lag claims', async () => {
     const h = harness();
     const unknown = { ...health('following'), lag_seconds: null, lag_daa: 13_000 } as HealthView;
     h.setHealth(unknown);
@@ -451,7 +451,7 @@ describe('an indexer that falls behind the chain', () => {
     expect(h.c.state).toMatchObject({ active: true, behind: false });
   });
 
-  it('the reason follows the indexer while the mode is on: behind, then down, then behind again (R3B-I2)', async () => {
+  it('the reason follows the indexer while the mode is on: behind, then down, then behind again', async () => {
     const h = harness();
     h.setHealth(lagged(500));
     h.c.report(assess(lagged(500)));
@@ -678,7 +678,7 @@ describe('listing rules (stream-book)', () => {
       ['no custody', { ...askSnap(), custody: null }],
     ];
     for (const [what, s] of cases) expect(listingOf(put(s).get(s.covenantId)!, ctx), what).toBeNull();
-    // the order view says so too, instead of claiming every entry listed (R4B-I5)
+    // the order view says so too, instead of claiming every entry listed
     for (const [what, s] of cases) expect(orderViewOf(put(s).get(s.covenantId)!, ctx), what).toMatchObject({ listed: false, in_book: false });
     expect(orderViewOf(put(withState(askSnap(), { expiryDaa: '900' })).get(askSnap().covenantId)!, ctx).expired).toBe(true);
     expect(orderViewOf(put({ ...askSnap(), deadline: 1_700_000_000n }).get(askSnap().covenantId)!, ctx).expired).toBe(true);
@@ -713,7 +713,7 @@ describe('listing rules (stream-book)', () => {
   });
 });
 
-describe('a full stream book (R3B-L2)', () => {
+describe('a full stream book', () => {
   const askSnap = () => legSnapshot('take.ask.partial');
   const at = (id: string, price: string, token?: string): OrderSnapshot => {
     const s0 = askSnap();
@@ -747,7 +747,7 @@ describe('a full stream book (R3B-L2)', () => {
     expect([...b.entries()].map((e) => e.snap.covenantId.slice(0, 2)).sort()).toEqual(['b1', 'b4', 'b5']);
   });
 
-  it('unlisted entries at an extreme price do not make the honest best go: they go first (R4B-L1)', () => {
+  it('unlisted entries at an extreme price do not make the honest best go: they go first', () => {
     const b = new StreamBook(3);
     b.focus = (t) => t === TOKEN;
     b.listing = () => ({ kob, daa: 1_000n, nowUnix: 1_790_000_000n });

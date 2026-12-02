@@ -41,7 +41,7 @@ pub struct CommonArgs {
     /// Folder of what must survive a restart: the in-flight journal, the keepers' subsidy window
     /// and the start count, as `kobd --executor` keeps them in its data directory. One folder per
     /// process; it is created if missing. Without it they live in memory only, so the keepers pay
-    /// no subsidy: a restart would start a fresh budget (R4F-2).
+    /// no subsidy: a restart would start a fresh budget.
     #[arg(long, env = "KOB_STATE_DIR")]
     pub state_dir: Option<PathBuf>,
     /// Build and validate everything, submit nothing.
@@ -191,7 +191,7 @@ fn run_cfg(c: &CommonArgs, network: String, roles: Roles) -> RunConfig {
         select: c.select.config().unwrap_or_default(),
         state_dir: c.state_dir.clone(),
         // The inventory policy's use of its period, as `kobd --executor` keeps it in its data
-        // directory: a restart continues the budgets instead of starting them again (R5D-1).
+        // directory: a restart continues the budgets instead of starting them again.
         inventory_state: c.state_dir.as_ref().map(|d| d.join("inventory-use.json")),
         ..RunConfig::default()
     }
@@ -210,7 +210,7 @@ fn keyed_paths(c: &CommonArgs, policy: Option<&std::path::Path>) -> Vec<PathBuf>
 }
 
 /// A live run without a state folder keeps its journal and subsidy window in memory only. Each
-/// start would bring a fresh subsidy budget, so it pays none (R4F-2). With one, the folder is
+/// start would bring a fresh subsidy budget, so it pays none. With one, the folder is
 /// created.
 fn state_rule(cfg: &mut RunConfig) -> anyhow::Result<()> {
     if cfg.dry_run {
@@ -300,7 +300,7 @@ pub async fn run_match(a: MatchArgs) -> anyhow::Result<()> {
     // The network and the node first (`--offline` needs neither), so nothing secret is read for a
     // run that cannot start.
     let (network, rpc_url) = if a.common.offline { Default::default() } else { a.common.endpoint()? };
-    // The start check of `kobd --executor` (R3D-4): this role holds the hot key too.
+    // The start check of `kobd --executor`: this role holds the hot key too.
     if !a.common.offline {
         crate::executor::refuse_writable_by_others(&network, &keyed_paths(&a.common, a.inventory_policy.as_deref()))?;
     }
@@ -322,10 +322,10 @@ pub async fn run_match(a: MatchArgs) -> anyhow::Result<()> {
     cfg.maintenance.inventory = inventory;
     cfg.maintenance.sell = a.dust_sell;
     if a.dust_sell {
-        tracing::warn!("--dust-sell has no effect in kobd match: maintenance (the merge and the sale) runs only under kobd --executor, which reads the operator's tokens from its own index (R5D-I1)");
+        tracing::warn!("--dust-sell has no effect in kobd match: maintenance (the merge and the sale) runs only under kobd --executor, which reads the operator's tokens from its own index");
     }
     if a.inventory_policy.is_some() && a.common.state_dir.is_none() && !a.common.dry_run {
-        // Its budgets would start again with each process (R5D-1): keep nothing, as for the subsidy.
+        // Its budgets would start again with each process: keep nothing, as for the subsidy.
         tracing::warn!("no --state-dir: the inventory policy keeps no surplus (its budgets would restart with each process); give --state-dir to keep its use");
         cfg.engine.planner.inventory = super::planner::InventoryPolicy::default();
         cfg.maintenance.inventory = super::planner::InventoryPolicy::default();
@@ -398,7 +398,7 @@ mod tests {
         k: KeepArgs,
     }
 
-    /// R4F-2: `--state-dir` gives `kobd keep` / `kobd match` the runner's state folder (journal, subsidy window,
+    /// `--state-dir` gives `kobd keep` / `kobd match` the runner's state folder (journal, subsidy window,
     /// start count), created at the start; without one a live run pays no keeper subsidy, since each start would bring
     /// a fresh budget. A dry run is left alone.
     #[test]
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(cfg.keeper.subsidy_budget, 0);
     }
 
-    /// R5D-1: with `--state-dir`, `kobd match` keeps the inventory policy's use in the folder, so a restart continues
+    /// With `--state-dir`, `kobd match` keeps the inventory policy's use in the folder, so a restart continues
     /// the period's budgets: a use saved by one run is the next run's, as under `kobd --executor`.
     #[test]
     fn the_state_folder_keeps_the_inventory_use_across_a_restart() {

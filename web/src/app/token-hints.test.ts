@@ -33,7 +33,7 @@ describe('signerTokenHints', () => {
   });
 });
 
-describe('signerTokenHints: a token the registry does not list (founder 2026-10-17: never "base units")', () => {
+describe('signerTokenHints: a token the registry does not list (never "base units")', () => {
   const empty: TokenRegistry = { network: '', templates: [], templateChecks: [], tokens: [], byCovenantId: new Map() };
   // the page's localStorage (the test runs in node): what the issuing browser remembered
   const m = new Map<string, string>();

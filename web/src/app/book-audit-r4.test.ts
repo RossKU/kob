@@ -99,7 +99,7 @@ function kasAsk(row: (v: ReturnType<typeof orderViewOf>, d: ReturnType<typeof de
   return { r, d, v0, verify };
 }
 
-describe('W1: a decaying pair ask is ranked by its price now', () => {
+describe('a decaying pair ask is ranked by its price now (AUDIT-2026-10, section 15)', () => {
   it('an ask that starts at 3x and decays to 1/100 slowly is not the touch of the book while it is still near its start', async () => {
     const w = pairWorld();
     const real = describeOrder(w.askSnap.order.state, kob).pair!;
@@ -127,7 +127,7 @@ describe('W1: a decaying pair ask is ranked by its price now', () => {
   });
 });
 
-describe('W2: duplicates and claimed amounts count only as far as the node confirms them', () => {
+describe('duplicates and claimed amounts count only as far as the node confirms them (AUDIT-2026-10, section 15)', () => {
   it('the same pair ask listed three times is one order', async () => {
     const w = pairWorld();
     const real = describeOrder(w.askSnap.order.state, kob).pair!;
@@ -160,7 +160,7 @@ describe('W2: duplicates and claimed amounts count only as far as the node confi
   });
 });
 
-describe('W3: a kept row carries the tip and the minimum fill of the confirmed state', () => {
+describe('a kept row carries the tip and the minimum fill of the confirmed state (AUDIT-2026-10, section 15)', () => {
   it("a real ask listed with another tip and minimum fill is kept with the state's", async () => {
     const k = kasAsk(() => ({ tip: '123456', min_fill: '1' }));
     const out = await k.verify([k.r]);

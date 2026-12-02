@@ -1,4 +1,4 @@
-// The kob CLI documents mm-bot parses (R8T-2), each pinned against a sample transcribed from the
+// The kob CLI documents mm-bot parses (finding R8T-2), each pinned against a sample transcribed from the
 // Rust source of crates/kob-cli (the json! literal that prints it, named at each sample): the
 // stand-in CLI must print the same fields, and the bot's readers must read the sample itself.
 import assert from 'node:assert/strict';
@@ -46,8 +46,8 @@ const RECOVER = {
   rejected: [],
   summary: { live: 1, not_found: 1, unsupported: 0, other_maker: 0, rejected: 0 },
 };
-// crates/kob-cli/src/trade/views.rs:825-852 (R9T-1: `free_complete`, `free_incomplete_reason`, `incomplete`,
-// `incomplete_reason`).
+// crates/kob-cli/src/trade/views.rs:825-852 (`free_complete`, `free_incomplete_reason`, `incomplete`,
+// `incomplete_reason`; finding R9T-1).
 const BALANCES = { maker: H('a1'), kas: { free: '100000000000', locked: '0', total: '100000000000' },
   tokens: [{ token: H('01'), ticker: 'T', declared_ticker: null, decimals: 6, free: '5000000', free_utxos: 2, free_verified: true, free_complete: true, free_incomplete_reason: null, in_orders: '0', bought: '0', strays: '0',
     kas_escrow: '0', kas_carriers: '0', kas_locked: '0', orders: 0, text: { name: 'T', free: '5', in_orders: '0', bought: '0', strays: '0', kas_locked: '0' } }],
@@ -64,7 +64,7 @@ function paths(v, at = '') {
 }
 const same = (fake, real, what) => assert.deepEqual([...new Set(paths(fake))].sort(), [...new Set(paths(real))].sort(), `${what}: the fake prints other fields than the CLI`);
 
-test('the stand-in CLI prints the real CLI\'s fields, document for document (R8T-2)', () => {
+test('the stand-in CLI prints the real CLI\'s fields, document for document (finding R8T-2)', () => {
   const st = orderState({ side: 1, price: 4e9, amount: 150e6, expiryDaa: '99999' });
   same(st, STATE, 'an ask state (kob-protocol state.rs:655-688)');
   same(signDoc({ action: 'a', plan: placePlan(st, 1e8), txid: H('aa'), fee: 1, ids: [H('cd')], submitted: true, issues: [{ code: 'X', severity: 'info', message: 'm' }] }), PLACE, 'kob place');
@@ -89,7 +89,7 @@ function cli(doc, code = 0) {
   return { kob, cfg };
 }
 
-test('the bot reads each sample of the real CLI (R8T-2)', async () => {
+test('the bot reads each sample of the real CLI (finding R8T-2)', async () => {
   // kob place: the txid, the fee and the new covenant id; the state from plan.states.
   const p = await cli(PLACE).kob.place(H('01'), 'sell', 150e6, 4e9);
   assert.deepEqual([p.ok, p.txid, p.fee, p.newIds], [true, H('aa'), 427000, [H('cd')]]);
@@ -115,8 +115,8 @@ test('the bot reads each sample of the real CLI (R8T-2)', async () => {
   assert.deepEqual([m.ok, m.txids, m.fee], [true, [H('aa')], 500000]);
 });
 
-// R8T-3: an answer that does not read is never a pass, and never "nothing sent".
-test('an unreadable dry run is no pass; an unreadable --yes with exit 0 may have been sent (R8T-3)', async () => {
+// An answer that does not read is never a pass, and never "nothing sent".
+test('an unreadable dry run is no pass; an unreadable --yes with exit 0 may have been sent', async () => {
   const bad = '{"action": "place limit sell", "x": "\\u{202e}"}';
   const r = await cli(bad).kob.place(H('01'), 'sell', 150e6, 4e9);
   assert.equal(r.ok, false);

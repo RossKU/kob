@@ -1,4 +1,4 @@
-// What the private-key frame can judge without trusting the app (R9FB-1, R9FB-2): every hostile
+// What the private-key frame can judge without trusting the app (findings R9FB-1, R9FB-2): every hostile
 // transaction here is made from an honest build at the transaction level and decoded as the frame
 // decodes it, with no node facts, no planner claims and no registry. Each must block in the frame's
 // decode and in its summary; the honest shapes must not.
@@ -31,7 +31,7 @@ const passesInFrame = (b: BuiltTx) => {
 };
 const ownedBy = (cov: string) => (st: Kcc20State) => st.owner === cov;
 
-describe('the action of an order input is its signed entry, not the app\'s label (R9FB-1)', () => {
+describe('the action of an order input is its signed entry, not the app\'s label (finding R9FB-1)', () => {
   it('a cancel without its custody, labelled a fill, blocks: the label disagrees with the entry, and what the order held does not come back', () => {
     const snap = snapOf('create.ask');
     const plan = planCancel(env(), snap);
@@ -54,7 +54,7 @@ describe('the action of an order input is its signed entry, not the app\'s label
   });
 });
 
-describe('what an ended order held must come back to the wallet, judged on the outputs (R9FB-1)', () => {
+describe('what an ended order held must come back to the wallet, judged on the outputs (finding R9FB-1)', () => {
   it('a custody of another class than the state pins (the output re-stated under it) blocks', () => {
     const snap = snapOf('create.ask');
     const plan = planCancel(env(), snap);
@@ -83,7 +83,7 @@ describe('what an ended order held must come back to the wallet, judged on the o
   });
 });
 
-describe('an order that continues keeps its custody, judged on the outputs (R9FB-1)', () => {
+describe('an order that continues keeps its custody, judged on the outputs (finding R9FB-1)', () => {
   it('a sweep that moves the custody, its class claimed as another, blocks in the frame', () => {
     const snap = snapOf('create.ask');
     const stray = strayFor(snap, 4n, 92);
@@ -109,7 +109,7 @@ describe('the honest shapes pass in the frame', () => {
   });
 });
 
-describe('an unbound curve (placed at its token creation) is neither swept nor bound blind in the frame (R9FB-2)', () => {
+describe('an unbound curve (placed at its token creation) is neither swept nor bound blind in the frame (finding R9FB-2)', () => {
   /** The build with its order input re-stated as the same curve unbound (token 0): input script and continuation follow. */
   const unbind = (built: BuiltTx, snap: OrderSnapshot): BuiltTx => {
     const b = clone(built);

@@ -24,7 +24,7 @@ const kob = loadKobNode();
 const CLOCK: Clock = { daa: 1000n, unixSeconds: 1_790_000_000n, rateMilli: 10_000 };
 const DAY_DAA = 86_400 * 10;
 
-describe('C5-N1: the GTC renewal reminder is computed from the on-chain expiry', () => {
+describe('the GTC renewal reminder is computed from the on-chain expiry', () => {
   const p = placeGolden(kob, 'create.ask');
   const genesis = BigInt(p.snapshots[0].order.blockDaaScore ?? 0);
   const expiryDaa = genesis + MAX_IDLE_DAA;

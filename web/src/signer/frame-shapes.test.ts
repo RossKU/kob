@@ -40,7 +40,7 @@ function takeOf(side: 'buy' | 'sell'): BuiltTx {
 /** The order input whose covenant continues in an output (the amended or swept order). */
 const orderInput = (b: BuiltTx) => b.plans.findIndex((p, i) => p.kind === 'entry' && b.tx.outputs.some((o) => o.covenant?.authorizingInput === i && b.tx.outputs.filter((x) => x.covenant?.covenantId === o.covenant!.covenantId).length === 1 && !b.tx.outputs.some((x) => x.covenant && x.covenant.covenantId === o.covenant!.covenantId && x !== o)));
 
-describe('R9FB2-1: a continuation bound to the genesis id of its order input is the order\'s end, not an amend or sweep', () => {
+describe('a continuation bound to the genesis id of its order input is the order\'s end, not an amend or sweep (finding R9FB2-1)', () => {
   const sweepOf = (name: string): BuiltTx => {
     const snap = placeGolden(kob, name).snapshots[0]!;
     return planSweep(cancelEnv(), { ...snap, strays: [strayFor(snap, 4n, 92)] }).built!;
@@ -63,7 +63,7 @@ describe('R9FB2-1: a continuation bound to the genesis id of its order input is 
   }
 });
 
-describe('R9FB2-2: a fill bundled with a spend of an own order is refused in the frame', () => {
+describe('a fill bundled with a spend of an own order is refused in the frame (finding R9FB2-2)', () => {
   for (const [side, own] of [['buy', 'sweep'], ['buy', 'amend.bid'], ['buy', 'cancel.bid'], ['sell', 'cancel.ask'], ['buy', 'create.ask']] as const) {
     it(`a ${side} take with ${own}`, () => {
       const ownTx = own === 'sweep' ? (() => { const snap = placeGolden(kob, 'create.bid').snapshots[0]!; return planSweep(cancelEnv(), { ...snap, strays: [strayFor(snap, 4n, 92)] }).built!; })() : build(own);
@@ -121,7 +121,7 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
   });
 });
 
-describe('R9FB2-8: a pair order is checked against the decimals the frame shows for both its tokens', () => {
+describe('a pair order is checked against the decimals the frame shows for both its tokens', () => {
   it('a hint whose decimals do not match the order state blocks', () => {
     const b = build('pair.create.ask');
     const order = frame(b).decoded!.orders[0]!.description.pair!;
@@ -156,7 +156,7 @@ describe('a sale curve placed at its token creation, before its first sale, in t
   });
 });
 
-describe('R9FB2-1, both lines: the wasm recovery refuses a genesis-bound amend, and the decoder\'s own test still fires when it does not', () => {
+describe('both lines: the wasm recovery refuses a genesis-bound amend, and the decoder\'s own test still fires when it does not (finding R9FB2-1)', () => {
   for (const name of ['amend.ask', 'amend.bid', 'kron.amend.ask', 'amend.curve']) {
     it(name, () => {
       const honest = build(name);
@@ -183,7 +183,7 @@ describe('R9FB2-1, both lines: the wasm recovery refuses a genesis-bound amend, 
   }
 });
 
-describe('R9FB2-9: the decoder\'s info findings are shown in the frame', () => {
+describe('the decoder\'s info findings are shown in the frame', () => {
   it('a sweep says what it sweeps as a note line', () => {
     const snap = placeGolden(kob, 'create.ask').snapshots[0]!;
     const b = planSweep(cancelEnv(), { ...snap, strays: [strayFor(snap, 4n, 92)] }).built!;
@@ -249,7 +249,7 @@ it('the frame lines of each action', async () => {
   fs.writeFileSync(out, text.join('\n'));
 });
 
-describe('a token the frame cannot name: the unit is "token", the token is named once in full (founder, TN10 TUSD)', () => {
+describe('a token the frame cannot name: the unit is "token", the token is named once in full (TN10 TUSD)', () => {
   it('a market buy with a scale hint and the app\'s name', () => {
     const b = build('create.bid.market');
     const cov = (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { state: { tokenCovId: string } }).state?.tokenCovId ?? (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { tokenCovId: string }).tokenCovId;

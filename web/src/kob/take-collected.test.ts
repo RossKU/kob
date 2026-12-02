@@ -77,7 +77,7 @@ describe('selling into a Collected bid that has bought', () => {
     expect(d.blocking.map((b) => `${b.code}: ${b.message}`)).toEqual([]);
   });
 
-  it('an ending fill with 1 KAS or more left refunds it to the maker; consensus-valid; the decoder accepts it (R4A-1)', () => {
+  it('an ending fill with 1 KAS or more left refunds it to the maker; consensus-valid; the decoder accepts it', () => {
     // 55 KAS of escrow (it buys 22), minFill 3: selling 21 leaves 2.5 KAS, less than one more minimum
     // fill buys
     const bid0 = collectedBid(10n * TOK, 3n * TOK);
@@ -102,7 +102,7 @@ describe('selling into a Collected bid that has bought', () => {
   });
 });
 
-describe('the standalone book follows such a bid through a fill (R3A-3)', () => {
+describe('the standalone book follows such a bid through a fill', () => {
   it('to bought + n, with the bought-custody the fill continued; the order view names it for the next taker', async () => {
     const { followSpend, revealSpend } = await import('./stream-orders');
     const { orderViewOf } = await import('../data/stream-book');
@@ -137,14 +137,14 @@ describe('the standalone book follows such a bid through a fill (R3A-3)', () => 
   };
   const bidState = (b: ReturnType<typeof collectedBid>, edit: Record<string, string>) => ({ ...b.utxo.order.state, state: { ...b.utxo.order.state.state, ...edit } }) as OrderState;
 
-  it('a sweep in place keeps the bid listed with the bought-custody it did not move (R4A-2)', async () => {
+  it('a sweep in place keeps the bid listed with the bought-custody it did not move', async () => {
     const st = collectedBid(10n * TOK).utxo.order.state;
     const { bid, next } = await cancelSpend(st);
     expect(next).not.toBeNull();
     expect(next!.boughtCustody).toMatchObject({ transactionId: bid.custody.transactionId, index: bid.custody.index });
   });
 
-  it('an in-place amend keeps the bought-custody too; one that spends it drops the bid rather than list it untakeable (R4A-2)', async () => {
+  it('an in-place amend keeps the bought-custody too; one that spends it drops the bid rather than list it untakeable', async () => {
     const st = bidState(collectedBid(10n * TOK), { price: (PRICE + 1_000_000n).toString() });
     const payload = K.encodePayload([{ type: 'amend', output: 0, input: 0, family: 1, template: st.kind as TemplateName, state: K.encodeState(st) }]);
     const { bid, next } = await cancelSpend(st, payload);
@@ -154,7 +154,7 @@ describe('the standalone book follows such a bid through a fill (R3A-3)', () => 
     expect((await cancelSpend(st, payload, true)).next).toBeNull();
   });
 
-  it('a claim continues the bid with bought = 0, listed without a custody (R4A-2)', async () => {
+  it('a claim continues the bid with bought = 0, listed without a custody', async () => {
     const st = bidState(collectedBid(10n * TOK), { bought: '0' });
     const { next } = await cancelSpend(st, '', true);
     expect(next).not.toBeNull();

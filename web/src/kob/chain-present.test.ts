@@ -1,4 +1,4 @@
-// The chain's present the web signs times from (R9FB3-1): no single party decides it.
+// The chain's present the web signs times from (finding R9FB3-1): no single party decides it.
 import { describe, expect, it } from 'vitest';
 import { DAA_PER_SECOND, PRESENT_MARGIN_DAA, followWitness, indexerPresent, judgePresent } from './chain-present';
 import { planOrder } from './plan';
@@ -45,7 +45,7 @@ describe('the indexer present is its verified cursor advanced by the wall clock,
   });
 });
 
-describe('a node reporting the DAA wrong builds nothing timed (R9FB3-1)', () => {
+describe('a node reporting the DAA wrong builds nothing timed (finding R9FB3-1)', () => {
   const lies: [string, bigint][] = [['90 days low', -90n * DAY], ['1 hour low', -HOUR], ['1 hour high', HOUR], ['90 days high', 90n * DAY]];
   for (const [what, by] of lies) {
     for (const [name, intent] of Object.entries(intents)) {
@@ -96,7 +96,7 @@ describe('a node reporting the DAA wrong builds nothing timed (R9FB3-1)', () => 
   });
 });
 
-describe('the decoder checks the built times against the agreed present (R9FB3-1)', () => {
+describe('the decoder checks the built times against the agreed present (finding R9FB3-1)', () => {
   const kob = loadKobNode();
   const agreed = { daa: TRUE_DAA, unixSeconds: CLOCK.unixSeconds, witness: 'agreed' as const };
   const now = Number(CLOCK.unixSeconds) * 1000;

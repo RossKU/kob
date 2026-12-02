@@ -135,7 +135,7 @@ describe('decoded order terms', () => {
     const { rows, title } = created('create.condAsk');
     expect(title).toMatch(/^Sell (stop order|OCO order|trailing stop|take-profit order|OCO order with trailing stop)/);
     expect(rows.some((r) => r.id === 'stop')).toBe(true);
-    // R-4: the trigger direction (a sell stop arms on resting sells at or below it) and the worst
+    // The trigger direction (a sell stop arms on resting sells at or below it) and the worst
     // fill price after the trigger.
     expect(rowOf(rows, 'exposure').value).toMatch(/at least [\d.]+ TST of a sell order resting at or below the stop for \d+ s/);
     expect(rowOf(rows, 'stopWorst').detail).toMatch(/between the stop and this price/);
@@ -144,7 +144,7 @@ describe('decoded order terms', () => {
     expect(rowOf(buy, 'stopWorst').value).not.toBe(rowOf(buy, 'stop').value);
   });
 
-  it('an order with a take-profit AND a stop: "at least / at most" is at the worse of the take-profit and the worst fill of the stop, both sides (R8F4-3)', () => {
+  it('an order with a take-profit AND a stop: "at least / at most" is at the worse of the take-profit and the worst fill of the stop, both sides (finding R8F4-3)', () => {
     for (const [name, sell] of [['create.condAsk', true], ['create.condBid', false]] as const) {
       const { order, rows, f } = created(name);
       const d = order.description;

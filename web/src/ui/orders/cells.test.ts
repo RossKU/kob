@@ -3,7 +3,7 @@ import { amountCell, isUnnamed, longDate, priceDpOf, tokenUnit } from './cells';
 
 const ID = '83478d88aa11bb22cc33dd44ee55ff6600112233445566778899aabb6daacd64';
 
-describe('table amounts (review M-03)', () => {
+describe('table amounts', () => {
   it('show at most 4 fraction digits and keep the whole value in the title', () => {
     expect(amountCell(4_500_000_000_000n, 8)).toEqual({ text: '45,000', title: undefined });
     expect(amountCell(196_083_737_795n, 8)).toEqual({ text: '1,960.8374', title: '1,960.83737795' });
@@ -28,7 +28,7 @@ describe('the unit of a token in a table', () => {
     expect(isUnnamed('EXKCC', ID)).toBe(false);
   });
 
-  it('a ticker that reads as KAS or is not plain ASCII carries its id (R3B-L1)', () => {
+  it('a ticker that reads as KAS or is not plain ASCII carries its id', () => {
     for (const tk of ['ᏦᎪᏚ', 'KAS', 'ΚΑΣ']) expect(tokenUnit(tk, ID)).toEqual({ text: `${tk} (8347…cd64)`, title: ID });
     expect(tokenUnit('EXKCC', ID).text).toBe('EXKCC');
   });

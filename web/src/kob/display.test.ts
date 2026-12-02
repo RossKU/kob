@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DISPLAY_CASES, changesUnderNfc, hasBadChar, hasLookalike, replaceBad } from './display';
 import { plainUntrusted, sanitizeUntrusted } from './registry';
 
-describe('display characters (finding L7; the Rust twin is kob-protocol display.rs)', () => {
+describe('display characters (the Rust twin is kob-protocol display.rs)', () => {
   it('every shared case gives the same answer as on the Rust side', () => {
     expect(DISPLAY_CASES.length).toBeGreaterThan(70);
     for (const c of DISPLAY_CASES) {

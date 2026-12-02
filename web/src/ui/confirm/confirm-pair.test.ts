@@ -56,7 +56,7 @@ describe('rows of a pair placement', () => {
     });
   }
 
-  it('a pair stop shows the founder\'s trigger rule (two KAS books or a resting pair order) with its stop in B per whole A', () => {
+  it('a pair stop shows its trigger rule (two KAS books or a resting pair order) with its stop in B per whole A', () => {
     const { rows } = pairOrder('pair.create.condAsk');
     const r = rows.find((x) => x.id === 'pairTrigger');
     expect(r, ids(rows).join(',')).toBeDefined();

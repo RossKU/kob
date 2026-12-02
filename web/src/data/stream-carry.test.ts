@@ -152,7 +152,7 @@ describe('the resting orders of a market', () => {
     expect(c.orders().map((o) => o.covenant_id)).toEqual(['b0'.repeat(32)]);
   });
 
-  it('a list cut at its page bound adds to what was kept and never shortens it; a complete one replaces it (R7C2b-2)', () => {
+  it('a list cut at its page bound adds to what was kept and never shortens it; a complete one replaces it (finding R7C2b-2)', () => {
     const c = new IndexerCarry(() => NOW);
     c.recordOrders(TOKEN, [order('aa'.repeat(32)), order('ab'.repeat(32))]);
     c.recordOrders(TOKEN, [order('b0'.repeat(32)), order('ab'.repeat(32), { status: 'filled' })], false);

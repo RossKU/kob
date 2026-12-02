@@ -108,7 +108,7 @@ test('a changed spread is followed on the same threshold, without a fair-value m
   assert.deepEqual(planActions(buildLadder(37.5, BUDGET, near, SCALE), orders, { fair: 37.5, scale: SCALE, free: FREE, q: near }), []);
 });
 
-test('amends that move a quote away from the other side go first (T-7)', () => {
+test('amends that move a quote away from the other side go first', () => {
   // Fair up 1 %: the asks move up (away from the bids) before the bids move up toward the asks.
   const up = plan(37.5 * 1.01, quotedAt(37.5)).filter((x) => x.kind === 'amend');
   const firstBid = up.findIndex((x) => x.side === 'buy');

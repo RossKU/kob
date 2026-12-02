@@ -129,7 +129,7 @@ describe('filters', () => {
   });
 });
 
-describe('the holdings key in standalone mode (R4B-L2)', () => {
+describe('the holdings key in standalone mode', () => {
   it('follows ten book versions in one second with one read, and the last version after 30 s', () => {
     let shown = { key: 'sa:0', at: Number.NEGATIVE_INFINITY };
     let reads = 0;
@@ -150,7 +150,7 @@ describe('the holdings key in standalone mode (R4B-L2)', () => {
   });
 });
 
-describe('the token page holding check (R4B-I1)', () => {
+describe('the token page holding check', () => {
   it('a failed order check gates the logo (tells nothing) unless another check found the token', () => {
     expect(holdingVerdict(false, null, false)).toBeNull();
     expect(holdingVerdict(false, false, false)).toBe(false);

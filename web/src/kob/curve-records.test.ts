@@ -142,7 +142,7 @@ describe('cancel of an unbound curve (made in its token genesis)', () => {
     const s = decodeSigning({ kob, built: c.built!, maker: MAKER.pk, registry: null, expected: c.expected, nodeInputs: nodeFactsOf(c.built!) });
     expect(s.blocking).toEqual([]);
     expect(c.tokensReturned).toBe(sell);
-    // its custody is its own tokens, not strays of another token (R4B-I4)
+    // its custody is its own tokens, not strays of another token
     const sp = s.spends.find((x) => x.covenantId === snap.covenantId)!;
     expect(sp.otherStrays).toEqual([]);
     expect(sp.strays).toBe(0n);
@@ -165,7 +165,7 @@ describe('cancel of an unbound curve (made in its token genesis)', () => {
     expect(s2.blocking).toEqual([]);
 
     // a stray of ANOTHER token with exactly the custody's amount does not take the custody's place:
-    // the own token is the custody's, the output of the curve's own transaction (R5B-I1)
+    // the own token is the custody's, the output of the curve's own transaction
     const { parseRegistry } = await import('./registry');
     const { tradableRegistryJson, ZERO32 } = await import('../testing/chain-fixtures');
     const EIGHT = { covenantId: '80'.repeat(32), program: 'KCC20Ref_8x8' as const };
@@ -310,7 +310,7 @@ describe('an unbound curve on the node (its custody the genesis output of its to
   });
 });
 
-describe('an unbound curve after its first fill, from node data only (R3A-2)', () => {
+describe('an unbound curve after its first fill, from node data only', () => {
   it('is found bound to the token its record keeps, with its custody (negative: an older record without the token is not)', async () => {
     const { FakeChain, testAddress } = await import('../testing/chain-fixtures');
     const { resolveRecord } = await import('./records');

@@ -24,17 +24,17 @@ function build(name: string, edit: (state: Record<string, string>) => void = () 
   return kob.build(req);
 }
 
-describe('signer summary: audit round 2 (S1, S7)', () => {
-  it('S7: a cancel names the order it closes by its whole covenant id (never shortened in the middle); a create names none', () => {
+describe('signer summary (AUDIT-2026-10, section 13)', () => {
+  it('a cancel names the order it closes by its whole covenant id (never shortened in the middle); a create names none', () => {
     const cancel = summarize(kob, build('cancel.ask'), MAKER_PK, HINTS);
     const closes = cancel.lines.filter((l) => l.label === 'Closes order');
     expect(closes).toHaveLength(1);
-    // the id (the app's word) and the order's terms from its bound state (R9FB2-4)
+    // the id (the app's word) and the order's terms from its bound state
     expect(closes[0]!.value).toMatch(/^[0-9a-f]{64} \(the id is the app.s word\): KobAsk, sell$/);
     expect(closes[0]!.mono).toBe(true);
     expect(summarize(kob, build('create.ask'), MAKER_PK, HINTS).lines.some((l) => l.label === 'Closes order')).toBe(false);
   });
-  it('S1: a cancel spends inputs the wallet does not sign and says their KAS is the word of the node; a plain create does not', () => {
+  it('a cancel spends inputs the wallet does not sign and says their KAS is the word of the node; a plain create does not', () => {
     expect(summarize(kob, build('cancel.ask'), MAKER_PK, HINTS).unsignedKas).toBe(true);
     expect(summarize(kob, build('create.ask'), MAKER_PK, HINTS).unsignedKas).toBeUndefined();
   });
@@ -140,7 +140,7 @@ describe('signer summary: a token merge', () => {
 });
 
 describe('signer summary: timing without a clock', () => {
-  it("a plain GTC order's expiry is its DAA score, not an if-done exit's (TN10 2026-10-14 B-6); an exit's sentinel still reads as one", () => {
+  it("a plain GTC order's expiry is its DAA score, not an if-done exit's (TN10 2026-10-14); an exit's sentinel still reads as one", () => {
     const expiry = (name: string, edit: (s: Record<string, string>) => void) =>
       summarize(kob, build(name, edit), MAKER_PK, HINTS).orders[0]!.rows.find((r) => /expir/i.test(r.label))?.value;
     // a GTC order placed on testnet-10 (DAA ~595.8M) with a 90 day expiry
@@ -151,7 +151,7 @@ describe('signer summary: timing without a clock', () => {
 });
 
 describe('signer summary: a token without a hint', () => {
-  it('says its amounts and prices in whole tokens on the scale its order names, as the ticket did (TN10 2026-10-15 B-13, founder 2026-10-17)', () => {
+  it('says its amounts and prices in whole tokens on the scale its order names, as the ticket did (TN10 2026-10-15)', () => {
     const s = summarize(kob, build('create.ask'), MAKER_PK, []);
     const rows = s.orders[0]!.rows;
     // the unit is the plain word "token"; the token is named once, by its whole id, above
@@ -252,7 +252,7 @@ describe('signer summary: prices that cannot be misread, the flipped view in its
   });
 });
 
-describe("the frame holds a cancel's token line to the spent order's scale (R8F2b-3, R8F2-I2)", () => {
+describe("the frame holds a cancel's token line to the spent order's scale", () => {
   it('app decimals that do not fit the cancelled order block Approve', () => {
     const b = build('cancel.ask');
     expect(summarize(kob, b, MAKER_PK, [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3, source: 'declared' }]).problemCodes).not.toContain('token-scale');

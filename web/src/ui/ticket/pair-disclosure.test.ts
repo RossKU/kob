@@ -90,7 +90,7 @@ describe('pair ticket disclosure (real pair plans)', () => {
     expect(row(mb.price, 'limit').value).toBe(`14 ${B.ticker} per ${A.ticker}`);
   });
 
-  it('a pair stop discloses the founder\'s trigger rule: the two KAS books imply a rate beyond the stop, or a resting pair order fills at or beyond it', () => {
+  it('a pair stop discloses its trigger rule: the two KAS books imply a rate beyond the stop, or a resting pair order fills at or beyond it', () => {
     const m = buildDisclosureModel(planned(CASES[6]![1]), CTX)!;
     const r = row(m.pair!.rows, 'pairTrigger');
     const text = textOf(r.value);

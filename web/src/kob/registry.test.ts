@@ -255,7 +255,7 @@ describe('validation (mirror of the Rust rules)', () => {
     expect(codes(doc)).toEqual([]);
     expect(hasBadChar('plain')).toBe(false);
     expect(hasBadChar('a\u200Bb')).toBe(true);
-    expect(hasBadChar('a\u061Cb')).toBe(true); // finding L7: Arabic letter mark, line separator, soft hyphen, fillers
+    expect(hasBadChar('a\u061Cb')).toBe(true); // Arabic letter mark, line separator, soft hyphen, fillers
     expect(hasBadChar('a\u200Db')).toBe(true); // a joiner between two letters draws nothing
     expect(hasBadChar('\u{1F469}\u200D\u{1F4BB}')).toBe(false); // between two emoji it is an emoji sequence
   });
@@ -361,7 +361,7 @@ describe('display and ticker skeletons', () => {
     expect(tickerUnit('', id)).toBe('');
   });
 
-  it('a ticker in a look-alike script is never a bare unit, and is flagged as shared (R2B-M2)', () => {
+  it('a ticker in a look-alike script is never a bare unit, and is flagged as shared (finding R2B-M2)', () => {
     const id = 'ab'.repeat(4) + '0'.repeat(48) + 'cd'.repeat(4);
     // Cherokee, Lisu, Coptic with a Latin S, Latin small capitals
     for (const t of ['ᏦᎪᏚ', 'ꓗꓮꓢ', 'ⲔⲀS', 'ᴋᴀꜱ']) {

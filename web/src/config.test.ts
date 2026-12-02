@@ -555,7 +555,7 @@ describe('per-network servers (`networks`) and the default network by host name 
   });
 });
 
-describe('incident: an operator notice from the deployment (audit 2026-11-23, founder decision: banner only)', () => {
+describe('incident: an operator notice from the deployment (a banner only)', () => {
   it('is read from config.json only, as plain text, with an optional date and https link', () => {
     const r = resolveConfig({ file: { incident: { message: '  Indexer  maintenance:\nbooks may lag.  ', since: '2026-11-23T10:00:00Z', url: 'https://status.example/incident/1?x=1' } } });
     expect(r.warnings).toEqual([]);

@@ -14,7 +14,7 @@ const store = () => {
 const adapter = (sign: (b: BuiltTx) => Promise<InputSignature[]>, covenantSigning?: 'proven' | 'unknown'): WalletAdapter =>
   ({ id: 'kastle', label: 'Kastle', detect: () => true, connect: async () => { throw new Error('no'); }, signTx: sign, ...(covenantSigning ? { covenantSigning } : {}) }) as WalletAdapter;
 
-describe('covenant-signing probe (C5-10)', () => {
+describe('covenant-signing probe', () => {
   it('the test transaction is a maker cancel of a synthetic order: one covenant input to sign, nothing else', () => {
     const b = probeTx(kob, env);
     expect(b.sign).toHaveLength(1);

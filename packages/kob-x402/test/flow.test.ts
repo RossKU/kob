@@ -596,7 +596,7 @@ test('wallet mode cannot pay a native offer (the authorization digest needs a ra
   }
 });
 
-test('wallet mode revokes an unsettled kcc20 payment: the wallet signs the self-spend (C5 X-10)', async () => {
+test('wallet mode revokes an unsettled kcc20 payment: the wallet signs the self-spend', async () => {
   const wallet = { publicKey: '22'.repeat(32), asked: [] as unknown[][], signInputs: async (reqs: any[]) => (wallet.asked.push(reqs), reqs.map((r) => ({ inputIndex: r.inputIndex, signature: '33'.repeat(64) }))) };
   const submitted: string[] = [];
   const rig = await startRig({

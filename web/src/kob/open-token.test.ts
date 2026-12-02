@@ -46,7 +46,7 @@ describe('synthesizeOpenToken', () => {
     expect(m).toMatchObject({ covenantId: ID, program: 'KCC20Ref_8x8', scale: 1000n, tick: 1n, decimals: 3, extensionCommitment: EXT });
   });
 
-  it('a KCC-20 token without an extension commitment takes it only from the own holdings of the wallet, never from an order alone (R8F4-4)', () => {
+  it('a KCC-20 token without an extension commitment takes it only from the own holdings of the wallet, never from an order alone', () => {
     expect(synthesizeOpenToken(kob, view({ extension_commitment: null }), scales)).toEqual({ ok: false, reason: 'no-extension' });
     // the first order an indexer lists, anyone's, does not decide the class the user buys
     expect(synthesizeOpenToken(kob, view({ extension_commitment: null }), scales, 'cd'.repeat(32))).toEqual({ ok: false, reason: 'no-extension' });
@@ -76,7 +76,7 @@ describe('synthesizeOpenToken', () => {
   });
 });
 
-describe('A1-2: the extension commitment of an open-list KCC-20 token is kept with its source and cross-checked', () => {
+describe('the extension commitment of an open-list KCC-20 token is kept with its source and cross-checked (AUDIT-2026-10, section 5)', () => {
   const OTHER = 'cd'.repeat(32);
   const held = (ext: string, cov = ID) =>
     ({ transactionId: '11'.repeat(32), index: 0, amount: '100000000', covenantId: cov, state: { amount: '5', owner: '22'.repeat(32), owner_scheme: 0, borrow_scheme: 0, borrow_guard: '00'.repeat(32), extension_commitment: ext } }) as never;
@@ -227,7 +227,7 @@ describe('findHeldToken: the programs of the stored candidates and of the node-c
     tokenUtxosFor: async () => [utxo],
   });
 
-  it('a token bought elsewhere (nothing stored) opens from the holdings (TN10 2026-10-14 B-5)', async () => {
+  it('a token bought elsewhere (nothing stored) opens from the holdings (TN10 2026-10-14)', async () => {
     const r = await findHeldToken(tracker([], ['KCC20Ref']), kob, OWNER, ID.toUpperCase(), 'mainnet');
     expect(r.ok && r.view.extension_commitment).toBe(EXT);
     expect((await findHeldToken(tracker(['KCC20Ref'], []), kob, OWNER, ID, 'mainnet')).ok).toBe(true);

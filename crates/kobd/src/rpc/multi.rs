@@ -864,7 +864,7 @@ pub struct MultiNode<N: ChainSource> {
     /// Contradictions in a row that left nothing to apply (`MultiNode::vouched`).
     stalls: std::sync::atomic::AtomicU32,
     /// Body disagreements in a row that no third node settled (`ChainSource::confirm_bodies`).
-    /// Apart from [`MultiNode::stalls`], which every agreeing id check resets (R2C-L1).
+    /// Apart from [`MultiNode::stalls`], which every agreeing id check resets.
     body_stalls: std::sync::atomic::AtomicU32,
     /// When a contradiction was last logged. One line per ten seconds is logged, and the counters
     /// keep every one.
@@ -1118,7 +1118,7 @@ struct Unvouched {
 struct BodiesUnchecked {
     since: tokio::time::Instant,
     /// The last failure: one more than [`CrossCheckPolicy::single_after`] after it starts a new
-    /// streak, and the clock again (R3C1-L2).
+    /// streak, and the clock again.
     last: tokio::time::Instant,
     /// Past [`CrossCheckPolicy::single_after`]: the authority's copies apply on the chain proofs
     /// alone.
@@ -1667,7 +1667,7 @@ impl<N: ChainSource> MultiNode<N> {
         let Some(why) = a.contradiction else {
             // Chain the cross-checking node reports past the authority's answer decides nothing:
             // the follower judges the authority by the cursor block's header time against its own
-            // clock alone (`indexer::follower`, *Progress*; R4C1-M2, R5C1-M1).
+            // clock alone (`indexer::follower`, *Progress*; findings R4C1-M2, R5C1-M1).
             self.stalls.store(0, std::sync::atomic::Ordering::Relaxed);
             if a.keep == 0 && !raw.added_chain_block_hashes.is_empty() {
                 return Err(RpcError::Node(format!(
@@ -1857,8 +1857,8 @@ impl<N: ChainSource> MultiNode<N> {
         let level = self.authority_verbosity();
         // The answer's origin is not used: what fails here blames through the caller.
         let origin = Origin { node: usize::MAX, trusted: false, tier: 0 };
-        // One run at a time: at most one answer of this node is held at once (R2C-M5), and there
-        // are at most `indexer::follower::MAX_BODY_RUNS` runs (R2C-L2).
+        // One run at a time: at most one answer of this node is held at once (finding R2C-M5), and there
+        // are at most `indexer::follower::MAX_BODY_RUNS` runs.
         for r in runs {
             let answer = tokio::time::timeout(CROSS_CHECK_TIMEOUT, fetch_window_from(node, &r.req, level, origin)).await;
             let f = match answer {
@@ -2102,7 +2102,7 @@ impl<N: ChainSource> MultiNode<N> {
             // Too large for the window's own limit, from a node other than the authority: the window
             // goes to the next node, the authority last, and this node backs off (no strike: an honest
             // window can outgrow its estimate). Taken as the window's size, a claim would shrink every
-            // later window for good and slow a catch-up the authority is judged by (R6C1-L3). Only the
+            // later window for good and slow a catch-up the authority is judged by. Only the
             // authority's own answer too large splits the window.
             e @ RpcError::TooLarge { size, .. } if w.max_bytes.is_some() && size <= super::MAX_MESSAGE_BYTES => {
                 Attempt::Node(e, Fault::OutOfSync)
@@ -2527,7 +2527,7 @@ impl<N: ChainSource> ChainSource for MultiNode<N> {
         }
         c
     }
-    /// The cross-checking node's copies of the chain blocks (C-H1). On a difference a third node
+    /// The cross-checking node's copies of the chain blocks (finding C-H1). On a difference a third node
     /// decides, as for a contradiction of the acceptance data ([`MultiNode::contradicted`]): it
     /// agrees with the authority, and the cross-checking node is given up; it agrees with the
     /// cross-checking node, and the authority is outvoted; else nothing applies and the
@@ -2540,9 +2540,9 @@ impl<N: ChainSource> ChainSource for MultiNode<N> {
     /// (`cross_check_alone` with the node and the reason, an alarm). Any answer of the node ends
     /// it. Only a lying authority gains from unchecked copies. It cannot forge a copy, but it can
     /// make the windows large, so a comparison that gets no copy shrinks the follower's window
-    /// (`indexer::follower`, R3C1-L1); the wait is the exposure the id check accepts already (K-M3:
-    /// running alone is visible). A failure more than `single_after` after the previous one starts
-    /// the clock again (R3C1-L2). A difference never goes on alone.
+    /// (`indexer::follower`); the wait is the exposure the id check accepts already:
+    /// running alone is visible. A failure more than `single_after` after the previous one starts
+    /// the clock again. A difference never goes on alone.
     async fn confirm_bodies(&self, start: Hash32, raw: &RawVspcResponse, runs: &[super::BodyRun]) -> Result<bool, super::BodiesError> {
         if self.cross_node().is_none() || self.cross.lock().unwrap_or_else(|e| e.into_inner()).alone {
             return Ok(false);
@@ -2705,8 +2705,8 @@ impl<N: ChainSource> ChainSource for MultiNode<N> {
     }
 
     /// A public authority's copy is only vouched for by ids, never proven, so on a difference with
-    /// another node's window a third node decides, as in [`ChainSource::confirm_bodies`]
-    /// (R4C1-L1): it agrees with the primary, and the other node is dropped; it agrees with the
+    /// another node's window a third node decides, as in [`ChainSource::confirm_bodies`]:
+    /// it agrees with the primary, and the other node is dropped; it agrees with the
     /// other node, and the authority is outvoted; with none, neither is blamed yet and the
     /// difference counts towards replacing the nodes ([`MultiNode::stalled`]). A named authority
     /// is the operator's own node: the other node is dropped at once, as before.
@@ -3384,8 +3384,8 @@ mod tests {
         VspcRequest::new(Hash32([0; 32]), Verbosity::High, None)
     }
 
-    /// C-H1: the authority's copy of a KOB transaction (its chain blocks that can matter) must be
-    /// the cross-checking node's. A same-id copy with another signature script is not applied; a
+    /// The authority's copy of a KOB transaction (its chain blocks that can matter) must be
+    /// the cross-checking node's (finding C-H1). A same-id copy with another signature script is not applied; a
     /// third node decides who is given up.
     #[tokio::test]
     async fn the_authoritys_copy_of_a_kob_transaction_must_be_the_cross_checking_nodes() {
@@ -3423,7 +3423,7 @@ mod tests {
         let e = m.confirm_bodies(Hash32([0; 32]), &raw, &[run]).await.unwrap_err();
         assert!(e.contains("signature script") && e.contains("no third node"), "{e}");
         assert!(!m.board.dropped(1));
-        // R2C-L1: each retry's ids check agrees and resets the id stalls, but the body
+        // Each retry's ids check agrees and resets the id stalls, but the body
         // disagreements still count towards replacing a node.
         for _ in 0..2 {
             m.stalls.store(0, Ordering::Relaxed);
@@ -3449,7 +3449,7 @@ mod tests {
         assert_eq!(m.confirm_bodies(Hash32([0; 32]), &raw, &[run]).await, Ok(false));
     }
 
-    /// The copies of KOB transactions follow the id check's policy (C-H1 follow-up). A
+    /// The copies of KOB transactions follow the id check's policy (follow-up of finding C-H1). A
     /// cross-checking node that cannot give them holds the authority's answers back until
     /// `single_after`; then they apply on the chain proofs alone, visibly, and the node is asked
     /// again only when it neither backs off nor is benched. Its next answer ends it. A difference
@@ -3520,7 +3520,7 @@ mod tests {
         *b.down.lock().unwrap() = Some("connection reset by peer".into());
         let e = m.confirm_bodies(Hash32([0; 32]), &raw, &[run]).await.unwrap_err();
         assert!(e.contains("(0 of 120 s)"), "{e}");
-        // R3C1-L2: a quiet time with nothing to compare, then one more failure, is a new streak:
+        // A quiet time with nothing to compare, then one more failure, is a new streak:
         // it waits the whole `single_after`, not at once alone.
         advance(200).await;
         let e = m.confirm_bodies(Hash32([0; 32]), &raw, &[run]).await.unwrap_err();
@@ -3713,9 +3713,9 @@ mod tests {
         assert_eq!(m.board.authority(), 0, "the entries take other nodes; the authority's entry stays the first");
     }
 
-    /// R4C1-M2, R5C1-M1: chain the cross-checking node reports past the authority's answer, made
+    /// Chain the cross-checking node reports past the authority's answer, made
     /// up or real, decides nothing: the authority's answer applies, neither node is blamed, and
-    /// no block is fetched to check it. The follower judges the authority by the cursor block's
+    /// no block is fetched to check it (findings R4C1-M2, R5C1-M1). The follower judges the authority by the cursor block's
     /// header time against its own clock alone (`indexer::follower`, *Progress*).
     #[tokio::test]
     // The guard only serialises the tests that share the process-wide resolver state (a
@@ -3745,7 +3745,7 @@ mod tests {
         assert_eq!((m.board.snapshot()[1].disagreements, m.board.snapshot()[1].lies), (0, 0));
     }
 
-    /// R4C1-L1: a window from the other node of a resolver pair whose KOB transactions differ
+    /// A window from the other node of a resolver pair whose KOB transactions differ
     /// from the public authority's copy (which no chain proof covers) asks the referee before
     /// anyone is given up: it has the window's copy, and the authority is outvoted; it has the
     /// authority's, and the other node is given up; with none, nobody is, and the difference counts
@@ -3843,9 +3843,9 @@ mod tests {
         // It reports nothing after the cursor yet: nothing is applied.
         let m = pair(Fixed::new(&[1, 2, 3], Ok(&[])), Fixed::new(&[], Ok(&[])));
         assert!(m.vspc_v2(req()).await.unwrap_err().to_string().contains(TIPS_DIFFER));
-        // R4C1-M2, R5C1-M1: the other node's chain past a short answer, or past none, never fails the
+        // The other node's chain past a short answer, or past none, never fails the
         // authority's answer and decides nothing either way (the follower judges the authority by the
-        // cursor block's time against its own clock).
+        // cursor block's time against its own clock) (findings R4C1-M2, R5C1-M1).
         let many: Vec<u8> = (1..=100u8).collect();
         let m = pair(Fixed::new(&[], Ok(&[])), Fixed::new(&[], Ok(&many)));
         assert!(m.vspc_v2(req()).await.unwrap().added_chain_block_hashes.is_empty());
@@ -3940,7 +3940,7 @@ mod tests {
         assert_eq!(m.vspc_v2(req()).await.unwrap().added_chain_block_hashes.len(), 2);
         let c = m.cross_check();
         assert!(!c.checked && c.reason.as_deref().unwrap().contains("goes on alone"), "{c:?}");
-        assert!(c.alone, "running alone is visible (K-M3)");
+        assert!(c.alone, "running alone is visible");
         // At most `ROTATIONS_MAX` in a row; the client resolves the entry again on its next use.
         super::super::resolver::endpoint("resolver:2").unwrap();
         // The node answers again: cross-checked.

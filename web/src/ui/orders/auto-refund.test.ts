@@ -12,7 +12,7 @@ const KAS = 100_000_000n;
 const env = (over: Partial<CancelEnv> = {}): CancelEnv => ({ kob, maker: MAKER.pk, funding: [keyUtxo(MAKER.pk, 3n * KAS, 201)], tokenUtxos: [], clock: { daa: 77_761_000n }, ...over });
 const snapOf = (name: string): OrderSnapshot => placeGolden(kob, name).snapshots[0];
 
-describe('automatic refund (C5 W-15)', () => {
+describe('automatic refund', () => {
   it('is opt-in and survives a throwing storage', () => {
     const m = new Map<string, string>();
     const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };

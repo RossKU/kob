@@ -493,7 +493,7 @@ test.describe('token issuance', () => {
     await expect(page.getByTestId('issue-connect')).toHaveCount(0);
   });
 
-  test('phone 390 px: with an extension detected the gate has the one Connect, which offers the extension and the private key (founder 2026-11-11)', async ({ appPage: page, mock }) => {
+  test('phone 390 px: with an extension detected the gate has the one Connect, which offers the extension and the private key', async ({ appPage: page, mock }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mock.giveKas('alice', 500n * KAS);
     await page.goto('/#/create');

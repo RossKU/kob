@@ -793,7 +793,7 @@ describe('delivery of buy orders (bid-delivery-spec §10)', () => {
   });
 });
 
-describe('the direct fill defaults (founder, 2026-11-17)', () => {
+describe('the direct fill defaults', () => {
   const take = (type: 'limit' | 'ioc' | 'fok' | 'market', values: Record<string, string>) => buildIntent(initialFormWith(type, values), CTX).intent as unknown as { take?: boolean; crossing?: string };
   const initialFormWith = (type: 'limit' | 'ioc' | 'fok' | 'market', values: Record<string, string>) => {
     const f = initialForm(type, 'buy');

@@ -286,7 +286,7 @@ fn diag(r: &SettlementResponse) -> String {
 
 // ------------------------------------------------------------------------------------------ tests
 
-/// C5-1. The payer is told `intent_not_executable` (attempts exhausted) while its KAS and tokens sit in an intent on
+/// The payer is told `intent_not_executable` (attempts exhausted) while its KAS and tokens sit in an intent on
 /// chain. The deadline passes, the facilitator is running, and nobody exits the intent.
 // The max-attempts give-up (and every other `give_up` of an intent that may be on chain) records an
 // ExpiryRecord, so the reconcile loop expires the intent from its deadline on.
@@ -309,11 +309,11 @@ fn c5_an_intent_given_up_after_max_attempts_is_still_expired_on_chain() {
         w.fac.reconcile();
         w.chain.mine(1);
     }
-    assert!(w.intent_is_spent(&p), "C5-1: the intent is still on chain after its deadline; nobody will ever expire it");
-    assert!(w.tokens_are_back(), "C5-1: the locked tokens are the payer's again");
+    assert!(w.intent_is_spent(&p), "the intent is still on chain after its deadline; nobody will ever expire it");
+    assert!(w.tokens_are_back(), "the locked tokens are the payer's again");
 }
 
-/// C5-2. The facilitator was down (or its reconcile loop stalled) for more than `EXPIRY_WINDOW_MS` past the deadline.
+/// The facilitator was down (or its reconcile loop stalled) for more than `EXPIRY_WINDOW_MS` past the deadline.
 /// On the first reconcile the expiry record is created already expired and the outcome is `abandoned` without a
 /// single attempt: every intent that ended during the outage is left on chain.
 // The retry window starts at the first reconcile that sees the intent (or is dropped), not at the
@@ -335,12 +335,12 @@ fn c5_an_outage_longer_than_the_expiry_window_does_not_abandon_the_intent() {
         w.chain.mine(1);
     }
     let x = w.ledger.get(&hex(&p.txid)).unwrap().intent.unwrap().expiry.expect("an expiry record");
-    assert_ne!(x.outcome.as_deref(), Some("abandoned"), "C5-2: the record says abandoned although no expiry was ever submitted");
-    assert!(w.intent_is_spent(&p), "C5-2: the intent is still on chain");
+    assert_ne!(x.outcome.as_deref(), Some("abandoned"), "the record says abandoned although no expiry was ever submitted");
+    assert!(w.intent_is_spent(&p), "the intent is still on chain");
     assert!(w.tokens_are_back());
 }
 
-/// C5-3. The creation is reorged out and re-queued by the node. The facilitator already saw it (`seen_daa`), so a
+/// The creation is reorged out and re-queued by the node. The facilitator already saw it (`seen_daa`), so a
 /// missing intent UTXO is reported as "spent outside this facilitator" and the entry fails; the mempool is not asked.
 /// The creation is mined again: the intent exists with no one executing or expiring it.
 // A missing intent whose creation is in the mempool (or whose creation output reads as `Mempool`)
@@ -361,5 +361,5 @@ fn c5_a_reorged_creation_that_is_requeued_does_not_fail_the_intent() {
     w.view.requeued.store(true, Ordering::SeqCst);
     w.fac.reconcile();
     let e = w.ledger.get(&hex(&p.txid)).unwrap();
-    assert_ne!(e.state, State::Failed, "C5-3: the entry failed ({:?}) although the creation is in the mempool again", e.reason);
+    assert_ne!(e.state, State::Failed, "the entry failed ({:?}) although the creation is in the mempool again", e.reason);
 }

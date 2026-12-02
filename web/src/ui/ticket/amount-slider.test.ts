@@ -104,7 +104,7 @@ describe('the magnetic snap of a dragged thumb', () => {
 });
 
 
-describe('the thumb keeps its position through ticks (founder, 2026-10-30: it jumped between 3 % and 50 % with the amount unchanged)', () => {
+describe('the thumb keeps its position through ticks (it jumped between 3 % and 50 % with the amount unchanged)', () => {
   const AMOUNT = 395_800_000n; // 3.958 tokens at 8 decimals
   const settle = (max: bigint | null) => trackPercent(null, AMOUNT, max);
 

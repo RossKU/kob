@@ -268,7 +268,7 @@ describe('NotificationStore', () => {
     b.removeInvoice(inv.id);
     expect(b.invoices()).toEqual([]);
   });
-  it('re-validates watched invoices on load and drops malformed ones (R2B-I6)', () => {
+  it('re-validates watched invoices on load and drops malformed ones', () => {
     const st = new MemStorage();
     const H = 'cd'.repeat(32);
     const good = { url: `https://pay.example.com/invoices/${H}`, id: H, reference: 'r', status: 'pending', addedAt: 5 };

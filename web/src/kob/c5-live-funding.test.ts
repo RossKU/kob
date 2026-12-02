@@ -31,7 +31,7 @@ const dust = (n: number): OrderSnapshot => {
   return { ...bid, covenantId: id, order: { ...bid.order, transactionId: id, covenantId: id, amount: '1000' } };
 };
 
-describe('C5-F1: the transactions of one cancel-all do not share a funding UTXO', () => {
+describe('the transactions of one cancel-all do not share a funding UTXO', () => {
   it('two plans that each need funding use different maker UTXOs', () => {
     const plans = planCancelAll(env(), [dust(0xa1), dust(0xa2)], { maxOrdersPerTx: 1 });
     expect(plans).toHaveLength(2);

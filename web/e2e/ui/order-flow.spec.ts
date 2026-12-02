@@ -305,7 +305,7 @@ test.describe('the book moves between the ticket and the click', () => {
   });
 });
 
-test.describe('the planner\'s warnings are not on the ticket (founder, 2026-11-02): they never stop the order, and nothing appears or moves for them', () => {
+test.describe('the planner\'s warnings are not on the ticket: they never stop the order, and nothing appears or moves for them', () => {
   test('a price far through the market: no note, the button stays enabled and put, and the order goes through with one click', async ({ appPage: page, mock, wallet }) => {
     await fund(mock);
     await openMarket(page, mock);

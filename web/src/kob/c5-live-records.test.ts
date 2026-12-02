@@ -30,7 +30,7 @@ const recordOf = (name: string) => {
 const st = (kind: OrderState['kind'], hex: string) => kob.decodeState(kind, hex) as OrderState;
 const edit = (o: OrderState, fields: Record<string, string>): OrderState => ({ ...o, state: { ...(o.state as unknown as Record<string, string>), ...fields } } as unknown as OrderState);
 
-describe('C5-R1: the record path finds the states a live order routinely reaches', () => {
+describe('the record path finds the states a live order routinely reaches', () => {
   // The arming UTXO's DAA cannot be enumerated (any DAA), so the wallet can only know it by having
   // seen that UTXO. The case covered: the wallet resolved the order while it rested at DAA 1234567
   // (refreshFromResolved stores that UTXO's DAA), then a band stop was armed inside a fill spending

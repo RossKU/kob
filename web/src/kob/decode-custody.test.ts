@@ -1,4 +1,4 @@
-// An order-ending spend must release what the order holds (R8F2b-1, R8F2-I4): a cancel or refund
+// An order-ending spend must release what the order holds (finding R8F2b-1): a cancel or refund
 // that ends an order and leaves its custody unspent blocks, in the app (with node facts) and in the
 // private-key frame (from the bytes and the order state alone).
 import { describe, expect, it } from 'vitest';
@@ -85,7 +85,7 @@ describe('a custody of another class does not release the order', () => {
   });
 });
 
-describe('the fee ceiling of the private-key frame does not follow the builder labels (R8F2b-8)', () => {
+describe('the fee ceiling of the private-key frame does not follow the builder labels', () => {
   it('a "priority" label with a large minFee does not lift the absolute ceiling without a fee policy', () => {
     const plan = planCancel(env(), snapOf('create.ask'));
     const b = clone(plan.built!);
@@ -97,7 +97,7 @@ describe('the fee ceiling of the private-key frame does not follow the builder l
   });
 });
 
-describe('a spend that keeps the order alive must leave its custody (R8FX-1)', () => {
+describe('a spend that keeps the order alive must leave its custody (finding R8FX-1)', () => {
   /** The golden sweep of an ask with its custody added as one more stray: what a hostile app could hand the frame. */
   it('a sweep that moves the custody blocks in the app decode, the frame decode and the frame summary; the honest sweep passes', async () => {
     const { planSweep } = await import('./cancel');

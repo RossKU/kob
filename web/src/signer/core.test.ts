@@ -177,11 +177,11 @@ describe('signer summary: decoded in the frame, net effect, order terms and fee'
   it('a token send: the tokens leave this key, KAS pays the fee', () => {
     const s = summarize(kob, buildSend(), MAKER_PK, [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }]);
     expect(s.title).toBe('Send');
-    // the token is named by its whole id with where its ticker comes from (founder 2026-11-12)
+    // the token is named by its whole id with where its ticker comes from
     const token = s.lines.find((l) => l.label.startsWith('7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table)'))!;
     expect(token.value).toBe('−90 EXKCC'); // 9000 base units at 2 decimals
     expect(token.dir).toBe('out');
-    expect(s.lines.find((l) => l.label === '7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table) to other keys')?.value).toMatch(/^90 EXKCC to the key [0-9a-f]{64}$/); // the recipient is named, its whole key (R8F2-I1)
+    expect(s.lines.find((l) => l.label === '7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table) to other keys')?.value).toMatch(/^90 EXKCC to the key [0-9a-f]{64}$/); // the recipient is named, its whole key
     expect(s.fee).toMatch(/ KAS$/);
   });
 
@@ -230,7 +230,7 @@ describe('signer core: a request re-timed after the user confirmed it', () => {
     expect(send({ ...req(plan(170n), 'r5'), retimeOf: 'r2' })).not.toBeNull();
   });
 
-  it('a copy on other wallet inputs is shown, not signed (audit 2026-11-23 B3-M1)', () => {
+  it('a copy on other wallet inputs is shown, not signed (finding B3-M1)', () => {
     const { core, sent, send } = retimeSetup({ t: 1_000 });
     send(req(plan(0n), 'r1'));
     core.approve('r1');
@@ -242,7 +242,7 @@ describe('signer core: a request re-timed after the user confirmed it', () => {
     expect(sent.filter((m) => m.type === 'signed').length).toBe(signed);
   });
 
-  it('an approval of anything but an auction covers no re-time (audit 2026-11-23 B3-M1)', () => {
+  it('an approval of anything but an auction covers no re-time (finding B3-M1)', () => {
     const sent: SignerToApp[] = [];
     const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), now: () => 1_000 });
     const send = (m: Record<string, unknown>) => core.receive(parseAppMessage(structuredClone({ p: P, ...m }))!);
@@ -263,7 +263,7 @@ describe('signer core: a request re-timed after the user confirmed it', () => {
     expect(send({ ...req(sell, 'r2'), retimeOf: 'r1' })).not.toBeNull();
   });
 
-  it('one approval covers at most RETIME_MAX_COUNT re-timed transactions; the next one is shown (audit 2026-10-29 S3)', () => {
+  it('one approval covers at most RETIME_MAX_COUNT re-timed transactions; the next one is shown (AUDIT-2026-10, section 13)', () => {
     const { core, send } = retimeSetup({ t: 1_000 });
     expect(send(req(plan(0n), 'r0'))).not.toBeNull();
     expect(core.approve('r0')).toBe(true);
@@ -320,7 +320,7 @@ describe('signer core: the request on screen follows the market and the clock (u
   });
 });
 
-describe('G7 (b): a listed token is shown as listed only when the app sent the pinned table', () => {
+describe('a listed token is shown as listed only when the app sent the pinned table (AUDIT-2026-10, section 16)', () => {
   const token = (r: { pending(): { summary: { lines: { label: string }[] } } | null }) => r.pending()?.summary.lines.map((l) => l.label).join(' | ') ?? '';
 
   function shown(over: { registry?: RegistryRow[] | null; hash?: string | undefined; tokens?: unknown[] }): string {
@@ -357,7 +357,7 @@ describe('G7 (b): a listed token is shown as listed only when the app sent the p
   });
 });
 
-describe('signer core: the ids it answers with (R9FB2-5, R9FB2-9)', () => {
+describe('signer core: the ids it answers with', () => {
   it('the signed message carries the id of the transaction signed, not the request\'s echo', () => {
     const { core, app, send } = setup();
     core.importKey(MAKER_SK);

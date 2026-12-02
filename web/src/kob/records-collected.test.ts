@@ -1,7 +1,7 @@
-// R3A-1 (web half) and R3A-2: a node-only resolve of a Collected (mode 1) order after a partial fill
+// A node-only resolve of a Collected (mode 1) order after a partial fill
 // finds the order and its bought-custody, and its cancel returns both; an unbound curve after its
 // first fill is found under its record's token. Every cancel is signed and validated in the script
-// engine and passes the pre-sign decoder.
+// engine and passes the pre-sign decoder (finding R3A-1, its web half).
 import { describe, expect, it } from 'vitest';
 import { planCancel, snapshotFromRecord, type CancelEnv, type CancelPlan } from './cancel';
 import { decodeSigning } from './decode';
@@ -55,7 +55,7 @@ function expectCancels(plan: CancelPlan): ReturnType<typeof decodeSigning> {
 }
 const spendsTx1 = (plan: CancelPlan): boolean => plan.built!.tx.inputs.some((i) => i.transactionId === TX && i.index === 1);
 
-describe('a Collected order after a partial fill, from node data only (R3A-1)', () => {
+describe('a Collected order after a partial fill, from node data only (finding R3A-1)', () => {
   it('KobBid: bought moves by the fill; the order and its bought-custody are found and the cancel returns both', async () => {
     const { rec, st } = collectedRecord('create.bid', { bought: '0' });
     const minFill = BigInt(F(st).minFill);

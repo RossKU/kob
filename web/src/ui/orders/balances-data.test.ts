@@ -58,7 +58,7 @@ describe('loadFreeBalances', () => {
 });
 
 describe('combineFreeBalances', () => {
-  it('a KForge holding of the key (id_type 0, a token outside the registry) is free, not "not spendable by KOB" (TN10 2026-10-15 B-15)', async () => {
+  it('a KForge holding of the key (id_type 0, a token outside the registry) is free, not "not spendable by KOB" (TN10 2026-10-15)', async () => {
     const KF = '38'.repeat(32);
     const kforge: HeldTokenUtxo = {
       transactionId: '4e'.repeat(32), index: 0, amount: '90000000', covenantId: KF, program: 'KForgeToken1785',
