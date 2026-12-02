@@ -117,7 +117,7 @@ impl HotKey {
     }
 
     /// The key file [`HotKey::load`] reads, `None` when it reads the key from the environment or
-    /// finds none. The start check covers it (R3D-3).
+    /// finds none. The start check covers it.
     pub fn file_of(key_file: Option<&Path>) -> Option<PathBuf> {
         if let Some(p) = key_file {
             return Some(p.to_path_buf());
@@ -200,7 +200,7 @@ impl HotKey {
         Ok(key)
     }
 
-    /// Takes over a key file another account owns (`kobd setup --adopt-key`, R3D-5): the same
+    /// Takes over a key file another account owns (`kobd setup --adopt-key`): the same
     /// secret is written to a new file of this account, readable by it only (as
     /// [`HotKey::create_file`] writes one), which then replaces the file. Another account's file
     /// can never pass [`HotKey::from_file`], and icacls cannot change its owner.
@@ -334,7 +334,7 @@ fn create_owner_only(path: &Path) -> std::io::Result<()> {
 /// A Windows system program (`icacls`, `whoami`) by its full path, `%SystemRoot%\System32\<name>.exe`.
 ///
 /// Never by bare name: Windows looks a bare name up in the folder of kobd.exe first, where another
-/// account may have planted one that would then run as the operator (audit 2026-11-23 D2-1). A
+/// account may have planted one that would then run as the operator (finding D2-1). A
 /// `SystemRoot` that is not an absolute path counts as unset (`C:\Windows`).
 #[cfg(not(unix))]
 pub fn system_program(name: &str) -> PathBuf {
@@ -343,16 +343,15 @@ pub fn system_program(name: &str) -> PathBuf {
     root.join("System32").join(format!("{name}.exe"))
 }
 
-/// The paths another account must not be able to change (audit 2026-11-23 D-2), with who can:
+/// The paths another account must not be able to change (finding D-2), with who can:
 /// kobd's executable and its folder (a replaced or planted program runs as the operator), the
 /// configuration file (it names the key file and the node), the data directory (the in-flight
 /// journal and the budget files), the key file and the inventory policy. A path that does not
 /// exist is left out. A path whose rights or owner cannot be read is reported with
-/// [`RIGHTS_UNREADABLE`] (R3D-3): nobody can tell who may change it.
+/// [`RIGHTS_UNREADABLE`]: nobody can tell who may change it.
 ///
 /// Windows reads each ACL (`icacls /save`, [`sddl_writable_by_others`]) and the owner. Unix: an
-/// owner other than this account or root, or writable by group or others unless a sticky folder
-/// (R3D-6).
+/// owner other than this account or root, or writable by group or others unless a sticky folder.
 pub fn writable_by_others(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
     let mut out = vec![];
     let mut seen = std::collections::BTreeSet::new();
@@ -410,7 +409,7 @@ const RENAME_BITS: u32 = 0x1_0000 | 0x40 | 0x4_0000 | 0x8_0000 | 0x1000_0000;
 #[cfg_attr(unix, allow(dead_code))]
 const RETARGET_BITS: u32 = 0x2 | 0x100 | 0x4000_0000;
 
-/// The folders above `paths` that another account can rename or replace, with who can (R4D-2).
+/// The folders above `paths` that another account can rename or replace, with who can.
 ///
 /// Another account that can rename a folder above the kob folder (or a link on the way to it) can
 /// put a whole kob folder of its own in its place, which kobd's checks of the paths themselves
@@ -610,7 +609,7 @@ fn windows_sddl_of(_path: &Path) -> Option<String> {
 }
 
 /// A file system on which Linux cannot set permissions, so `chmod` cannot fix what the start check
-/// finds (R4D-4).
+/// finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForeignMount {
     /// A Windows drive in WSL (`/mnt/c`: drvfs, 9p).
@@ -717,7 +716,7 @@ fn acl_fix(path: &Path) -> String {
         };
     let icacls = format!("icacls \"{}\" /inheritance:r /grant:r \"{me}:F\"", abs.display());
     // icacls cannot change an owner that is another account: a copy of this account replaces the
-    // file first (R3D-5).
+    // file first.
     match owned_by_me(&abs) {
         Some(false) => format!("{} && {icacls}", take_file_fix(&abs)),
         _ => icacls,
@@ -840,7 +839,7 @@ pub fn trustee_names(trustees: &[String]) -> String {
 /// The field is a hexadecimal mask or two-letter rights, concatenated. icacls writes specific
 /// rights without SYNCHRONIZE as the directory-service letters (`(RD)` as `CC`, `(WD)` as `DC`,
 /// `(AD)` as `LC`, `(DC)` as `DT`), so every letter of the SDDL table is read, not only the file
-/// aliases (R2D-4).
+/// aliases.
 fn rights_mask(rights: &str) -> Option<u32> {
     if let Some(hex) = rights.strip_prefix("0x").or_else(|| rights.strip_prefix("0X")) {
         return u32::from_str_radix(hex, 16).ok();
@@ -894,8 +893,8 @@ const WRITE_BITS: u32 = 0x2 | 0x4 | 0x40 | 0x1_0000 | 0x4_0000 | 0x8_0000 | 0x40
 /// other than `me` (the SID of the account that runs the executor), SYSTEM, Administrators and the
 /// owner placeholders ([`OWN_TRUSTEES`]). Everyone, Users and the like count, and so does any
 /// named account or group. With `me` unknown (`None`) every full SID counts as another account.
-/// An owner (`O:`) that is another account counts too, since an owner can always rewrite the ACL
-/// (R2D-4). An allow mask that does not parse counts as every right, a deny mask as none, which
+/// An owner (`O:`) that is another account counts too, since an owner can always rewrite the ACL.
+/// An allow mask that does not parse counts as every right, a deny mask as none, which
 /// fails towards the refusal.
 ///
 /// The function is pure text. The platform-specific part only fetches the SDDL.
@@ -939,14 +938,14 @@ fn ace_flag(flags: &str, flag: &[u8; 2], bit: u32) -> bool {
 }
 
 /// [`sddl_granted_to_others`]. With `here_only`, an inherit-only allow is left out: it grants nothing on
-/// the object itself (a folder above the kob folder, R4D-2).
+/// the object itself (a folder above the kob folder).
 fn sddl_granted(sddl: &str, me: Option<&str>, wanted: u32, here_only: bool) -> Vec<String> {
     let mut out = vec![];
     if let Some(owner) = sddl_owner(sddl).filter(|o| !own_trustee(o, me)) {
         out.push(owner.to_string());
     }
     // A NULL DACL (`D:NO_ACCESS_CONTROL`, what Windows writes for one) lets everyone do everything, as for a folder
-    // ([`sddl_on_folder`], R9FD2-3).
+    // ([`sddl_on_folder`]).
     if sddl.contains("D:NO_ACCESS_CONTROL") {
         if !out.iter().any(|t| t == "WD") {
             out.push("WD".to_string());
@@ -967,7 +966,7 @@ fn sddl_granted(sddl: &str, me: Option<&str>, wanted: u32, here_only: bool) -> V
             let trustee = f[5].trim().to_ascii_uppercase();
             // Only an explicit deny that applies to the object itself is subtracted: in canonical
             // order an inherited deny comes after the explicit allows, and an inherit-only one does
-            // not apply here. An object or callback allow counts as allowing everything (R3D-6).
+            // not apply here. An object or callback allow counts as allowing everything.
             let inherited_or_inherit_only = f[1].contains("ID") || f[1].contains("IO");
             if here_only && f[0] != "D" && ace_flag(f[1], b"IO", 0x8) {
                 continue;
@@ -1045,7 +1044,7 @@ fn check_permissions(path: &Path) -> Result<(), KeyError> {
 }
 
 /// The owner of a file or folder as a SID string (`GetNamedSecurityInfoW`), `None` when it cannot
-/// be read. `icacls /save` leaves the owner out, and an owner can always rewrite the ACL (R2D-4).
+/// be read. `icacls /save` leaves the owner out, and an owner can always rewrite the ACL.
 #[cfg(windows)]
 fn windows_owner(path: &Path) -> Option<String> {
     use std::ffi::c_void;
@@ -1110,7 +1109,7 @@ fn windows_owner(_path: &Path) -> Option<String> {
 
 /// Whether the account running kobd (or a privileged principal: SYSTEM, Administrators) owns
 /// `path`. `None` when it cannot be told. A key file another account owns may have been planted
-/// by it, with a secret it knows (R2D-5).
+/// by it, with a secret it knows.
 pub fn owned_by_me(path: &Path) -> Option<bool> {
     #[cfg(unix)]
     {
@@ -1132,7 +1131,7 @@ pub fn owned_by_me(path: &Path) -> Option<bool> {
 /// Unix: no write for group and others.
 ///
 /// An owner that is another account can rewrite the rights again, and only an administrator can
-/// take a file or folder from it (R3D-5): the command then starts with that, or for a file with a
+/// take a file or folder from it: the command then starts with that, or for a file with a
 /// copy of your own that replaces it.
 pub fn owner_only_fix(path: &Path) -> String {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
@@ -1170,7 +1169,7 @@ fn take_file_fix(abs: &Path) -> String {
 
 /// Windows: replaces the ACL of the folder `dir` by full control for the account running kobd,
 /// SYSTEM and Administrators (by SID), for it and everything in it, with no inherited entries
-/// ([`owner_only_fix`]). `kobd setup` runs it on the folder it writes (R2D-2), so that no other
+/// ([`owner_only_fix`]). `kobd setup` runs it on the folder it writes (finding R2D-2), so that no other
 /// account can plant a program, a library or a key file there. Unix: nothing (the key file's own
 /// checks apply).
 pub fn restrict_folder(dir: &Path) -> Result<(), String> {
@@ -1188,14 +1187,14 @@ pub fn restrict_folder(dir: &Path) -> Result<(), String> {
             return Err(format!("icacls could not restrict {}: {}", dir.display(), String::from_utf8_lossy(&out.stdout).trim()));
         }
     }
-    // No group or other write, whatever the umask: what the start check wants (R5D-2).
+    // No group or other write, whatever the umask: what the start check wants.
     #[cfg(unix)]
     no_group_write(dir)?;
     Ok(())
 }
 
 /// Unix: takes the group's and others' write permission off `path`, whatever the umask, so that the
-/// start check (`mode & 0o022`) passes a file or folder `kobd setup` made (R5D-2). Elsewhere it does
+/// start check (`mode & 0o022`) passes a file or folder `kobd setup` made. Elsewhere it does
 /// nothing: Windows has ACLs ([`restrict_folder`]).
 pub fn no_group_write(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
@@ -1205,7 +1204,7 @@ pub fn no_group_write(path: &Path) -> Result<(), String> {
         if mode & 0o022 != 0 {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & !0o022 & 0o7777)).map_err(|e| {
                 // Not ours to change (another account's folder, a mount that refuses): say what the
-                // start check will say, and how to fix it (R6D-I1).
+                // start check will say, and how to fix it.
                 format!(
                     "{}: the group or others may change it, and kobd could not take that off ({e}); kobd will not start on mainnet with it: {}",
                     path.display(),
@@ -1374,12 +1373,12 @@ mod tests {
         // no read bit (write attributes / synchronise only), a deny, a non-DACL section, a SACL
         assert!(others("D:(A;;0x100100;;;WD)").is_empty());
         assert!(others("D:(D;;FA;;;WD)").is_empty());
-        // R2D-4: an owner that is another account can rewrite the ACL; the account itself or
+        // An owner that is another account can rewrite the ACL; the account itself or
         // Administrators as owner is fine
         assert_eq!(others("O:WDG:WD"), vec!["WD".to_string()]);
         assert!(others("O:S-1-5-21-1-2-3-1001G:WDD:P(A;;FA;;;S-1-5-21-1-2-3-1001)").is_empty());
         assert!(others("O:BAD:P(A;;FA;;;SY)").is_empty());
-        // R2D-4: icacls writes `(RD)` without SYNCHRONIZE as the letter CC (read data)
+        // icacls writes `(RD)` without SYNCHRONIZE as the letter CC (read data)
         assert_eq!(others("D:P(A;;FA;;;SY)(A;;CC;;;WD)"), vec!["WD".to_string()]);
         // a deny of the same trustee takes the right away; another trustee's does not
         assert!(others("D:(D;;CC;;;WD)(A;;FR;;;WD)").is_empty());
@@ -1392,7 +1391,7 @@ mod tests {
         assert_eq!(others("D:(A;;0xZZ;;;WD)"), vec!["WD".to_string()]);
     }
 
-    /// D-2: who else may change kobd's folder, program, configuration or data. A folder at the root of a Windows drive
+    /// Who else may change kobd's folder, program, configuration or data (finding D-2). A folder at the root of a Windows drive
     /// inherits Authenticated Users' Modify (0x1301bf); read and execute alone (0x1200a9) is not a write.
     #[test]
     fn sddl_names_the_other_accounts_that_can_write() {
@@ -1409,7 +1408,7 @@ mod tests {
             assert_eq!(w(&format!("D:(A;;{m};;;WD)")), vec!["WD".to_string()], "{m}");
         }
         assert!(w("D:(D;;FA;;;WD)").is_empty(), "a deny");
-        // R2D-4: the rights icacls writes as letters: (WD) add file DC, (AD) add folder LC, (DC) delete child DT, and
+        // The rights icacls writes as letters: (WD) add file DC, (AD) add folder LC, (DC) delete child DT, and
         // generic write or all, write DAC or owner
         for m in ["DC", "LC", "DT", "GW", "GA", "WDRC"] {
             assert_eq!(w(&format!("{own}(A;;{m};;;AU)")), vec!["AU".to_string()], "{m}");
@@ -1421,7 +1420,7 @@ mod tests {
         assert_eq!(w(&format!("O:AU{own}")), vec!["AU".to_string()]);
         assert_eq!(w("D:(A;;0xZZ;;;WD)"), vec!["WD".to_string()], "unparsable counts");
         assert_eq!(trustee_names(&w(&format!("{own}(A;ID;0x1301bf;;;AU)"))), "Authenticated Users");
-        // R3D-6: an inherited or an inherit-only deny does not cancel an explicit allow, and an object or callback allow
+        // An inherited or an inherit-only deny does not cancel an explicit allow, and an object or callback allow
         // counts as allowing everything
         assert_eq!(w("D:(A;;FA;;;AU)(D;ID;FA;;;AU)"), vec!["AU".to_string()]);
         assert_eq!(w("D:(A;;FA;;;AU)(D;OICIIO;FA;;;AU)"), vec!["AU".to_string()]);
@@ -1429,7 +1428,7 @@ mod tests {
         assert_eq!(w("D:(XA;;0x1;;;AU)(OA;;0x1;;;WD)"), vec!["AU".to_string(), "WD".to_string()]);
     }
 
-    /// R3D-5: `--adopt-key` rewrites the key file as a file of this account with the same secret, which then passes the
+    /// `--adopt-key` rewrites the key file as a file of this account with the same secret, which then passes the
     /// key check. (A file another account owns cannot be made here without administrator rights.)
     #[test]
     fn an_adopted_key_file_is_rewritten_as_this_accounts() {
@@ -1445,7 +1444,7 @@ mod tests {
         assert!(HotKey::adopt_file(&p).is_err(), "not a key");
     }
 
-    /// D2-1: icacls and whoami are run from System32 by their full path, never by a bare name found next to kobd.exe.
+    /// icacls and whoami are run from System32 by their full path, never by a bare name found next to kobd.exe (finding D2-1).
     #[cfg(windows)]
     #[test]
     fn system_programs_are_named_by_their_full_path() {
@@ -1456,7 +1455,7 @@ mod tests {
         }
     }
 
-    /// D-2 on a real folder: the user's own temp folder passes; granting Everyone write is reported.
+    /// On a real folder: the user's own temp folder passes; granting Everyone write is reported (finding D-2).
     #[cfg(windows)]
     #[test]
     fn a_folder_another_account_can_write_is_reported() {
@@ -1583,7 +1582,7 @@ mod tests {
         assert!(b.iter().all(|x| *x == 0));
     }
 
-    /// R4D-2: a folder above the kob folder counts when another account can rename it (DELETE, also inherited) or what
+    /// A folder above the kob folder counts when another account can rename it (DELETE, also inherited) or what
     /// is in it (FILE_DELETE_CHILD), or grant itself that; an inherit-only entry does not count. A folder made in `C:\`
     /// by hand counts, `C:\`, a profile folder and `C:\ProgramData` do not, and a folder with no DACL (FAT) lets
     /// everyone.
@@ -1610,7 +1609,7 @@ mod tests {
             vec!["S-1-5-21-9-9-9-1002".to_string()]
         );
         assert_eq!(sddl_on_folder(&format!("O:{me}D:NO_ACCESS_CONTROL"), Some(me), RENAME_BITS), vec!["WD".to_string()]);
-        // the key file and the start check read a NULL DACL as Everyone too (R9FD2-3)
+        // the key file and the start check read a NULL DACL as Everyone too
         assert_eq!(sddl_readable_by_others(&format!("O:{me}D:NO_ACCESS_CONTROL"), Some(me)), vec!["WD".to_string()]);
         assert_eq!(sddl_writable_by_others(&format!("O:{me}D:NO_ACCESS_CONTROL"), Some(me)), vec!["WD".to_string()]);
         // a link others may write (retarget) counts; the same right on a folder does not
@@ -1621,7 +1620,7 @@ mod tests {
         assert_eq!(sddl_on_folder(&format!("O:{me}D:(A;CIOI;SD;;;BU)"), Some(me), RENAME_BITS), vec!["BU".to_string()]);
     }
 
-    /// R4D-4: the mount that holds a path, read from `/proc/self/mountinfo`: a Windows drive in WSL, a Docker Desktop
+    /// The mount that holds a path, read from `/proc/self/mountinfo`: a Windows drive in WSL, a Docker Desktop
     /// bind mount and a share are told apart from a native file system (the longest mount point wins).
     #[test]
     fn mounts_whose_permissions_linux_cannot_set_are_named() {
@@ -1643,7 +1642,7 @@ mod tests {
         }
     }
 
-    /// R4D-2 on the real file system: a kob folder inside a folder others can change is found through that folder, a
+    /// On the real file system: a kob folder inside a folder others can change is found through that folder, a
     /// link on the way is judged itself, and the standard places pass.
     #[cfg(windows)]
     #[test]
@@ -1713,7 +1712,7 @@ mod tests {
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// R5D-2: with a umask of 002 (user-private groups) what `kobd setup` makes is group-writable;
+    /// With a umask of 002 (user-private groups) what `kobd setup` makes is group-writable;
     /// `no_group_write` and `restrict_folder` take that off, so the start check passes it.
     #[cfg(unix)]
     #[test]

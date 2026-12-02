@@ -327,8 +327,8 @@ fn a_cancel_releases_the_bought_custody() {
     }
 }
 
-/// R9FB2-1: a sweep whose order input claims the genesis id of the continuation's group is a genesis on chain;
-/// `verify_sweep` refuses it, and the builder refuses that claimed id.
+/// A sweep whose order input claims the genesis id of the continuation's group is a genesis on chain;
+/// `verify_sweep` refuses it, and the builder refuses that claimed id (finding R9FB2-1).
 #[test]
 fn a_genesis_bound_to_the_claimed_id_is_no_sweep() {
     let t = TemplateId::Kcc20Ref;

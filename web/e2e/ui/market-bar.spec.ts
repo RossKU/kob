@@ -65,7 +65,7 @@ for (const [width, height] of [[1280, 800], [1920, 1080]] as const) {
     await expect(page.getByTestId('market-all')).toHaveCount(0);
     await expect(page.getByTestId('token-short-id')).toHaveCount(0);
     expect(await sideScroll(page)).toBe(0);
-    // H-01: the place button is on the first screen on load.
+    // The place button is on the first screen on load.
     const place = await rect(page, 'order-place');
     expect(place.bottom, `order-place is inside the ${height} px window`).toBeLessThanOrEqual(height);
     expect(place.y).toBeGreaterThanOrEqual(0);

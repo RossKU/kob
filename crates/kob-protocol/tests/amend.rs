@@ -735,9 +735,9 @@ fn claim_refusals() {
     engine("a placed sell-first entry", &try_claim(&r).unwrap());
 }
 
-/// R9FC2-1: an order stored as an auction (a limit that crossed at placement: start in `price`, the
+/// An order stored as an auction (a limit that crossed at placement: start in `price`, the
 /// user's limit in `priceEnd`, a slope from an origin long past) amended with a new `price` alone
-/// keeps trading at its OLD limit. The engine accepts that fill; the amend rule now refuses that
+/// keeps trading at its OLD limit (finding R9FC2-1). The engine accepts that fill; the amend rule now refuses that
 /// state, and the fixed-price amend trades at the new price: a fill at the old limit fails.
 #[test]
 fn an_amended_auction_trades_at_the_new_price_not_its_old_limit() {
@@ -820,7 +820,7 @@ fn an_amended_auction_trades_at_the_new_price_not_its_old_limit() {
 }
 
 /// Rebinds output `o` of `built` to the genesis id of its group, recomputed from the authorising input's outpoint, and
-/// makes the input claim that id (no signature covers it): the R9FB2-1 forgery. The digests are recomputed so the
+/// makes the input claim that id (no signature covers it): the forgery of finding R9FB2-1. The digests are recomputed so the
 /// maker's signatures fit. Returns the genesis id.
 pub fn forge_genesis(built: &mut BuiltTx, o: usize) -> [u8; 32] {
     let c = built.tx.outputs[o].covenant.clone().unwrap();
@@ -851,8 +851,8 @@ pub fn resign(built: &mut BuiltTx) {
     }
 }
 
-/// R9FB2-1: an amend whose order input claims the genesis id of the continuation's group, with the output bound to
-/// it, is on chain a GENESIS: the order's covenant id ends and its custody is locked. The engine accepts it (that is the
+/// An amend whose order input claims the genesis id of the continuation's group, with the output bound to
+/// it, is on chain a GENESIS: the order's covenant id ends and its custody is locked (finding R9FB2-1). The engine accepts it (that is the
 /// finding); `verify_amend` now refuses it, and the builder refuses a UTXO whose claimed id would make its
 /// continuation a genesis.
 #[test]

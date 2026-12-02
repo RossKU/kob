@@ -148,7 +148,7 @@ pub struct AppSetup {
     /// Make the operator key when the directory has none. An existing key file is always kept.
     pub new_key: bool,
     /// Use an existing key file that another account owns (`--adopt-key`). Without it such a file
-    /// is refused: whoever made it may know the secret (R2D-5).
+    /// is refused: whoever made it may know the secret.
     pub adopt_key: bool,
     /// Needed by a build with no deployment network; a deployment build accepts only its own.
     pub network: Option<String>,
@@ -198,12 +198,12 @@ pub fn setup_non_interactive(opts: &SetupOptions, a: &AppSetup) -> Result<Value>
         bail!("the Executor role needs a key and {} has none: pass --new-key", key_path.display());
     }
     std::fs::create_dir_all(&opts.dir).with_context(|| opts.dir.display().to_string())?;
-    // No other account may plant a program, a library or a key file here (R2D-2).
+    // No other account may plant a program, a library or a key file here (finding R2D-2).
     crate::matcher::wallet::restrict_folder(&opts.dir).map_err(anyhow::Error::msg)?;
 
     let mut launch = LaunchConfig { role, ..LaunchConfig::default() };
     let data_dir = DATA_DIR.to_string();
-    // Made now, so that the umask does not leave it changeable by the group (R5D-2).
+    // Made now, so that the umask does not leave it changeable by the group.
     let data_path = opts.dir.join(DATA_DIR);
     std::fs::create_dir_all(&data_path).with_context(|| data_path.display().to_string())?;
     crate::matcher::wallet::no_group_write(&data_path).map_err(anyhow::Error::msg)?;
@@ -260,11 +260,11 @@ pub fn setup_non_interactive(opts: &SetupOptions, a: &AppSetup) -> Result<Value>
 
 /// Refuses an existing key file that the account running the setup does not own (or whose owner
 /// cannot be read), unless `adopt` (`--adopt-key`): another account that could write the folder
-/// before the setup may have left a key whose secret it knows (R2D-5).
+/// before the setup may have left a key whose secret it knows.
 ///
 /// An adopted file is rewritten as a file of this account with the same secret
 /// (`HotKey::adopt_file`), and that key is returned: a key file another account owns never passes
-/// the key check, and icacls cannot change its owner (R3D-5). `None`: the file is this account's.
+/// the key check, and icacls cannot change its owner. `None`: the file is this account's.
 pub fn refuse_foreign_key(path: &Path, adopt: bool) -> Result<Option<HotKey>> {
     match crate::matcher::wallet::owned_by_me(path) {
         Some(true) => Ok(None),

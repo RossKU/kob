@@ -53,11 +53,11 @@
 // - The top-up `require(have >= 0)`, as in KobPair: `have` is read from the P2SH input tTplIn of
 //   T's template, a UTXO the token program created, whose amount is non-negative.
 //
-// Delivery modes (AUD-COV, 2026-11-24): every delivery-mode require is a DM-CP* entry, witnessed by
+// Delivery modes: every delivery-mode require is a DM-CP* entry, witnessed by
 // pair_harness::mode_battery and kron_t_battery (shared with KobPair, pair DM-P*). DM-CP4 (the
 // bought-custody's `tFamily == FAM_KCC20`) is defence in depth, as pair DM-P12. The BID exit's S
 // profit pins under dS (DM-CP21 / DM-CP22) are witnessed by the sell-first re-arms NCR1b / NCR1c of
-// kob_ifd_pair_tests::cond_rpt_profit. The evidence interval sign `iv >= 0` (audit 2026-10-29 F1)
+// kob_ifd_pair_tests::cond_rpt_profit. The evidence interval sign `iv >= 0` (AUDIT-2026-10, section 12)
 // is EVIV (rd: NC5V, NC3V) and EVBIV (evLeg: NC2V).
 import { del, rep, rx } from '../lib/edits.mjs';
 
@@ -287,7 +287,7 @@ export const mutations = [
   { id: 'TRGAP', file: F, test: MISC, expect: ['NC143'], note: 'trailGap >= 0 (hostile field: a sell stop would trail above the rate)', edits: [rx(A_TRAIL, /require\(trailGap >= 0\);/, 'require(true);')] },
   { id: 'TRSTEP', file: F, hold: { [MISC]: ['NC144'] }, note: 'trailStep > 0: defence in depth (a zero / negative step makes validity and maximality contradict)', edits: [rx(A_TRAIL, /require\(trailStep > 0\);/, 'require(true);')] },
   { id: 'TRX', file: F, hold: { [MISC]: ['NC145'] }, note: "a buy stop's s' - gap >= 0: defence in depth (a negative x makes the validity a <= floor(x * b / sB) fail)", edits: [rx(A_TRAIL, /require\(x >= 0\);/, 'require(true);')] },
-  // AUD-COV (2026-11-24): the delivery-mode lines no entry mutated before. The mode battery is
+  // The delivery-mode lines no entry mutated before. The mode battery is
   // pair_harness::mode_battery, shared with KobPair (pair DM-P12 .. DM-P25).
   { id: "DM-CP4", file: F, hold: { [DM]: ["atrNM93","btrNM93"] }, note: "a bought-custody is KCC-20 only: defence in depth (a KRON T held as a custody is also refused by the custody's KCC-20 state equality, a KRON state starting with its owner push, not 0x08, and in a fill by mode == 0)", edits: [rep("            if (bought > 0) {\n                require(tFamily == FAM_KCC20);\n", "            if (bought > 0) {\n")] },
   { id: "DM-CP5", file: F, test: DM, expect: ["atkNM08","btkNM08"], inputOnly: ["atkNM08","btkNM08"], note: "mode 1 later fill: the bought-custody is the P2SH of the script its state is read from (a planted non-P2SH input of T's covenant id with the genuine custody redeem; on the public-mint and KaspaRocket programs the token program also refuses it)", edits: [rep("                require(tx.inputs[tTplIn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(tr)));\n                require(tr.slice(tPre, tPre + 112)", "                require(tr.slice(tPre, tPre + 112)")] },

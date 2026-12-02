@@ -96,7 +96,7 @@ fn lower_with(plan: &Plan, cx: &LowerCtx, family: Family) -> Result<Lowered, Str
     let floor = &cx.budget_floor;
     let budgets = move |role: &str| super::lower::budgets(role).map(|b| floor.get(role).map_or(b, |m| b.max(*m)));
     let built = kob_protocol::build::build_with(&action, &budgets).map_err(|e| e.to_string())?;
-    // the operator's own token KAS as the signed transaction has it, not as the plan predicts it (R9FD2-2)
+    // the operator's own token KAS as the signed transaction has it, not as the plan predicts it
     let kob_protocol::build::Action::Batch(batch) = &action else { unreachable!("built from a batch") };
     let (kin, kout) = super::lower::operator_token_kas_built(batch, &built);
     Ok(Lowered {

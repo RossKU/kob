@@ -130,4 +130,4 @@ With the defaults (`capitalUsd` 1000, 3 levels of 15 % a side, side cap 50 %):
 
 - KOB side: `<name, channel>`.
 - Security issues: `SECURITY.md`.
-- Your side, for the founder: `<name, channel>`.
+- Your side, for the maintainer: `<name, channel>`.

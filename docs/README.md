@@ -63,7 +63,7 @@ above are.
 
 | Document | What it covers |
 |---|---|
-| [design/bid-delivery-spec.md](design/bid-delivery-spec.md) | Bid delivery modes: the specification frozen on 2026-11-16 |
+| [design/bid-delivery-spec.md](design/bid-delivery-spec.md) | Bid delivery modes: the frozen specification (implemented) |
 | [design/borrow-topup.md](design/borrow-topup.md) | Consolidating bid deliveries, borrow top-up and the accumulating bid: the options, the measurements and the reasons |
 | [design/curve-ask-spec.md](design/curve-ask-spec.md) | `KobCurveAsk`: a stepped sell curve in one order |
 | [design/logo-votes.md](design/logo-votes.md) | Token-logo votes: signed up and down votes on a token's logo, and how they are counted |

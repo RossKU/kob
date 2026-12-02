@@ -469,7 +469,7 @@ fn candidate_sum(conn: &Connection) -> i64 {
     conn.query_row("SELECT COALESCE(SUM(length(tx) + 64), 0) FROM kcc23_candidates", [], |r| r.get(0)).unwrap()
 }
 
-/// Security review 2026-11-19 K-M4: thousands of cheap preparations accepted between an honest
+/// Thousands of cheap preparations accepted between an honest
 /// creator's preparation and its genesis do not push the preparation out. The bound is on bytes
 /// (each one paid for as block space), not on rows.
 #[test]
@@ -484,7 +484,7 @@ fn a_flood_of_small_preparations_keeps_an_honest_one() {
 }
 
 /// Beyond the byte bound the oldest unnamed candidates go, inside the window too, until the rest
-/// fits; a candidate a stored declaration names stays (security review 2026-11-17 L5).
+/// fits; a candidate a stored declaration names stays.
 #[test]
 fn the_candidates_are_held_to_a_byte_bound_oldest_first() {
     let conn = open_memory("testnet-10").unwrap();

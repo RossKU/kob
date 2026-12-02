@@ -421,7 +421,7 @@ describe('depth within 2 %', () => {
     expect(tokenEntry(r, ok(stats(ID('a'), { depth_2pct_quote: 'oops' }))).cells.depth).toEqual({ text: null, title: null });
     // without order counts there is no note
     expect(depthCell(150_000_000n, null)).toEqual({ cell: { text: '1.50', title: '1.50 KAS' }, value: 1.5 });
-    // a side at the indexer's cap of 1,400 may hold more: "+" (R5B-I3)
+    // a side at the indexer's cap of 1,400 may hold more: "+"
     expect(OPEN_COUNT_CAP).toBe(1400);
     const capped = row('EXKCC', ID('a'), { openAsks: 1400, openBids: 1399 });
     expect(tokenEntry(capped, ok(stats(ID('a'), { depth_2pct_quote: '0' }))).cells.depth.title).toBe('0.00 KAS · 1400+ asks · 1399 bids');

@@ -3,7 +3,7 @@ import { scaleOfDecimals } from '../kit';
 import { tipInfo } from '../ticket/form-state';
 import { amendTipCtx, amendTipText, readAmendTip } from './amend-tip';
 
-// The amend dialog's tip box shows, reads and hints the tip as the ticket does (R10bH-1).
+// The amend dialog's tip box shows, reads and hints the tip as the ticket does.
 describe('amend dialog tip box', () => {
   for (const d of [0, 8, 9, 12, 18]) {
     const scale = scaleOfDecimals(d);

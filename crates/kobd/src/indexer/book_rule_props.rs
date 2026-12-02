@@ -1,4 +1,4 @@
-//! A property test of the book rule (R7, B): for every kind and side a `book_live` or `pair_live` row can hold, orders are
+//! A property test of the book rule: for every kind and side a `book_live` or `pair_live` row can hold, orders are
 //! drawn from a seeded random source over the parameter space the sanity check admits, the writer decides each row
 //! (`book_window`, `pair_window_of`) at a commit's DAA, and then, at several DAA scores across the row's window (its first,
 //! its last and random ones), the matcher's own candidate code says what one fill can take then. A row that is open and
@@ -8,14 +8,14 @@
 //! - show a price a taker can trade at: never better than what the fill gets (an ask's shown price is at least the
 //!   fill's, a bid's at most; a curve's first shown level covers its smallest valid fill at that fill's mean price).
 //!
-//! The oracle is independent of the reader under test (R8C2a-1). For every kind it is the matcher's candidate code (what
+//! The oracle is independent of the reader under test (finding R8C2a-1). For every kind it is the matcher's candidate code (what
 //! an executor builds from); a curve's smallest valid fill is the smallest `n` its `CurveLeg::fill_ok` accepts, and each
 //! shown step must be one. For a sample of the placed curves, plain asks, mode-0 bids and if-done sell entries of each run
 //! (the first [`ENGINE_SAMPLE`] of each kind), the fill is also built with the protocol builder as an executor builds it and
 //! run through the script engine against the order's real contract script: a curve's every shown step at the state after
 //! the steps before it (and one unit less must fail, unless only the matcher's operator reserve refused it), the others'
 //! shown amount and smallest and largest fill. No builder or engine refusal of a fill the matcher admits is forgiven, and
-//! each sampled kind must get [`ENGINE_MIN_FILLS`] fills built (R9C2a-3).
+//! each sampled kind must get [`ENGINE_MIN_FILLS`] fills built.
 //!
 //! `KOB_BOOK_PROPS_CASES` sets the cases per kind (default 1,500) and `KOB_BOOK_PROPS_SEED` the seed; a failure prints
 //! both, the kind, the case and the time.
@@ -31,7 +31,7 @@ const DUST_BELOW: i64 = 50_000_000; // half the default listing minimum (1 KAS)
 /// Placed rows per kind whose fills are also built and run through the script engine (curves, plain asks, mode-0 bids and
 /// if-done sell entries).
 const ENGINE_SAMPLE: usize = 60;
-/// Fills of each engine-checked kind that must really be built and accepted by the script engine in a run (R9C2a-3).
+/// Fills of each engine-checked kind that must really be built and accepted by the script engine in a run.
 const ENGINE_MIN_FILLS: usize = 20;
 
 /// Fills the builder refuses for KIP-9's storage mass (or a dust payout) that the matcher's rule admits. The matcher bounds
@@ -271,7 +271,7 @@ fn insert(c: &Connection, k: u32, d: &Drawn, udaa: i64) -> i64 {
     } else {
         s.custody_amount().filter(|a| *a > 0).map(|a| (s.token_cov_id(), a)).into_iter().collect()
     };
-    // the custody's KAS: mostly a usual carrier, else around the covenant output minimum (R8C2a-3)
+    // the custody's KAS: mostly a usual carrier, else around the covenant output minimum
     let floor = crate::matcher::candidate::COV_OUTPUT_MIN;
     let cust_value = match k % 6 {
         0 => floor,
@@ -609,7 +609,7 @@ fn curve_after(
     (o, st)
 }
 
-/// The sequential statement of a curve's shown levels (R8), each failure reported through `fail`.
+/// The sequential statement of a curve's shown levels, each failure reported through `fail`.
 fn check_curve_sequence(
     lo: &crate::matcher::book::ListedOrder,
     cv: &CurveAskState,
@@ -640,7 +640,7 @@ fn check_curve_sequence(
             match curve_leg(&o, &st, m).map(|l| engine_fill(l, cx.t, need)) {
                 Some(Ok(_)) => built += 1,
                 Some(Err(e)) if e != "unfundable" => {
-                    // no refusal is forgiven (R9C2a-3): a storage-mass one is counted too
+                    // no refusal is forgiven: a storage-mass one is counted too
                     mass_refusal(&e, &format!("curve fill of {m} after {taken}"));
                     fail(&format!("curve level {k}: its smallest fill {m} after {taken} taken fails: {e}"));
                     return built;
@@ -744,10 +744,10 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
             };
             let Some(w) = w else { continue };
             let in_book: bool = conn.query_row("SELECT in_book FROM orders WHERE id = ?1", [id], |r| r.get(0)).unwrap();
-            // placed now, or later: a row that opens after the commit (`open_from`) is checked from then on (R8C2a-3)
+            // placed now, or later: a row that opens after the commit (`open_from`) is checked from then on
             let open = (pair || in_book) && w.ok && w.open_from < w.closed_from && commit < w.closed_from && (pair || !w.dust);
             // a row hidden as dust is worth less than the dust line at one end of its window at least: hidden rows are
-            // really unusable, not merely unlisted (R8C2a-3, the other direction)
+            // really unusable, not merely unlisted (the other direction)
             if (in_book && !pair) && w.ok && w.dust && w.open_from < w.closed_from && commit < w.closed_from {
                 if let Some(lo) = super::super::book::listed_order_of(&conn, id).unwrap() {
                     let first = commit.max(w.open_from).max(udaa);
@@ -855,7 +855,7 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
                     };
                     // the shown amount and the matcher's smallest and largest fills of a plain ask, a mode-0 bid or an
                     // if-done sell entry, built and run through the engine (an ask's `take_min` is not a claim of the book);
-                    // no refusal is forgiven (R9C2a-3)
+                    // no refusal is forgiven
                     if engine && !matches!(d.state, AnyState::KobCurveAsk(_)) {
                         let mut sizes: Vec<i64> = vec![off.amount, c0.min_fill.max(1), c0.cap];
                         if c0.rest_from <= c0.cap {
@@ -891,7 +891,7 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
              hidden as dust, {checks} checks, {engine_rows} rows and {engine_fills} fills through the script engine; first refused: \
              {insane:?}"
         );
-        // the engine sample really builds fills of every engine-checked kind (R9C2a-3)
+        // the engine sample really builds fills of every engine-checked kind
         if engine_rows > 0 && engine_fills < ENGINE_MIN_FILLS {
             failures.push(format!("{kind}: only {engine_fills} fills built and engine-accepted (at least {ENGINE_MIN_FILLS})"));
         }
@@ -930,7 +930,7 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
     }
 }
 
-/// R8C2a-2, the hand case: a curve whose 8-level window could run past its table's end (more units than the table
+/// The hand case: a curve whose 8-level window could run past its table's end (more units than the table
 /// holds) or reach a level below its tip is refused by the protocol's numeric gate (`CurveAskState::check_numbers`:
 /// `total <= nLevels · levelSize`, every price above the tip), so it is never listed, planned or shown, and a listed
 /// curve's walk never meets a missing level or one below its tip. Of 10 levels of 1,000 units, 2 units more than the

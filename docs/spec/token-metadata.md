@@ -276,8 +276,8 @@ is disabled on the output. The declaration publishes the script as `"lock": "<88
      the token's program (a launchpad's convention, e.g. KaspaRocket 3), this browser's issuance record, the decimals of its market's
      price scale, else 8 assumed.
 
-  **One order of decimals everywhere** (the web app, the CLI and the executor's `/v1/tokens` use it; the audit of 2026-10-29 found them
-  in two orders): the verified declaration; then the registry entry (or the lists the executor reports; where the two name different
+  **One order of decimals everywhere** (the web app, the CLI and the executor's `/v1/tokens` use it):
+  the verified declaration; then the registry entry (or the lists the executor reports; where the two name different
   decimals nothing is planned, see "Registry and chain disagree" below); then the program's default decimals; then, in the web app
   only, this browser's issuance record; then the decimals of the market's price scale (the scale of its orders is `10^min(decimals, 9)`;
   the CLI's `--decimals` plays the same part for a token's first order); else 8, said to be assumed. The open-list gate (`evaluate`, since

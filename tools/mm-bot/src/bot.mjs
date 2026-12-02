@@ -24,21 +24,21 @@ const ENDED = new Set(['filled', 'cancelled', 'refunded', 'killed', 'closed']);
 const short = (id) => `${id.slice(0, 8)}..${id.slice(-4)}`;
 /** Two order states (the CLI's JSON) are the same script's when their documents are equal. */
 const sameState = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
-const INFLIGHT_KEEP = 8; // in-flight transactions kept per order (R7T-1): amends are frozen while one is pending, so few
+const INFLIGHT_KEEP = 8; // in-flight transactions kept per order (finding R7T-1): amends are frozen while one is pending, so few
 const ERROR_ALERT_AFTER = 3; // consecutive failed cycles before an error alert
-const PLACE_FAILS_IDLE = 3; // placements refused in a row before IDLE/placement (R2-T3)
+const PLACE_FAILS_IDLE = 3; // placements refused in a row before IDLE/placement
 const BLIND_KEEP_MS = 86_400_000; // how long a placement of no known id counts toward the caps
-const FOREIGN_TRIES = 3; // cancels tried of an order on the bot's key the bot did not place (R3T-2)
-const FOREIGN_PER_CYCLE = 2; // and at most this many of them a cycle (and of a retired token's, R4T-4)
+const FOREIGN_TRIES = 3; // cancels tried of an order on the bot's key the bot did not place (finding R3T-2)
+const FOREIGN_PER_CYCLE = 2; // and at most this many of them a cycle (and of a retired token's)
 const RETIRED_BUDGET_MS = 20_000; // no retired cancel starts once this much of a cycle went to them
-const OWN_TX_KEEP = 2000; // the bot's own transaction ids kept once a node read flagged their outputs (R3T-3, R5T-1)
+const OWN_TX_KEEP = 2000; // the bot's own transaction ids kept once a node read flagged their outputs (findings R3T-3, R5T-1)
 const OWN_TX_MAX = 20_000; // and kept at most while no node read succeeds
 const PAYMENTS_KEEP = 2000; // payments to the bot's address no longer shown on the node, kept ...
 const PAYMENT_KEEP_MS = 7 * 86_400_000; // ... for a week after the node last showed them
-const OWN_KEEP_MS = 86_400_000; // and the bot's own (change, a cancel's carrier) a day: one per send, they add up (R6T-I2)
+const OWN_KEEP_MS = 86_400_000; // and the bot's own (change, a cancel's carrier) a day: one per send, they add up
 const FILLS_KEEP = 200; // fill events kept per order
 const HINTS_MAX = 32; // amounts left passed to kob recover per ask
-// Amounts left derived from the payments the node showed to the bot (R6T-1): from each payment
+// Amounts left derived from the payments the node showed to the bot (finding R6T-1): from each payment
 // first seen after the ask's last known amount, and from sums of 2 and 3 of them. Per ask and
 // lookup: at most PAY_SOURCES_MAX payments (C(12,1) + C(12,2) + C(12,3) = 298 sums at most, cut at
 // PAY_HINTS_MAX amounts), so with the HINTS_MAX others an ask stays within kob recover's 200
@@ -47,10 +47,10 @@ const HINTS_MAX = 32; // amounts left passed to kob recover per ask
 export const PAY_SOURCES_MAX = 12;
 export const PAY_HINTS_MAX = 160;
 export const PAY_RANGE_MAX = 200;
-const AMEND_REFUSALS = 2; // amends of one order the CLI refuses in a row before the order is cancelled and placed again (R8T-1)
-const CANCEL_TXIDS_KEEP = 8; // txids of the cancels sent per order, any of which may confirm (R6T-2)
-const INDEXER_READS = 6; // per-order indexer reads in flight at once (R6T-6), within one client's 8 at kobd
-// A paid ask is kept as proven (R5T-1): its level and cap share are free, it is still looked up.
+const AMEND_REFUSALS = 2; // amends of one order the CLI refuses in a row before the order is cancelled and placed again (finding R8T-1)
+const CANCEL_TXIDS_KEEP = 8; // txids of the cancels sent per order, any of which may confirm (finding R6T-2)
+const INDEXER_READS = 6; // per-order indexer reads in flight at once, within one client's 8 at kobd
+// A paid ask is kept as proven (finding R5T-1): its level and cap share are free, it is still looked up.
 export const PROVEN_MAX = 200; // proven records kept; past it a proof frees nothing
 // Lookups of proven records a cycle, in rotation: each costs up to 200 candidate scripts in the
 // cycle's one getUtxosByAddresses (kob recover), so 5 add at most 1,000 scripts to that call.
@@ -65,9 +65,9 @@ const PROVEN_PASS_TRIES = 3; // calls a record is tried in when the node does no
 // PROVEN_MAX is reached only above about 57 full fills an hour, sustained.
 export const PROVEN_KEEP_AFTER_EXPIRY_MS = 2 * 3_600_000;
 const isAsk = (s) => (s.own?.state?.kind ? /Ask/.test(s.own.state.kind) : s.side === 'sell');
-/** What a pass over the proven asks did (R5T-1), for the stop line and the log. */
+/** What a pass over the proven asks did (finding R5T-1), for the stop line and the log. */
 const passText = (p, file) => `proven asks: ${p.looked} of ${p.total} looked up on the node, ${p.cancelled} found live and cancelled${p.found > p.cancelled ? `, ${p.found - p.cancelled} found live and not yet cancelled` : ''}, ${p.notFound.length} not found${p.unasked.length ? `, ${p.unasked.length} not looked up (the node did not answer)` : ''}${p.notFound.length + p.unasked.length ? ` (listed in ${file})` : ''}`;
-/** A URL without its user, password or query (they may carry credentials, T-11). */
+/** A URL without its user, password or query (they may carry credentials). */
 const shownUrl = (u) => String(u).replace(/\/\/[^@/]*@/, '//').replace(/\?.*$/, '');
 
 /** The plain-English alert for a mode change, with the action needed (null: none). */
@@ -96,11 +96,11 @@ function modeMessage(mode, prev, snap, c, feesSompi) {
 /**
  * What the bot has put on chain, by the measure of the side caps: tokens in asks (base units) and the
  * escrow of bids (sompi, no carrier). Every tracked order counts, whatever its state, and so does a
- * placement whose id is unknown (R2-T1).
+ * placement whose id is unknown (finding R2-T1).
  */
 const committed = (orders, blind, scale) => ({
-  // A proven ask (R5T-1) no longer counts: the wallet's token balance bounds what can be placed.
-  // A cancel-replaced order whose replacement is tracked counts as that replacement (R6T-2).
+  // A proven ask (finding R5T-1) no longer counts: the wallet's token balance bounds what can be placed.
+  // A cancel-replaced order whose replacement is tracked counts as that replacement (finding R6T-2).
   askTokens: orders.filter((o) => o.side === 'sell' && !o.proven && !o.replaced).reduce((a, o) => a + o.amountLeft, 0) + blind.filter((b) => b.side === 'sell').reduce((a, b) => a + b.tokens, 0),
   bidKas: orders.filter((o) => o.side === 'buy' && !o.replaced).reduce((a, o) => a + bidCost(o.amountLeft, o.price, scale), 0) + blind.filter((b) => b.side === 'buy').reduce((a, b) => a + b.cost, 0),
 });
@@ -120,7 +120,7 @@ export class Bot {
     this.p = paths(cfg.dataDir);
     this.log = new Logger(cfg.dataDir);
     this.kob = new Kob(cfg, { dryRun });
-    // The CLI's congestion note goes to the log, at most once in 10 minutes (R7T-1).
+    // The CLI's congestion note goes to the log, at most once in 10 minutes (finding R7T-1).
     let noted = 0;
     this.kob.onNote = (n) => {
       if (Date.now() - noted < 600_000) return;
@@ -139,13 +139,13 @@ export class Bot {
     this.scale = 10 ** cfg.token.decimals;
     this.stopSignal = false;
     this.failures = 0;
-    // The bot key's plain outputs on the node, the proof that a fill paid it (R3T-3). Only a JSON
+    // The bot key's plain outputs on the node, the proof that a fill paid it (finding R3T-3). Only a JSON
     // wRPC node can be asked; with the CLI's default or a Borsh node a full fill is never proven.
     this.nodeOutputs = isJsonWrpc(cfg.node) ? (address, key) => keyOutputs(cfg.node, address, key) : null;
   }
 
   /**
-   * The CLI build (`kob --version`), read again each cycle and before a drop (R7T-5). A new build
+   * The CLI build (`kob --version`), read again each cycle and before a drop. A new build
    * starts its own template proofs; the whole-fill end applies only to orders placed by the build
    * that answers now. A CLI that does not answer leaves it null: no whole-fill end, the proofs kept.
    */
@@ -206,11 +206,11 @@ export class Bot {
     if (!stop) this.logReference(snap);
 
     // A template hash is proven for one CLI build: another build may place under another one.
-    // Read every cycle, before any end decision relies on it (R7T-5): a `kob` binary swapped
+    // Read every cycle, before any end decision relies on it: a `kob` binary swapped
     // under the running bot places under its own templates.
     await this.readCliVersion();
     this.state.blind = (this.state.blind ?? []).filter((b) => now - b.at < BLIND_KEEP_MS);
-    // An order an older version adopted from the indexer is not the bot's (R3T-2).
+    // An order an older version adopted from the indexer is not the bot's (finding R3T-2).
     for (const [id, s] of Object.entries(this.state.orders)) {
       if (!s.adopted) continue;
       this.state.foreign[id] = { side: s.side, price: s.price, amountLeft: s.amountLeft, firstSeen: now, tries: 0, lastTry: null };
@@ -232,7 +232,7 @@ export class Bot {
       await this.blindPull(stop, snap, now, e);
       throw e;
     }
-    // A token list read in part is a lower bound (R9T-1): sizing then quotes less, never more.
+    // A token list read in part is a lower bound (finding R9T-1): sizing then quotes less, never more.
     if (!bal.token.freeComplete && !this.state.tokenListCut) this.alert('warn', 'token-list-incomplete', `The token UTXOs of the bot's key were read only in part (someone may have sent it many small ones): its free tokens are at least what was read, and the ask side is sized on that. kob merge folds what it reads; the bot merges before its asks.`);
     this.state.tokenListCut = !bal.token.freeComplete;
     if (bal.token.decimals != null && bal.token.decimals !== c.token.decimals) {
@@ -273,7 +273,7 @@ export class Bot {
     }
     if (Object.keys(this.state.foreign).length) await this.cancelForeign(now);
     // The pass over the proven asks of a STOP or IDLE pull comes after the pull's own cancels, so
-    // that neither its indexer reads nor its node call delay them (R6T-6).
+    // that neither its indexer reads nor its node call delay them.
     if (this.state.provenPass) await this.provenPassStep(now, { indexer: true });
 
     if (c.retiredTokens.length) await this.retire(bal, mode.mode === STOPPING);
@@ -286,13 +286,13 @@ export class Bot {
 
     if (mode.mode === STOPPING) {
       // An order leaves the state file only once the node shows it ended (reconcile): STOP ends on
-      // that, never on what the indexer lists (T-4, R2-T1).
-      // An unresolved ask past its own expiry is not waited for (R3T-3): it stays in the state file.
-      // A proven ask (paid, R5T-1) is not waited for either, unless the node found it live.
+      // that, never on what the indexer lists (findings T-4, R2-T1).
+      // An unresolved ask past its own expiry is not waited for (finding R3T-3): it stays in the state file.
+      // A proven ask (paid) is not waited for either, unless the node found it live (finding R5T-1).
       const parked = Object.values(this.state.orders).filter((s) => s.parked && !s.proven).length;
       const proven = Object.values(this.state.orders).filter((s) => s.proven && !s.proven.liveAt).length;
       const left = Object.values(this.state.orders).filter((s) => (s.proven ? s.proven.liveAt : !s.parked)).length;
-      // STOP ends only once its pass has looked up every proven ask (R5T-1).
+      // STOP ends only once its pass has looked up every proven ask (finding R5T-1).
       const pass = this.state.provenPass;
       if ((left === 0 && !pass) || this.dryRun) {
         const last = this.state.provenPassLast?.why === 'stop' ? this.state.provenPassLast : null;
@@ -331,11 +331,11 @@ export class Bot {
     const mode = nextMode(this.state.mode, { stop, refOk: snap.ok, jump: snap.jump ?? 0, feeBlocked: false, pegOk: snap.peg?.ok ?? true,
       placeBlocked: this.state.placeFails >= PLACE_FAILS_IDLE }, c.safety, now);
     // Quotes the bot cannot amend go stale: once fair has moved half the spread from the fair a
-    // quote was set at, it would cross fair, so it is pulled too (T-5).
+    // quote was set at, it would cross fair, so it is pulled too (finding T-5).
     const drift = snap.ok ? Math.max(0, ...Object.values(this.state.orders).filter((s) => s.quotedFair > 0 && !s.proven).map((s) => Math.abs(snap.fair / s.quotedFair - 1))) : 0;
     const drifted = drift > c.quotes.spreadPct / 200;
     // The pass of a STOP or IDLE pull needs no indexer either. It runs after the pull's own
-    // cancels, so that its node call does not delay them (R6T-6).
+    // cancels, so that its node call does not delay them.
     this.provenPassBegin(mode, now);
     const passing = !!this.state.provenPass;
     await this.blindCancels(mode, drift, drifted, passing, now, cause);
@@ -351,7 +351,7 @@ export class Bot {
     if (!mode.pull && !drifted) return;
     const why = mode.pull ? mode.reason ?? mode.mode : `drift: fair moved ${(drift * 100).toFixed(2)}% from a quote's`;
     const timeout = c.safety.orderVisibleTimeoutSec * 1000;
-    // Proven asks (R5T-1): the pass's batch (after these cancels), else this cycle's share of the rotation.
+    // Proven asks (finding R5T-1): the pass's batch (after these cancels), else this cycle's share of the rotation.
     const look = new Set(passing ? [] : this.provenSlice(now));
     const due = Object.keys(this.state.orders).filter((id) => {
       const s = this.state.orders[id];
@@ -430,7 +430,7 @@ export class Bot {
   }
 
   /**
-   * The node's word on each order, from the bot's own record (R2-T1): { status: 'live', txid,
+   * The node's word on each order, from the bot's own record (finding R2-T1): { status: 'live', txid,
    * amountLeft, value, prev } | { status: 'gone', verified } | { status: 'foreign' } | { status:
    * 'unknown', why }. An order whose amend was not seen is looked up under its state before the
    * amend as well.
@@ -458,7 +458,7 @@ export class Bot {
       }
     };
     // Every state the order can be in (statesOf): its own, the one before an amend not yet seen,
-    // and those of the bot's transactions on it still in flight (R7T-1), one call each.
+    // and those of the bot's transactions on it still in flight (finding R7T-1), one call each.
     await pass(ids, only ?? ((s) => s.own?.state), 0);
     for (let k = 1; !only; k++) {
       const more = ids.filter((id) => out.get(id).status === 'gone' && this.statesOf(this.state.orders[id]).length > k);
@@ -473,7 +473,7 @@ export class Bot {
 
   /**
    * Cancels through the node from the bot's own records (kob recover --cancel), never through the
-   * indexer's listing (R2-T1). Returns Map id -> { ok, txid, fee, live, error }.
+   * indexer's listing (finding R2-T1). Returns Map id -> { ok, txid, fee, live, error }.
    */
   async cancelMany(ids) {
     const out = new Map(ids.map((id) => [id, { ok: false, live: null, error: 'no record or template to cancel it by' }]));
@@ -497,7 +497,7 @@ export class Bot {
       }
     };
     await run(ids, (s) => s.own?.state);
-    // Then every other state it can be in (statesOf), as for a lookup (R7T-1).
+    // Then every other state it can be in (statesOf), as for a lookup (finding R7T-1).
     for (let k = 1; ; k++) {
       const again = ids.filter((id) => !out.get(id).ok && out.get(id).live === false && this.statesOf(s0(id)).length > k);
       if (!again.length) break;
@@ -507,7 +507,7 @@ export class Bot {
   }
 
   /**
-   * Every amount left the bot knows of an ask, for kob recover's --amount-left (R3T-3): its last
+   * Every amount left the bot knows of an ask, for kob recover's --amount-left (finding R3T-3): its last
    * record, the indexer's list and per-order view, and the placed amount less the fills the
    * indexer reported. The node checks each; none is trusted.
    */
@@ -521,7 +521,7 @@ export class Bot {
   }
 
   /**
-   * Amounts left of ask `id` that owe nothing to the indexer (R6T-1), from the payments the node
+   * Amounts left of ask `id` that owe nothing to the indexer (finding R6T-1), from the payments the node
    * showed to the bot. A fill of n base units pays the maker, at the ask's own output, at least
    * allIn = ceil(n x (price - tip) / scale) (KobAsk.sil, and its KRON form, the `allIn` line); a
    * partial fill leaves both carriers on the order, so a matcher's payout is exactly allIn. A
@@ -598,7 +598,7 @@ export class Bot {
     return [...src.keys()];
   }
 
-  /** A lookup found ask `id` at `amountLeft`: the payments that hint named are its fills (R6T-1). */
+  /** A lookup found ask `id` at `amountLeft`: the payments that hint named are its fills (finding R6T-1). */
   markPayHit(id, amountLeft) {
     const keys = this.paySrc?.[id]?.get(Number(amountLeft));
     const s = this.state.orders[id];
@@ -611,7 +611,7 @@ export class Bot {
   indexerHints(id, listed = null) {
     const s = this.state.orders[id];
     const all = [s?.amountLeft, listed, s?.idxAmount, s?.amount != null && s?.filledSeen ? s.amount - s.filledSeen : null];
-    // The amount left after each fill the indexer reported (R5T-1): from the last own outpoint
+    // The amount left after each fill the indexer reported (finding R5T-1): from the last own outpoint
     // over the fills first seen after it, and from the placed amount over all of them. A lie
     // about one fill then still leaves the amount after the true ones before it among the hints.
     const after = (base, fills) => {
@@ -627,7 +627,7 @@ export class Bot {
 
   /**
    * Records a cancel of `s` that went out: pending until seen, with its txid kept beside
-   * cancelSentAt, so that the order ends only once the node shows that transaction (R6T-2).
+   * cancelSentAt, so that the order ends only once the node shows that transaction (finding R6T-2).
    */
   noteCancel(s, txid, now) {
     s.pending = { kind: 'cancel', since: now, txid: txid ?? null };
@@ -636,7 +636,7 @@ export class Bot {
   }
 
   /**
-   * Whether the node showed that a cancel of `s` the bot sent confirmed (R6T-2): an output of the
+   * Whether the node showed that a cancel of `s` the bot sent confirmed (finding R6T-2): an output of the
    * cancel's own transaction to the bot's address (the order's carrier comes back as change), or,
    * for a cancel-replace, the replacement live on the node. A submitted cancel is no proof: a fill
    * that lands first leaves the ask live at an amount the search may not reach. Without a JSON
@@ -667,8 +667,8 @@ export class Bot {
   /**
    * Whether a verified "not found" of whole-fill ask `s` is the node's word that it ended: the
    * lookup covered every state it can be in, under the template it was placed with by this very
-   * CLI build, and no transaction of the bot's own on it is in flight (R7T-1: a placement or an
-   * amend the node has not shown, whose state the node cannot hold yet). An open cancel-replace
+   * CLI build, and no transaction of the bot's own on it is in flight (a placement or an
+   * amend the node has not shown, whose state the node cannot hold yet; finding R7T-1). An open cancel-replace
    * is no obstacle: not finding the replaced order proves it was spent, by the replace or not.
    */
   wholeGone(s) {
@@ -680,7 +680,7 @@ export class Bot {
 
   /**
    * Every state order `s` can be in, its own first: the one before an amend not yet seen, and
-   * the planned and earlier states of the bot's transactions on it still in flight (R7T-1).
+   * the planned and earlier states of the bot's transactions on it still in flight (finding R7T-1).
    */
   statesOf(s) {
     const all = [s?.own?.state, s?.own?.prev, ...(s?.inflight ?? []).flatMap((e) => [e.state, e.from])].filter((x) => x?.kind);
@@ -689,19 +689,19 @@ export class Bot {
 
   /**
    * A transaction of the bot's own on `s` (a placement or an amend) is in flight from its send
-   * until the node shows it (R7T-1): `exact` when the CLI's result named the state it sent.
+   * until the node shows it (finding R7T-1): `exact` when the CLI's result named the state it sent.
    */
   noteInflight(s, e) {
     s.inflight = [...(s.inflight ?? []), { since: Date.now(), ...e }].slice(-INFLIGHT_KEEP);
   }
 
   /**
-   * Settles the in-flight transactions of `s` by the node's answer `r` (R7T-1). One leaves the
+   * Settles the in-flight transactions of `s` by the node's answer `r` (finding R7T-1). One leaves the
    * list when the node shows it (an output of it to the bot's address; the order live at its
    * outpoint; for a placement, the order live at all: its covenant id comes from that very
    * transaction) or shows it can never confirm (the order live at an outpoint that is neither
    * the amend's input nor its own: the input was spent by another transaction). "Gone" settles
-   * nothing: its states are read in separate node calls, and one can confirm between them (R8T-4).
+   * nothing: its states are read in separate node calls, and one can confirm between them.
    * A timeout settles nothing either.
    */
   resolveInflight(s, r) {
@@ -715,11 +715,11 @@ export class Bot {
   }
 
   /**
-   * An exact in-place amend in flight whose order the node no longer shows (R9T-2: a full fill beat
+   * An exact in-place amend in flight whose order the node no longer shows (a full fill beat
    * it): its input state is looked up first, then its own. Not found at its input, the order's
    * outpoint is spent; still not found at its own state after that, the amend did not make it (it
    * would have to be on the node by then), so it can never land, and the entry is settled at once.
-   * Read in this order, a confirmation between the two calls is found (R8T-4).
+   * Read in this order, a confirmation between the two calls is found.
    */
   async settleBeatenAmends(id, s, tag) {
     for (const e of (s.inflight ?? []).filter((x) => x.kind === 'amend' && x.exact && x.state && x.from)) {
@@ -736,7 +736,7 @@ export class Bot {
     return r.status === 'live' ? 'live' : r.status === 'gone' && r.verified ? 'gone' : 'unknown';
   }
 
-  /** One alert per transaction of the bot's own still in flight past orderVisibleTimeoutSec (a hint, R7T-1). */
+  /** One alert per transaction of the bot's own still in flight past orderVisibleTimeoutSec (a hint; finding R7T-1). */
   inflightAlert(s, tag, now) {
     const old = (s.inflight ?? []).find((e) => now - e.since > this.cfg.safety.orderVisibleTimeoutSec * 1000 && !e.alerted);
     if (!old) return;
@@ -744,14 +744,14 @@ export class Bot {
     this.alert('warn', 'own-tx-unconfirmed', `Order ${tag}: the bot's ${old.kind} ${old.txid ?? '(no txid)'} is not on the node after ${this.cfg.safety.orderVisibleTimeoutSec} s; the order is kept, and looked up at every state it can be in, until the node settles it (blocks may be contended: see cli.priorityFee).`);
   }
 
-  /** Whether the node showed an output of a placement of unknown outcome: it went out (R6T-2). */
+  /** Whether the node showed an output of a placement of unknown outcome: it went out (finding R6T-2). */
   wentOut(s) {
     const t = s.pending?.kind === 'place' ? s.pending.txid : null;
     return !!t && !!this.nodeOutputs && Object.values(this.state.payments).some((p) => p.txid === t);
   }
 
   /**
-   * The indexer's per-order views of `ids`, INDEXER_READS at a time (R6T-6): the amount left each
+   * The indexer's per-order views of `ids`, INDEXER_READS at a time: the amount left each
    * names is a hint, which the node checks. One that does not answer adds nothing.
    */
   async idxAmounts(ids) {
@@ -772,7 +772,7 @@ export class Bot {
   }
 
   /**
-   * Starts the pass over every proven ask when a STOP or an IDLE pull begins (R5T-1): one STOP pass
+   * Starts the pass over every proven ask when a STOP or an IDLE pull begins (finding R5T-1): one STOP pass
    * a run, one IDLE pass each time quoting stops; back to QUOTING clears it.
    */
   provenPassBegin(mode, now) {
@@ -847,7 +847,7 @@ export class Bot {
   }
 
   /**
-   * The proven asks to look up this cycle (R5T-1): at most PROVEN_LOOKUPS, the ones the indexer
+   * The proven asks to look up this cycle (finding R5T-1): at most PROVEN_LOOKUPS, the ones the indexer
    * lists first (at most 2 of them), then the ones looked up least recently. Marks them looked up.
    */
   provenSlice(now, listed = new Set()) {
@@ -859,7 +859,7 @@ export class Bot {
     return pick;
   }
 
-  /** Ends the proven asks past their expiry by PROVEN_KEEP_AFTER_EXPIRY_MS (R5T-1). */
+  /** Ends the proven asks past their expiry by PROVEN_KEEP_AFTER_EXPIRY_MS (finding R5T-1). */
   endProven(now) {
     const life = this.life().lifeMs;
     for (const [id, s] of Object.entries(this.state.orders)) {
@@ -880,7 +880,7 @@ export class Bot {
    * filled by an amount the record cannot follow.
    */
   async cancelOrder(id) {
-    // A proven ask is cancelled through the node only, never from the indexer's view (R5T-1).
+    // A proven ask is cancelled through the node only, never from the indexer's view (finding R5T-1).
     if (this.state.orders[id]?.proven) return this.cancelNode(id);
     const r = (await this.cancelMany([id])).get(id);
     if (r.ok || r.live) return r.ok ? r : { ok: false, error: r.error };
@@ -888,13 +888,13 @@ export class Bot {
   }
 
   /**
-   * Syncs the state file with the node and returns the live orders (R2-T1). The bot tracks each
+   * Syncs the state file with the node and returns the live orders (finding R2-T1). The bot tracks each
    * order by the outpoint its own place or amend produced. The indexer only says where to look:
    * an order it does not list, lists at another outpoint, or that has an open question is looked
    * up on the node from the bot's record. An order leaves the state file only when the node finds
    * no unspent output of it under a proven template, and the indexer does not list it or the bot
    * cancelled it. An order of the token on the bot's key that the bot did not place is not
-   * adopted (R3T-2).
+   * adopted (finding R3T-2).
    */
   async reconcile(now) {
     const c = this.cfg;
@@ -906,9 +906,9 @@ export class Bot {
     const check = [];
     const hints = {};
     this.endProven(now);
-    // Proven asks (R5T-1) are looked up a few a cycle, in rotation, the ones listed first.
+    // Proven asks (finding R5T-1) are looked up a few a cycle, in rotation, the ones listed first.
     const look = this.provenSlice(now, new Set(Object.keys(this.state.orders).filter((id) => byId.has(id))));
-    // The indexer's per-order views of the asks it does not list, read at once (R6T-6).
+    // The indexer's per-order views of the asks it does not list, read at once.
     await this.idxAmounts(Object.keys(this.state.orders).filter((id) => {
       const s = this.state.orders[id];
       if (byId.has(id) || !isAsk(s)) return false;
@@ -925,16 +925,16 @@ export class Bot {
       const o = byId.get(id);
       this.learn(s, raw.get(id));
       if (!o) {
-        // A transaction of the bot's own in flight is looked up every cycle: the node settles it (R7T-1).
+        // A transaction of the bot's own in flight is looked up every cycle: the node settles it (finding R7T-1).
         if (s.pending?.kind === 'place' && !due(s.pending) && !s.inflight?.length) continue;
         check.push(id);
         // An ask the list leaves out: the indexer's own view of it may still name its amount, which
-        // the node then checks (R3T-3).
+        // the node then checks (finding R3T-3).
         if (isAsk(s)) hints[id] = this.hintsOf(id);
         continue;
       }
       if (isAsk(s)) hints[id] = this.hintsOf(id, o.amountLeft);
-      // The expiry is the bot's own record; the indexer's flag only fills a gap (T-8).
+      // The expiry is the bot's own record; the indexer's flag only fills a gap.
       if (s.expiresAt == null) s.expired = o.expired;
       const atOwn = s.own?.txid == null || o.txid === s.own.txid;
       if (s.pending && s.pending.kind !== 'cancel') {
@@ -957,7 +957,7 @@ export class Bot {
       if (one) check.push(one[0]);
     }
     // A cancel-replaced record: its replacement is looked up every cycle until the node has held
-    // it, and live on the node it proves that the replace confirmed (R6T-2, R7T-2).
+    // it, and live on the node it proves that the replace confirmed (finding R6T-2).
     const replaced = Object.keys(this.state.orders).filter((id) => !this.state.orders[id].replaceSeen && this.state.orders[this.state.orders[id].replacedBy]);
     for (const id of replaced) if (!check.includes(this.state.orders[id].replacedBy)) check.push(this.state.orders[id].replacedBy);
     if (check.length) {
@@ -968,7 +968,7 @@ export class Bot {
     for (const [id, r] of Object.entries(this.state.recent)) if (now - r.endedAt > 3_600_000) delete this.state.recent[id];
 
     // An order of the token on the bot's key that the bot did not place: anyone can make one, with
-    // any price and amount and no custody (R3T-2). It is not the bot's: it counts toward no cap
+    // any price and amount and no custody (finding R3T-2). It is not the bot's: it counts toward no cap
     // and no self-trade check, and is never planned. Its cancel is tried a few times (it may be a
     // quote of a lost state file), and one alert names the new ones.
     const seen = new Set();
@@ -989,7 +989,7 @@ export class Bot {
     return this.ordersNow();
   }
 
-  /** A few cancels of the orders on the bot's key it did not place, each tried at most FOREIGN_TRIES times (R3T-2). */
+  /** A few cancels of the orders on the bot's key it did not place, each tried at most FOREIGN_TRIES times (finding R3T-2). */
   async cancelForeign(now) {
     const gap = this.cfg.safety.orderVisibleTimeoutSec * 1000;
     const due = Object.entries(this.state.foreign).filter(([, f]) => f.tries < FOREIGN_TRIES && (f.lastTry == null || now - f.lastTry > gap)).slice(0, FOREIGN_PER_CYCLE);
@@ -1013,13 +1013,13 @@ export class Bot {
     const timeout = this.cfg.safety.orderVisibleTimeoutSec * 1000;
     const tag = `${short(id)} (${s.side} L${s.level})`;
     if (r.status === 'live') {
-      // Which state the node holds it at, and what that says of the bot's own transactions on it (R7T-1).
+      // Which state the node holds it at, and what that says of the bot's own transactions on it (finding R7T-1).
       const amend = (s.inflight ?? []).find((e) => e.kind === 'amend' && e.state && sameState(e.state, r.state));
       const back = r.state && !sameState(r.state, s.own?.state) && !amend;
       this.resolveInflight(s, r);
       if (back) {
         // The amend has not landed (yet): the order sits under its state before it. The amend
-        // stays in flight, and its state is still looked up, until the node settles it (R7T-1).
+        // stays in flight, and its state is still looked up, until the node settles it (finding R7T-1).
         const from = (s.inflight ?? []).find((e) => e.kind === 'amend' && sameState(e.from, r.state));
         this.log.info(`${tag}: the amend ${s.pending?.txid ?? from?.txid ?? ''} has not landed; the order is at its earlier terms${from ? ' (the amend is still looked up)' : ''}`);
         s.own.state = r.state;
@@ -1029,7 +1029,7 @@ export class Bot {
         s.expiresAt = from?.fromExpiresAt ?? null; // the earlier expiry (unknown: renewed)
         if (s.pending?.kind === 'amend') s.pending = null;
       } else if (amend && r.state && !sameState(r.state, s.own?.state)) {
-        // An amend the bot had taken for not landed did land (R7T-1): the order is at its terms.
+        // An amend the bot had taken for not landed did land (finding R7T-1): the order is at its terms.
         this.log.info(`${tag}: the amend ${amend.txid ?? ''} landed after all; the order is at its terms`);
         s.own.state = r.state;
         s.price = Number(s.own.state.state?.price ?? s.price);
@@ -1051,8 +1051,8 @@ export class Bot {
       s.stateUnknown = false;
       if (s.replacedBy) {
         // Live at the outpoint its cancel-replace spends: the replace may still confirm, and both
-        // records stay as they are (R7T-1). Live anywhere else: the replace can never land, so the
-        // replacement record is a placement that did not go out, and this order is tracked again (R6T-2).
+        // records stay as they are (finding R7T-1). Live anywhere else: the replace can never land, so the
+        // replacement record is a placement that did not go out, and this order is tracked again (finding R6T-2).
         const n = this.state.orders[s.replacedBy];
         const e = (n?.inflight ?? []).find((x) => x.kind === 'place' && x.input);
         if (!e || r.txid !== e.input) {
@@ -1066,8 +1066,8 @@ export class Bot {
       }
       s.unconfirmed = false;
       if (s.pending?.kind === 'cancel' ? now - s.pending.since > timeout : s.pending) s.pending = null; // an unseen cancel is sent again
-      // A proven ask the node holds live (R5T-1: a proof the indexer forged, or a fill it named
-      // wrong): its level went to a new quote, so it counts again and is cancelled.
+      // A proven ask the node holds live (a proof the indexer forged, or a fill it named
+      // wrong; finding R5T-1): its level went to a new quote, so it counts again and is cancelled.
       if (s.proven) {
         if (!s.proven.liveAt) {
           this.alert('error', 'proven-live', `Order ${tag} was taken as paid in full, but the node holds it live at ${r.txid} (amount left ${r.amountLeft ?? '?'}): it is cancelled through the node; the fills the indexer reported for it were wrong, so check the indexer.`);
@@ -1076,7 +1076,7 @@ export class Bot {
         if (s.pending?.kind !== 'cancel') await this.run1({ kind: 'cancel', id, side: s.side, level: s.level, reason: 'a proven ask the node holds live' });
         return;
       }
-      // A list cut at its page cap may leave an older order out: no proof that the indexer hides it (R4T-3).
+      // A list cut at its page cap may leave an older order out: no proof that the indexer hides it.
       const why = !o ? (this.idx.cut[this.cfg.token.covenantId] ? null : 'does not list it') : o.txid !== r.txid ? `lists it at another outpoint (${o.txid})` : null;
       if (!why || s.pending?.kind === 'cancel') {
         s.idxBad = false;
@@ -1096,7 +1096,7 @@ export class Bot {
         this.paymentsReread = now;
         if (await this.seePayments(now)) cancelled = this.cancelConfirmed(s);
       }
-      // The bot's own transactions on it still in flight (R7T-1): while one is, "not found" says
+      // The bot's own transactions on it still in flight (finding R7T-1): while one is, "not found" says
       // nothing (the node cannot hold a state before its transaction confirms), so nothing ends.
       // A confirmed cancel ends it whatever was in flight: it spent the order.
       if (cancelled) s.inflight = [];
@@ -1119,17 +1119,17 @@ export class Bot {
         }
       }
       // A placement of unknown fate whose transaction shows an output on the node went out: from
-      // now on it is an order like any other (R6T-2).
+      // now on it is an order like any other (finding R6T-2).
       if (s.fate && this.wentOut(s)) {
         this.log.info(`${tag}: the placement whose outcome was unknown went out (the node shows an output of ${s.pending.txid})`);
         s.fate = null;
       }
       // Proof that it ended: no output at a script that never changes (a bid), the bot's own
-      // cancel confirmed on the node (R6T-2), or a placement of unknown fate that neither the node
+      // cancel confirmed on the node (finding R6T-2), or a placement of unknown fate that neither the node
       // nor the indexer shows. An ask the node does not find may sit at an amount the search did
       // not reach (a fill of any amount), so that alone is no proof: it is kept as unresolved
-      // (R3T-3). So is one whose cancel went out but never showed on the node: a fill that landed
-      // first leaves it live (R6T-2); it is looked up, and cancelled again once found.
+      // (finding R3T-3). So is one whose cancel went out but never showed on the node: a fill that landed
+      // first leaves it live (finding R6T-2); it is looked up, and cancelled again once found.
       // A whole-fill ask (minFill = its amount) never moves without the bot: not found at its
       // recorded state(s) is the node's word that it ended (filled in full, cancelled or refunded).
       const whole = r.status === 'gone' && r.verified && this.wholeGone(s);
@@ -1159,7 +1159,7 @@ export class Bot {
         s.proven.liveAt = null;
         return;
       }
-      // Paid in full: the payment is not bound to the ask (another ask's payout serves too, R5T-1),
+      // Paid in full: the payment is not bound to the ask (another ask's payout serves too; finding R5T-1),
       // so the ask is not forgotten. It is kept as proven: its level and cap share are free, it is
       // still looked up and cancelled once found, and it ends on the node's word, 2 h past its
       // expiry, or by the operator.
@@ -1167,7 +1167,7 @@ export class Bot {
       if (proof) {
         const n = Object.values(this.state.orders).filter((x) => x.proven).length;
         if (n < PROVEN_MAX) {
-          // Each output proves one fill once, saved with the state file (R4T-2).
+          // Each output proves one fill once, saved with the state file (finding R4T-2).
           for (const k of proof) this.state.payments[k].usedBy = id;
           s.proven = { at: now, outputs: proof, lookedAt: now, liveAt: null };
           s.unconfirmed = false;
@@ -1205,12 +1205,12 @@ export class Bot {
   ordersNow() {
     return Object.entries(this.state.orders).map(([id, s]) => ({
       // A parked ask (past its expiry, unresolved) gives its level back but stays counted; a proven
-      // one (paid, R5T-1) gives both back until the node finds it live.
-      // A cancel-replaced order (R6T-2) is kept until the node shows the replace; its replacement holds the level.
+      // one (paid; finding R5T-1) gives both back until the node finds it live.
+      // A cancel-replaced order (finding R6T-2) is kept until the node shows the replace; its replacement holds the level.
       id, side: s.side, level: s.parked || s.proven || s.replacedBy ? 1000 + s.level : s.level,
       replaced: !!(s.replacedBy && this.state.orders[s.replacedBy]), price: s.price, quotedFair: s.quotedFair, amountLeft: s.amountLeft ?? s.amount, value: s.value ?? 0,
       proven: !!s.proven && !s.proven.liveAt,
-      // An unresolved order (R3T-3) holds its level and is never amended; a pull still cancels it.
+      // An unresolved order (finding R3T-3) holds its level and is never amended; a pull still cancels it.
       pending: !!s.pending || !!s.unconfirmed || (!!s.proven && !s.proven.liveAt),
       pendingKind: s.pending?.kind ?? (s.unconfirmed ? 'unresolved' : s.proven && !s.proven.liveAt ? 'proven' : null), expiresAt: s.expiresAt ?? null, expired: !!s.expired,
     }));
@@ -1224,7 +1224,7 @@ export class Bot {
       this.state.lastFillId = (await this.idx.fills(this.cfg.token.covenantId, 1))[0]?.id ?? 0;
       return;
     }
-    // Every fill since the last read, up to 1,000 (R4T-5): one missed would leave its ask unproven.
+    // Every fill since the last read, up to 1,000: one missed would leave its ask unproven.
     const { items, complete } = await this.idx.fillsSince(this.cfg.token.covenantId, lastId);
     if (!complete) this.alert('warn', 'fills-missed', `More than ${items.length} fills of the token since the last read: older ones are not recorded, so an ask they filled in full may stay unresolved (check it with mm-bot unresolved).`);
     const fresh = items.filter((f) => f.id > lastId).sort((a, b) => a.id - b.id);
@@ -1232,7 +1232,7 @@ export class Bot {
       const mine = this.state.orders[f.covenant_id] ?? this.state.recent[f.covenant_id];
       if (!mine) continue;
       const amount = Number(f.amount ?? 0);
-      // What the indexer says was filled: a hint for kob recover, which the node checks (R3T-3).
+      // What the indexer says was filled: a hint for kob recover, which the node checks (finding R3T-3).
       if (this.state.orders[f.covenant_id] && amount > 0) {
         mine.filledSeen = (mine.filledSeen ?? 0) + amount;
         // Kept to prove a full fill against the payments the node showed (paidInFull).
@@ -1251,17 +1251,17 @@ export class Bot {
   ownTx(...txids) {
     const ids = txids.flatMap((t) => String(t ?? '').split(',')).filter((t) => /^[0-9a-f]{64}$/.test(t));
     if (!ids.length) return;
-    // Trimmed to OWN_TX_KEEP only by a node read that flagged their outputs as own (R5T-1).
+    // Trimmed to OWN_TX_KEEP only by a node read that flagged their outputs as own (finding R5T-1).
     this.state.ownTx = [...(this.state.ownTx ?? []), ...ids].slice(-(this.nodeOutputs ? OWN_TX_MAX : OWN_TX_KEEP));
     this.sentSince = true;
   }
 
   /**
    * Records what the node shows paid to the bot's address, by output, so that a payment the bot
-   * spends later still counts (R3T-3). One getUtxosByAddresses of its own address, at the start of
+   * spends later still counts (finding R3T-3). One getUtxosByAddresses of its own address, at the start of
    * a cycle, before each placement or amend, and after a cycle that sent. An output keeps the time
    * the node first showed it (`at`) for as long as the node still shows it, so it never comes back
-   * as new (R4T-2). An order whose own outpoint has no read after it yet (`ownAt` null) takes
+   * as new (finding R4T-2). An order whose own outpoint has no read after it yet (`ownAt` null) takes
    * this read's time: what this read first showed may predate it. A failure is logged; nothing is
    * proven then. Returns whether the node answered.
    */
@@ -1284,12 +1284,12 @@ export class Bot {
       shown.add(k);
       pay[k] ??= { txid: u.txid, sompi: u.amount, at: now };
       // An output of the bot's own transaction (its change) is flagged own while its txid is in
-      // ownTx, and keeps the flag: it never counts as a payment later (R5T-1).
+      // ownTx, and keeps the flag: it never counts as a payment later (finding R5T-1).
       if (own.has(u.txid)) pay[k].own = true;
       delete pay[k].goneAt;
     }
     // One not shown is kept for a week after the node last showed it, so that one read that omits
-    // it does not make it new again (R5T-I1); the records of no use yet, at most PAYMENTS_KEEP; the
+    // it does not make it new again; the records of no use yet, at most PAYMENTS_KEEP; the
     // bot's own a day (its txid stays in ownTx longer, so a re-shown one is flagged own again).
     for (const [k, p] of Object.entries(pay)) if (!shown.has(k)) p.goneAt ??= now;
     const gone = Object.entries(pay).filter(([k, p]) => !shown.has(k) && now - p.goneAt < PAYMENT_KEEP_MS);
@@ -1307,7 +1307,7 @@ export class Bot {
    * transaction by one output to the bot (not in one of the bot's own transactions) of at least
    * what the covenant pays the maker, ceil(n x (price - tip) / scale). The output must be one the
    * node first showed after that outpoint was sent (`ownAt`), and one that proved no other fill
-   * (R4T-2): a lying indexer then needs a real payment to the bot, made after the placement or
+   * (finding R4T-2): a lying indexer then needs a real payment to the bot, made after the placement or
    * amend, of the ask's whole proceeds, to make the bot forget it.
    */
   paidInFull(id) {
@@ -1339,8 +1339,8 @@ export class Bot {
   }
 
   /**
-   * The orders kept with no proof that they ended (R3T-3): unresolved, parked past their expiry,
-   * or proven paid but not seen ended on the node (R5T-1).
+   * The orders kept with no proof that they ended (finding R3T-3): unresolved, parked past their expiry,
+   * or proven paid but not seen ended on the node (finding R5T-1).
    */
   unresolvedOrders() {
     return Object.entries(this.state.orders).filter(([, s]) => s.unconfirmed || s.parked || s.proven).map(([id, s]) => ({
@@ -1350,12 +1350,12 @@ export class Bot {
   }
 
   /**
-   * The operator's drop of one unresolved, parked or proven order, after checking it (R4T-5). The
+   * The operator's drop of one unresolved, parked or proven order, after checking it. The
    * node is asked first, from the bot's record and every amount known (plus `amountLeft`, the
    * operator's): an order it shows live, or that it cannot be asked about, is kept. Without
    * `force` an order is kept too when the lookup proves nothing (its template is not proven on the
    * node) or the indexer reported fills of it since its last own outpoint (its amount left may be
-   * one the search did not reach) (R5T-3). A dropped order's record is appended to
+   * one the search did not reach). A dropped order's record is appended to
    * dropped-orders.json, which kob recover reads. Returns { ok, node, message }.
    */
   async operatorDrop(id, { amountLeft = null, force = false } = {}) {
@@ -1364,19 +1364,19 @@ export class Bot {
     if (!s.unconfirmed && !s.parked && !s.proven) return { ok: false, node: null, message: `${short(id)} is not unresolved: the bot tracks it and ends it by itself` };
     const bal = await this.kob.balances(this.cfg.token.covenantId);
     this.maker = bal.maker;
-    // The build that answers now decides whether the whole-fill end applies (R7T-I1, R7T-5).
+    // The build that answers now decides whether the whole-fill end applies.
     await this.readCliVersion();
     const v = await this.idx.order(id).catch(() => null);
     if (v?.amountLeft > 0) s.idxAmount = v.amountLeft;
     const hints = isAsk(s) ? [...new Set([...this.hintsOf(id), ...(Number.isSafeInteger(amountLeft) && amountLeft > 0 ? [amountLeft] : [])])] : [];
     const r = (await this.nodeCheck([id], hints.length ? { [id]: hints } : {})).get(id);
     if (r.status === 'live') return { ok: false, node: r, message: `the node holds ${short(id)} live at ${r.txid} (amount left ${r.amountLeft ?? '?'}): not dropped; cancel it (kob cancel ${id})` };
-    // A record with no state of its own (an older state file, R8T-2) can never be asked about: --force drops it.
+    // A record with no state of its own (an older state file; finding R8T-2) can never be asked about: --force drops it.
     if (r.status === 'unknown' && !(force && !s.own?.state)) return { ok: false, node: r, message: `the node could not be asked about ${short(id)} (${r.why}): not dropped${s.own?.state ? '' : ' (it has no state to look it up by: --force drops it)'}` };
     const what = r.status === 'foreign' ? 'names another maker' : `is not found on the node at the amounts ${hints.join(', ') || '(a bid: its script)'}${isAsk(s) ? ' (the search is not exhaustive)' : ''}`;
     const fills = (s.fills ?? []).filter((f) => f.at == null || s.ownAt == null || f.at > s.ownAt);
     // Without --force an ask is dropped only when the node showed that it ended (its cancel
-    // confirmed) or its record is past the end rule of a proven ask (2 h past its expiry) (R6T-3).
+    // confirmed) or its record is past the end rule of a proven ask (2 h past its expiry).
     const expiry = s.expiresAt ?? (s.proven ? s.proven.at + this.life().lifeMs : null);
     const settled = (r.status === 'gone' && r.verified && (r.spent || this.cancelConfirmed(s) || this.wholeGone(s))) || (expiry != null && Date.now() >= expiry + PROVEN_KEEP_AFTER_EXPIRY_MS);
     const doubt = settled ? null
@@ -1400,7 +1400,7 @@ export class Bot {
     return { ok: true, node: r, message: `${id} ${what}: dropped from state.json. ${warn} Its record is kept in ${this.p.dropped}; to look for it later: kob recover --from ${this.p.dropped} --network ${this.cfg.network} --amount-left ${id}=<amount left> (add --cancel to cancel it once found).` };
   }
 
-  /** Appends a dropped order's record to dropped-orders.json, in the shape kob recover reads (R5T-3). */
+  /** Appends a dropped order's record to dropped-orders.json, in the shape kob recover reads. */
   recordDropped(id, info) {
     const s = this.state.orders[id];
     let doc = { items: [] };
@@ -1427,7 +1427,7 @@ export class Bot {
     const shift = skewShift(tokenValueKas, kasOf(bal.kasFree + mine.bidKas), c.quotes.skew);
     const targets = buildLadder(snap.fair, budgets, q, this.scale, shift);
     // New placements fit inside the side caps less what is on chain already: every tracked order,
-    // including one the indexer does not show, and every placement of unknown outcome (R2-T1).
+    // including one the indexer does not show, and every placement of unknown outcome (finding R2-T1).
     const on = committed(orders, this.state.blind ?? [], this.scale);
     const room = { kas: Math.floor(q.maxBidKas * 1e8) - on.bidKas, tokens: Math.floor(q.maxAskTokens * this.scale) - on.askTokens };
     const free = { kas: Math.max(0, Math.min(room.kas, bal.kasFree - Math.floor(c.quotes.kasReserve * 1e8))), tokens: Math.max(0, Math.min(room.tokens, bal.token.free)) };
@@ -1480,11 +1480,11 @@ export class Bot {
 
   /**
    * The price of the bot's own order on the other side that a placement or an amend would meet
-   * (a buy at or above its lowest ask, a sell at or below its highest bid), else null (T-7).
+   * (a buy at or above its lowest ask, a sell at or below its highest bid), else null.
    */
   crossesOwn(a) {
     if (a.kind !== 'place' && a.kind !== 'amend') return null;
-    // A proven ask (R5T-1) counts until its expiry, or while the node holds it live: it may be live.
+    // A proven ask (finding R5T-1) counts until its expiry, or while the node holds it live: it may be live.
     const now = Date.now();
     const open = (s) => !s.proven || s.proven.liveAt || (s.expiresAt ?? s.proven.at + this.life().lifeMs) > now;
     const other = Object.entries(this.state.orders).filter(([id, s]) => id !== a.id && s.side !== a.side && s.price > 0 && open(s)).map(([, s]) => s.price);
@@ -1494,7 +1494,7 @@ export class Bot {
   }
 
   /**
-   * While placements are refused (R2-T3): a dry run of the first placement due. When it passes, or
+   * While placements are refused: a dry run of the first placement due. When it passes, or
    * none is due, the count clears and the bot resumes by itself.
    */
   async probePlacement(snap, bal, orders) {
@@ -1517,11 +1517,11 @@ export class Bot {
     // Every placement and amend sets the quote's expiry lifeMin ahead (to the second, at or before it on chain).
     const expiresAt = Math.floor((Date.now() + this.life().lifeMs) / 1000) * 1000;
     const gtd = gtdArg(expiresAt);
-    // The payments shown before a new own outpoint never prove its fills (R4T-2): read them first.
+    // The payments shown before a new own outpoint never prove its fills (finding R4T-2): read them first.
     // Without an answer the next read that succeeds stands for the time (ownAt null).
     const sends = (a.kind === 'place' || a.kind === 'amend') && !this.dryRun;
     const ownAt = sends && (await this.seePayments(Date.now())) ? Date.now() : null;
-    // A merge spends the wallet's KAS too: what landed since the last read is recorded first (R6T-1).
+    // A merge spends the wallet's KAS too: what landed since the last read is recorded first (finding R6T-1).
     if (a.kind === 'merge' && !this.dryRun) await this.seePayments(Date.now());
     const r = a.kind === 'place' ? await this.kob.place(tok, a.side, a.amount, a.price, gtd)
       : a.kind === 'amend' ? await this.kob.amend(a.id, a.price, gtd)
@@ -1534,18 +1534,18 @@ export class Bot {
       if (a.id && this.state.orders[a.id]) this.state.orders[a.id].pending = { kind: 'reread', since: Date.now() };
       if (a.kind === 'place' && !this.dryRun) this.placeFailed(a, r, expiresAt);
       // An amend the CLI refused before signing leaves the order at its old price and expiry. A
-      // refusal can last (one stray of any token on the order makes every kob replace refuse,
-      // R8T-1), so after AMEND_REFUSALS in a row the order is cancelled through the node (kob
+      // refusal can last (one stray of any token on the order makes every kob replace refuse;
+      // finding R8T-1), so after AMEND_REFUSALS in a row the order is cancelled through the node (kob
       // recover --cancel, which strays do not block), with one alert, and its level is placed
       // again in the normal way. The CLI names no stable code for the refusal: its text is only
       // shown, never matched.
       const s = this.state.orders[a.id];
       if (a.kind === 'amend' && s && !r.sentFee && !this.dryRun) {
-        // In consecutive cycles only (R9T-5): an old refusal and a passing one are no pattern.
+        // In consecutive cycles only: an old refusal and a passing one are no pattern.
         s.amendRefusals = s.amendRefusedCycle != null && this.cycles - s.amendRefusedCycle <= 1 ? (s.amendRefusals ?? 0) + 1 : 1;
         s.amendRefusedCycle = this.cycles;
         if (s.amendRefusals >= AMEND_REFUSALS) {
-          // One alert, then one a day while it goes on (R9T-6: a cancel can fail too).
+          // One alert, then one a day while it goes on (a cancel can fail too).
           if (s.amendAlertAt == null || Date.now() - s.amendAlertAt > 86_400_000) {
             s.amendAlertAt = Date.now();
             this.alert('warn', 'amend-refused', `Order ${short(a.id)} (${a.side} L${a.level}): the CLI refused its amend ${s.amendRefusals} times (${r.error}); it is cancelled through the node and its level placed again. If that cancel fails too (more units of the order's own custody sent to it than one transaction moves), kob can neither amend nor cancel it: it stays at its terms until it is filled or refunded at its expiry, and nothing is lost.`);
@@ -1555,11 +1555,11 @@ export class Bot {
           return this.run1({ kind: 'cancel', id: a.id, side: a.side, level: a.level, reason: 'its amend is refused' });
         }
       }
-      // A send that may have gone out counts its planned fee toward the daily cap (L25).
+      // A send that may have gone out counts its planned fee toward the daily cap.
       if (r.sentFee && !this.dryRun) {
         addFee(this.state, `${a.kind}-unknown`, r.sentFee);
         this.ownTx(r.doc?.result?.txid ?? r.doc?.transaction?.txid);
-        // An amend that may have gone out is in flight (R7T-1): the state its plan names is
+        // An amend that may have gone out is in flight (finding R7T-1): the state its plan names is
         // looked up beside the order's own until the node settles it. The plan may be the dry
         // run's, not what was sent, so it is not `exact`: only the node finding the order settles
         // it. One whose plan names no in-place state is in flight with no state to look up.
@@ -1582,7 +1582,7 @@ export class Bot {
     const now = Date.now();
     if (a.kind === 'place') {
       const id = r.newIds[0];
-      // The order is tracked from the CLI's own result: its state and outpoint (R2-T1).
+      // The order is tracked from the CLI's own result: its state and outpoint (finding R2-T1).
       const rec = this.track(id, a, r.doc, r.txid, now, expiresAt, { ownAt, pending: { kind: 'place', since: now, txid: r.txid } });
       if (rec) this.noteInflight(rec, { kind: 'place', txid: r.txid, exact: true, expiresAt });
       // The CLI's own plan says whether the ask is whole-fill: one that is not follows the partial-fill rules.
@@ -1598,7 +1598,7 @@ export class Bot {
       if (inPlace) {
         // Until the amend is seen, the order may still sit under its earlier state (own.prev).
         const rep = r.doc?.plan?.replacement;
-        // In flight until the node shows it (R7T-1): its state and the one it spends stay looked up.
+        // In flight until the node shows it (finding R7T-1): its state and the one it spends stay looked up.
         this.noteInflight(s, { kind: 'amend', txid: r.txid, state: rep?.kind ? rep : null, from: s.own?.state ?? null, input: s.own?.txid ?? null, exact: !!rep?.kind, expiresAt, fromExpiresAt: s.expiresAt ?? null });
         s.own = { ...(s.own ?? { tpl: null }), prev: s.own?.state ?? null, state: rep?.kind ? rep : s.own?.state ?? null, txid: r.txid };
         if (/^\d+$/.test(String(r.doc?.plan?.value ?? ''))) s.value = Number(r.doc.plan.value);
@@ -1611,10 +1611,10 @@ export class Bot {
       else {
         // A cancel-replace: the order has a new id. The old record stays, as cancelled, until the
         // node shows the replace (an output of it, or the replacement live): a fill that lands
-        // first leaves the old order live (R6T-2).
+        // first leaves the old order live (finding R6T-2).
         const id = r.newIds[0];
         const rec = this.track(id, { ...s, ...a, amount: s.amountLeft ?? s.amount }, r.doc, r.txid, now, expiresAt, { ownAt, pending: { kind: 'place', since: now, txid: r.txid } });
-        // `input`: the old order's outpoint, which the replace spends (R7T-1).
+        // `input`: the old order's outpoint, which the replace spends (finding R7T-1).
         if (rec) this.noteInflight(rec, { kind: 'place', txid: r.txid, exact: true, expiresAt, input: s.own?.txid ?? null });
         s.replacedBy = rec ? id : null;
         this.noteCancel(s, r.txid, now);
@@ -1628,10 +1628,10 @@ export class Bot {
     return r;
   }
 
-  /** The state-file record of an order the bot placed, from the CLI's plan of it (R2-T1). */
+  /** The state-file record of an order the bot placed, from the CLI's plan of it (finding R2-T1). */
   placed(a, doc, txid, now, expiresAt) {
     // `kob place` names the state in plan.states, `kob replace` in plan.replacement (also for a
-    // cancel-replace: actions.rs:746, R8T-2).
+    // cancel-replace: actions.rs:746; finding R8T-2).
     const st = doc?.plan?.states?.[0] ?? doc?.plan?.replacement;
     const value = Number(doc?.plan?.request?.value ?? doc?.plan?.value ?? 0) || (a.side === 'buy' ? bidCost(a.amount, a.price, this.scale) : 0);
     return { side: a.side, level: a.level, price: a.price, amount: a.amount, ownAmount: a.amount, ownAt: null, quotedFair: a.quotedFair, placedAt: now, expiresAt, amountLeft: a.amount, value,
@@ -1641,7 +1641,7 @@ export class Bot {
 
   /**
    * Records order `id` the bot placed, from the CLI's answer. One the answer names no state of
-   * cannot be looked up on the node, so no record is made of it (R8T-2): like a placement of no
+   * cannot be looked up on the node, so no record is made of it (finding R8T-2): like a placement of no
    * known id, it counts toward the caps for a day, with an alert; an order of the bot's key the
    * indexer lists later is cancelled as one the bot did not place. Returns the record or null.
    */
@@ -1656,7 +1656,7 @@ export class Bot {
   /**
    * A placement that failed. One that may have gone out is tracked under the covenant id its plan
    * names, its outcome unknown until the node says (or, with no id known, counted toward the caps for
-   * a day). A refusal counts toward IDLE/placement (R2-T3).
+   * a day). A refusal counts toward IDLE/placement.
    */
   placeFailed(a, r, expiresAt = null) {
     const now = Date.now();
@@ -1665,7 +1665,7 @@ export class Bot {
       const txid = r.doc?.result?.txid ?? r.doc?.transaction?.txid ?? null;
       const rec = this.track(id, a, r.doc, txid, now, null, { fate: 'unknown', pending: { kind: 'place', since: now, txid } });
       if (!rec) return;
-      // In flight (R7T-1): it ends as "never went out" only once its expiry has passed by 2 h.
+      // In flight (finding R7T-1): it ends as "never went out" only once its expiry has passed by 2 h.
       this.noteInflight(rec, { kind: 'place', txid, exact: false, expiresAt });
       this.alert('warn', 'place-unknown', `A placement (${a.side} L${a.level}) may have gone out (${r.error}); it counts toward the caps as order ${short(id)} until the node says.`);
       return;
@@ -1721,7 +1721,7 @@ export class Bot {
   /**
    * Retired tokens: cancel the bot's orders and merge the returned UTXOs. Never place or amend. At
    * most FOREIGN_PER_CYCLE cancels a cycle in all, and none starts once RETIRED_BUDGET_MS have
-   * gone in this call (R4T-4), so that the next reprice of the live quotes waits for them no longer
+   * gone in this call, so that the next reprice of the live quotes waits for them no longer
    * than that plus one call.
    */
   async retire(bal, stopping) {
@@ -1731,7 +1731,7 @@ export class Bot {
       const r = (this.state.retired[id] ??= { done: false, cancels: {} });
       r.failed ??= {};
       // An order whose cancel failed FOREIGN_TRIES times (one anyone made under the key, with no
-      // custody) is given up, so that it neither repeats every cycle nor holds the clean-up (R3T-2).
+      // custody) is given up, so that it neither repeats every cycle nor holds the clean-up (finding R3T-2).
       const listed = await this.idx.liveOrders(this.maker, id);
       // Only the orders still listed keep a failure count.
       r.failed = Object.fromEntries(Object.entries(r.failed).filter(([oid]) => listed.some((o) => o.id === oid)));

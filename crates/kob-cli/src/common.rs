@@ -466,7 +466,7 @@ pub fn sign_validate_send(
         return Err(format!("input {} needs the signature of {}, not of this key", r.input_index, to_hex(&r.pubkey)));
     }
     // Every signing command passes here: a transaction that breaks the custody rules is never signed,
-    // whichever builder made it (R8FX2-6).
+    // whichever builder made it.
     if let Some(m) = crate::trade::show::custody_issues(built).into_iter().next() {
         return Err(format!("not signed: {m}"));
     }

@@ -85,7 +85,7 @@ pub fn parse_token_amount(raw: &str, t: &TokenUnit, what: &str) -> Result<i64, S
 /// Whether `raw` is an amount in base units: digits, then the literal unit `base`.
 ///
 /// Such an amount reads without the token's decimals. A ticker that ends in "base" (`5XBASE`)
-/// is not one: its amount reads with them (R4D-3).
+/// is not one: its amount reads with them.
 pub fn is_base_units(raw: &str) -> bool {
     let (num, unit) = split_unit(raw);
     !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && unit == "base"

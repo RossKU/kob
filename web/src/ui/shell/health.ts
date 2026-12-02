@@ -58,7 +58,7 @@ export function assessIndexerHealth(i: HealthInput): HealthAssessment {
   // `lag_seconds` is the age of the indexer's verified cursor block. An indexer that sends the field
   // as null does not know that time yet: the lag is unknown, and the DAA lag, which is its node's
   // claim, is not read in its place. Only an older indexer that sends no `lag_seconds` at all is
-  // judged by `lag_daa` (R8B-L1).
+  // judged by `lag_daa`.
   const h0 = !i.error ? i.health : null;
   const sendsSeconds = !!h0 && Object.prototype.hasOwnProperty.call(h0, 'lag_seconds');
   const est = h0 ? (typeof h0.lag_seconds === 'number' ? h0.lag_seconds : !sendsSeconds && typeof h0.lag_daa === 'number' ? h0.lag_daa / 10 : null) : null;

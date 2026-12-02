@@ -66,7 +66,7 @@ pub enum Retirement {
     /// `71a6c32`; the last commit carrying these is `1652c9ac`.
     BidMinFill,
     /// The pre-mainnet re-pin (TPLGEN, 2026-11-25): every order kind, for the native-lane pin, the state-span check
-    /// (audit R10CC-1), the zero borrow guard, refund `amountLeft > 0` and the `MAX_STOP` trail. Retired by `9dc6f0f`;
+    /// (finding R10CC-1), the zero borrow guard, refund `amountLeft > 0` and the `MAX_STOP` trail. Retired by `9dc6f0f`;
     /// the last commit carrying these is `428653bf3`. Their state has the delivery block where the kind has one.
     PreMainnet,
 }
@@ -607,9 +607,9 @@ mod tests {
         assert_eq!(s, want);
     }
 
-    /// Audit 2026-11-23 A3-2: every order template hash any deployment record listed (`data/retired/record-history.tsv`,
+    /// Every order template hash any deployment record listed (`data/retired/record-history.tsv`,
     /// `scripts/record-history.mjs`) is exactly one of: pinned, in the cancel-only table, or classified by hand with its
-    /// evidence (`never-deployed`, or `pre-f1`: the October generations, which the table leaves out by decision). A re-pin
+    /// evidence (`never-deployed`, or `pre-f1`: the October generations, which the table leaves out on purpose). A re-pin
     /// or a retirement that the file does not list, and a hash nobody classified, fail here.
     #[test]
     fn every_recorded_template_is_pinned_cancel_only_or_classified() {

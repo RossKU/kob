@@ -304,7 +304,7 @@ pub fn candidates_under(script: OrderScript, known: &[AnyState], hints: &[i64]) 
     }
     // A mode-1 pair sell changes both: amountLeft by the A it sold, bought by the B it received,
     // at least ceil(sold x price / scale(A)) and a few base units more from rounding over several
-    // fills (R2A-1).
+    // fills (finding R2A-1).
     for s in known {
         for h in hints {
             for b in pair_sell_boughts(s, *h) {
@@ -315,7 +315,7 @@ pub fn candidates_under(script: OrderScript, known: &[AnyState], hints: &[i64]) 
         }
     }
     // A buy that keeps an amount left changes more than it: a mode-1 stop-buy also its bought
-    // amount, and its arming fill `armed`; a pair buy its B escrow (R3A-1).
+    // amount, and its arming fill `armed`; a pair buy its B escrow (finding R3A-1).
     for s in known {
         for h in hints {
             for c in buy_fill_states(s, *h) {
@@ -383,7 +383,7 @@ fn pair_sell_boughts(s: &AnyState, left: i64) -> Vec<i64> {
 }
 
 /// The states a buy `s` with an amount left can hold once `left` is left, beyond the amount
-/// itself, as its contract writes a fill (R3A-1):
+/// itself, as its contract writes a fill (finding R3A-1):
 /// - a mode-1 `KobCondBid`: `bought + n`, with `armed` as it was or 1 (an unarmed stop leg arms in
 ///   its own fill; an armed band's origin is a DAA the search cannot know);
 /// - a `KobPair` or `KobCondPair` bid: its B escrow `custody - floor(n x p / scale(A))` at each price
@@ -489,7 +489,7 @@ pub fn custody_target(state: &AnyState, covenant_id: [u8; 32]) -> Result<Option<
 /// prefund. Each custody's whole state, its extension commitment included, is the one the order's
 /// own state pins (`AnyState::custody_ext`), never what an indexer view or a file names: a unit of
 /// another class owned by the order is a stray, and a cancel that spent it as the custody would
-/// strand the real one for ever (R8F3c-1).
+/// strand the real one for ever (finding R8F3c-1).
 pub fn custody_targets(state: &AnyState, covenant_id: [u8; 32]) -> Result<Vec<CustodyTarget>, String> {
     let parts: Vec<CustodyPart> = match state {
         s if s.is_pair() => {
@@ -674,8 +674,8 @@ fn prepare(e: Entry, maker: Option<[u8; 32]>, hints: &[(Option<[u8; 32]>, String
     };
     // Every known state must be the same order: kind, maker and token.
     known.retain(|s| s.template_id() == first.template_id() && s.maker() == first.maker() && s.token_cov_id() == first.token_cov_id());
-    // An unbound curve's first fill writes its token (its custody's covenant id) into the state
-    // (R3A-2). With the token the file names, its bound states come first: they are the later ones.
+    // An unbound curve's first fill writes its token (its custody's covenant id) into the state.
+    // With the token the file names, its bound states come first: they are the later ones.
     if let Some(t) = e.token {
         let bound: Vec<AnyState> = known
             .iter()
@@ -773,7 +773,7 @@ pub fn search(
         };
         targets.push(t);
     }
-    // A mode-1 order's bought-custody, from its state: a cancel must move it (R3A-1).
+    // A mode-1 order's bought-custody, from its state: a cancel must move it (finding R3A-1).
     let mut boughts: Vec<Option<CustodyTarget>> = vec![];
     for f in found.iter_mut() {
         let b = match &f.live {
@@ -925,14 +925,14 @@ fn cancel_one(f: &Found, signer: &Signer, a: &Args) -> Result<Value, String> {
         Custody::Missing(_) => return Err("the B prefund custody was not found on the node: not cancelled".into()),
         Custody::Unknown(why) => return Err(format!("prefund custody {why}: not cancelled")),
     };
-    // A collected order's bought tokens go to the maker with the cancel (R3A-1).
+    // A collected order's bought tokens go to the maker with the cancel (finding R3A-1).
     let bought: Vec<TokenUtxo> = match &f.bought {
         Custody::None => vec![],
         Custody::Verified(c, st) => vec![TokenUtxo { utxo: utxo_of(c), state: st.clone() }],
         Custody::Missing(_) => return Err("the bought-custody was not found on the node: not cancelled".into()),
         Custody::Unknown(why) => return Err(format!("bought-custody {why}: not cancelled")),
     };
-    // R9T-6: twins within the token inputs one transaction takes, as `kob cancel` caps them; the rest stay with the
+    // Twins within the token inputs one transaction takes, as `kob cancel` caps them; the rest stay with the
     // ended covenant id and are said, so that nothing an outsider sends stops a node-only cancel.
     let (twins, twins_left) = cap_twins(
         state,
@@ -969,7 +969,7 @@ fn cancel_one(f: &Found, signer: &Signer, a: &Args) -> Result<Value, String> {
         // The same rule as every other submitting command: `--yes`, or a terminal asks, else
         // nothing is signed.
         if crate::trade::opts::would_ask(a.yes) {
-            // what is signed, decoded as every other signing command shows it, with its fee (R8F3-2)
+            // what is signed, decoded as every other signing command shows it, with its fee
             let units = crate::trade::show::Units::new();
             for l in crate::trade::show::lines(&crate::trade::show::decode(&built, &signer.pubkey, &units), &units, &built.tx.id) {
                 eprintln!("  {l}");
@@ -982,7 +982,7 @@ fn cancel_one(f: &Found, signer: &Signer, a: &Args) -> Result<Value, String> {
                     Funding::Key(k) => format!("the maker's UTXO {}", outpoint_str(&k.utxo.transaction_id, k.utxo.index)),
                 }
             );
-            // the node cannot list strays by script, so the ones it does not know of end with the order (R8FX-4)
+            // the node cannot list strays by script, so the ones it does not know of end with the order
             if twins_left > 0 {
                 eprintln!("  note: {twins_left} UTXO(s) of exactly a custody's state are more than one transaction takes: they stay owned by the ended covenant id and are lost");
             }
@@ -1009,7 +1009,7 @@ fn cancel_one(f: &Found, signer: &Signer, a: &Args) -> Result<Value, String> {
 }
 
 /// The custody twins a cancel takes: per token, at most the program's token inputs of one transaction (for the order's
-/// own family also its cap) less the custodies of that token; the count left is returned (R9T-6).
+/// own family also its cap) less the custodies of that token; the count left is returned.
 fn cap_twins(state: &AnyState, held: &[TokenUtxo], twins: &[TokenUtxo]) -> (Vec<TokenUtxo>, usize) {
     let cap = |token: [u8; 32]| -> usize {
         let hash = match state.pair_tokens() {

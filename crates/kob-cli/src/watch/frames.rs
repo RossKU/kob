@@ -24,7 +24,7 @@ pub fn clock(unix_secs: u64) -> String {
     format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
 }
 
-/// A string field of a frame: the executor's words, through the one sanitiser (R8F3c-2).
+/// A string field of a frame: the executor's words, through the one sanitiser (finding R8F3c-2).
 fn text(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).map(crate::text::clean)
 }

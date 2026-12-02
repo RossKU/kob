@@ -390,8 +390,8 @@ async fn small_node_calls_overlap_on_their_own_connections() {
     server.abort();
 }
 
-/// R2C-M5: a window request that names no limit of its own (every window but the prefetch's) takes at most
-/// `WINDOW_MAX_BYTES`, not the 1 GiB the client takes at all. The node here announces a 300 MiB frame and sends none
+/// A window request that names no limit of its own (every window but the prefetch's) takes at most
+/// `WINDOW_MAX_BYTES`, not the 1 GiB the client takes at all (finding R2C-M5). The node here announces a 300 MiB frame and sends none
 /// of it: the client refuses it from the frame header alone.
 #[tokio::test]
 async fn a_window_without_its_own_limit_refuses_an_answer_above_the_window_bound() {

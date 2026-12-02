@@ -177,7 +177,7 @@ pub enum LogOp {
     },
     /// The store's history begins at this DAA score: a start other than at the pruning point, or a
     /// rebase past unread chain (the `meta` key `history_from_daa`, which only moves forward). A
-    /// replay keeps it so (R3C2-4). Op code 8: a build before it skips the frame.
+    /// replay keeps it so. Op code 8: a build before it skips the frame.
     HistoryFrom { daa: u64 },
 }
 

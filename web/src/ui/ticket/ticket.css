@@ -13,7 +13,7 @@
    over the form; no room when there is none. A submitted order is a card of the notifications, not a line here */
 .tk-status { max-height: 3rem; overflow-y: auto; overflow-x: hidden; font-size: 0.85rem; line-height: 1.12rem; }
 .tk-status .send { padding: 2px 8px; font-size: inherit; }
-/* why a click stopped is the red toast's (founder 2026-11-18): the stopped line is kept hidden, and takes no room */
+/* why a click stopped is the red toast's: the stopped line is kept hidden, and takes no room */
 .tk-status:empty, .tk-status:has(> .send-stopped:only-child), .tk-reason:empty { display: none; }
 .tk-plain { padding: 14px var(--gutter); }
 /* the Buy | Sell row: the segmented control and, at its right end, the field help's "?" (the ticket has no title row) */
@@ -31,7 +31,7 @@
 /* once when the order entered turns dust (dust-hint.ts): the confirmation's price flash (send.css), two names so the next one restarts */
 .tk-help-toggle.tk-flash-0 { animation: send-flash-0 1.2s ease-out; }
 .tk-help-toggle.tk-flash-1 { animation: send-flash-1 1.2s ease-out; }
-/* a finger: the "?" is a 34 px target on a coarse pointer (review M-11), the height of the Buy | Sell row's segments */
+/* a finger: the "?" is a 34 px target on a coarse pointer, the height of the Buy | Sell row's segments */
 @media (pointer: coarse) { .tk-help-toggle { width: 34px; height: 34px; } }
 /* the "Calculating..." indicator: an overlay at the right end of the Order type label row, so it never changes the layout of the ticket */
 .tk-typefield { position: relative; }

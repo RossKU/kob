@@ -74,7 +74,7 @@ pub mod api {
         build::check_releases_held(&s, cov, &t).map_err(|e| e.to_string())
     }
     /// The genesis covenant id of a group of outputs authorised by the input spending `txid:index`
-    /// (`payload::genesis_covenant_id`, R9FB2-1). `outputs` is a JSON array of
+    /// (`payload::genesis_covenant_id`, finding R9FB2-1). `outputs` is a JSON array of
     /// `{"index": n, "value": "sompi", "scriptPublicKey": "hex"}`; the answer is the id in hex. An output said to
     /// continue covenant `id` whose binding equals this id is a genesis: it does not continue it.
     pub fn genesis_covenant_id(txid: &str, index: u32, outputs: &str) -> R<String> {
@@ -1325,7 +1325,7 @@ pub fn held_custodies(state: &str, order_cov: &str) -> Result<String, JsError> {
 
 /// Checks that a spend ending an order (its token inputs, JSON `TokenUtxo`s) releases everything the
 /// order's state holds, each by its whole state; throws what is left behind.
-/// The genesis covenant id of a group of outputs (R9FB2-1): see `api::genesis_covenant_id`.
+/// The genesis covenant id of a group of outputs (finding R9FB2-1): see `api::genesis_covenant_id`.
 #[wasm_bindgen(js_name = genesisCovenantId)]
 pub fn genesis_covenant_id(txid: &str, index: u32, outputs: &str) -> Result<String, JsError> {
     js(api::genesis_covenant_id(txid, index, outputs))

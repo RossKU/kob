@@ -48,11 +48,11 @@ pub enum DbError {
     #[error("{0}")]
     Invalid(String),
     /// An API client's read waited [`CLIENT_WAIT`] for one of its own lane permits, which its other reads hold. The API
-    /// answers `503 overloaded` to that client (R4C2-1).
+    /// answers `503 overloaded` to that client (finding R4C2-1).
     #[error("too many reads of this client in flight")]
     Overloaded,
     /// A public API read ran past its budget of work ([`READ_BUDGET_STEPS`], [`READ_BUDGET_WALL`]) and was stopped. The API
-    /// answers `503 read_budget` to that request only (R7, A).
+    /// answers `503 read_budget` to that request only.
     #[error("the read ran past its budget of work")]
     ReadBudget,
 }
@@ -278,12 +278,12 @@ fn migrate(conn: &Connection) -> DbResult<()> {
         tracing::info!(orders = n, "indexed the live KAS books once (kept by triggers from now on)");
     }
     // The windows of rows an older build wrote (or the fill above), and of every row when the rules
-    // behind them changed (R5C2-4), are set before anything reads. The listing minimum is the one the
+    // behind them changed, are set before anything reads. The listing minimum is the one the
     // store last ran with; the writer's first commit applies its own.
     if let Some(n) = super::pair_volume::backfill(conn)? {
         tracing::info!(minutes = n, "built the pair volume of the existing pair fills once (kept by triggers from now on)");
     }
-    // One transaction: outside one, every row's update is a commit and a disk sync (R5F-2).
+    // One transaction: outside one, every row's update is a commit and a disk sync.
     let daa = super::book::cursor_daa(conn)?.min(i64::MAX as u64) as i64;
     let tx = conn.unchecked_transaction()?;
     let recreated = refresh_schema_objects(&tx)?;
@@ -340,7 +340,7 @@ pub fn backfill_counters(conn: &Connection) -> DbResult<bool> {
     Ok(true)
 }
 
-/// Fills `book_live` and `pair_live` (schema.sql, R4C2-2) once, for a store whose rows were written
+/// Fills `book_live` and `pair_live` (schema.sql, finding R4C2-2) once, for a store whose rows were written
 /// without their triggers.
 ///
 /// It is one pass over the live orders (`order_state_status`), at the first open of this build. It
@@ -372,7 +372,7 @@ pub fn backfill_book_live(conn: &Connection) -> DbResult<Option<usize>> {
     Ok(Some(n))
 }
 
-/// Fills `kcc23_auto_live` (schema.sql, R4C2-6) once: the automatic locks whose locked output is an
+/// Fills `kcc23_auto_live` (schema.sql) once: the automatic locks whose locked output is an
 /// unspent holding. It does nothing (`None`) once done (`meta.kcc23_auto_live`).
 pub fn backfill_auto_live(conn: &Connection) -> DbResult<Option<usize>> {
     if meta_get(conn, "kcc23_auto_live")?.is_some() {
@@ -400,7 +400,7 @@ fn unix_now() -> Option<i64> {
 const OPEN_AT: &str = "CASE WHEN ok = 0 THEN 3 WHEN deadline IS NOT NULL AND deadline <= ?2 THEN 4 WHEN open_from > ?1 THEN 0 \
                        WHEN closed_from <= ?1 THEN 2 ELSE 1 END";
 
-/// Keeps the fillable windows of `book_live` and `pair_live` (schema.sql, R4C2-2) at DAA `daa`
+/// Keeps the fillable windows of `book_live` and `pair_live` (schema.sql, finding R4C2-2) at DAA `daa`
 /// and the wall clock `unix`. The writer runs it in every commit (`ingest::commit_batch`).
 ///
 /// - A row the triggers wrote or sent back (`ok` NULL: a new state, custody or flag) gets its
@@ -421,7 +421,7 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for id in ids {
-            // A row whose decision panics is not open, is counted, and the commit goes on (R7C2a-I2).
+            // A row whose decision panics is not open, is counted, and the commit goes on.
             let decided = crate::indexer::processor::guarded(|| {
                 if table == "book_live" {
                     super::reads::book_window(conn, id, dust / 2, daa)
@@ -441,7 +441,7 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
                 conn.prepare_cached(&format!("DELETE FROM {table} WHERE order_id = ?1"))?.execute([id])?;
                 continue;
             };
-            // What the reads take of the row without decoding its state (R5C2-6).
+            // What the reads take of the row without decoding its state.
             let extra = if table == "book_live" {
                 ", auction = ?8, key = COALESCE(?9, key), levels = ?10, offer = ?11, take_min = ?12, pay_floor = ?13"
             } else {
@@ -501,7 +501,7 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
             "open = 1 AND deadline <= ?2",
             "open = 1 AND open_from > ?1",
             "open = 2 AND closed_from > ?1",
-            // a host clock that jumped ahead and came back (R5C2-I4)
+            // a host clock that jumped ahead and came back
             "open = 4 AND deadline > ?2",
         ] {
             conn.prepare_cached(&format!("UPDATE {table} SET open = {OPEN_AT} WHERE {cand}"))?
@@ -513,23 +513,22 @@ pub fn maintain_live_books(conn: &Connection, daa: i64, unix: Option<i64>) -> Db
 
 /// The version of the rules behind `book_live.ok` / `pair_live.ok` and the book class
 /// (`reads::book_window`, `pairs::pair_window_of`). Bump it whenever they change: a store whose rows
-/// an older rule set decided recomputes them all at its next open or commit ([`ensure_book_rules`],
-/// R5C2-4).
+/// an older rule set decided recomputes them all at its next open or commit ([`ensure_book_rules`]).
 ///
-/// 2: what one fill can take (R5A-1, R5A-2) and the dust class (R5C2-1). 3: the columns the reads take
-/// instead of decoding states (`book_live.levels`, the `pair_live` spec, R5C2-6). 4: every kind by the matcher's own
+/// 2: what one fill can take (finding R5A-1) and the dust class (finding R5C2-1). 3: the columns the reads take
+/// instead of decoding states (`book_live.levels`, the `pair_live` spec). 4: every kind by the matcher's own
 /// candidate rules and KIP-9 (`book_live.offer`), an auction at its least favourable quote, dust below half the
-/// listing minimum (R6C2a-1, R6C2a-2, R6C2a-I2). 5: the least of both ends of the window (R7C2a-1, R7C2a-3), a curve ranked
-/// and shown by its smallest valid fill (`book_live.take_min`, R7C2a-2). 6: a curve's `levels` count the sequence of its
-/// successive smallest fills, its whole depth (R8).
+/// listing minimum (findings R6C2a-1, R6C2a-2). 5: the least of both ends of the window (findings R7C2a-1, R7C2a-3), a curve ranked
+/// and shown by its smallest valid fill (`book_live.take_min`, finding R7C2a-2). 6: a curve's `levels` count the sequence of its
+/// successive smallest fills, its whole depth.
 /// 7: a curve's smallest valid fill is the smallest its rules accept (the whole rest when KIP-9 leaves no partial fill:
-/// R8C2a-1).
+/// finding R8C2a-1).
 /// 8: KOB state is created only by native-lane transactions; an order spent on a user lane is closed (R9-K,
 /// `docs/spec/indexer-lanes.md`). The rows are decided again so that no live row reflects a user-lane continuation.
 /// 9: what one fill can take is bounded by KIP-9 over the WHOLE fill (the builder's own `output_storage_mass` of every
 /// output it builds, with the operator's outputs), not by each output alone; a curve's later steps use its least partial
 /// payout (`book_live.pay_floor`); a bid's ending fill follows the refund split (a remainder of 1 KAS or more goes back to
-/// its maker and the delivery keeps only its carrier, R9C2a-1). A store decided under 8 gains the column and decides every
+/// its maker and the delivery keeps only its carrier, finding R9C2a-1). A store decided under 8 gains the column and decides every
 /// row again at its first open.
 pub const BOOK_RULES_VERSION: u32 = 9;
 
@@ -556,9 +555,9 @@ fn ensure_live_columns(conn: &Connection) -> DbResult<()> {
 }
 
 /// The KAS locked in live order UTXOs, kept in `counters` (`kas_locked`) by triggers on `order_utxos`, so
-/// `/v1/stats?since=` reads one row instead of summing every live UTXO (R7C2b-3). Recounted at every open from the live
+/// `/v1/stats?since=` reads one row instead of summing every live UTXO. Recounted at every open from the live
 /// UTXOs (one range of `order_utxos_spent`): no marker of "counted" is trusted, so a store an older build wrote to after
-/// this one (whose triggers it lacked) is right again at the next open (R8C2b-I4).
+/// this one (whose triggers it lacked) is right again at the next open.
 fn ensure_kas_locked(conn: &Connection) -> DbResult<()> {
     let live = |r: &str| format!("CASE WHEN {r}.spent_block IS NULL THEN COALESCE({r}.value, 0) ELSE 0 END");
     let add = |e: String| {
@@ -581,7 +580,7 @@ fn ensure_kas_locked(conn: &Connection) -> DbResult<()> {
 }
 
 /// The actors of each kind of all time, kept in `counters` (`actors:1` makers, `actors:2` executors) by triggers on
-/// `actors`, so the all-time `/v1/stats` reads two rows instead of counting the table (R8C2b-4). Recounted at every
+/// `actors`, so the all-time `/v1/stats` reads two rows instead of counting the table. Recounted at every
 /// open (no marker is trusted).
 pub(crate) fn ensure_actor_counts(conn: &Connection) -> DbResult<()> {
     let bump = |kind: &str, d: &str| {
@@ -606,7 +605,7 @@ pub(crate) fn ensure_actor_counts(conn: &Connection) -> DbResult<()> {
 /// one fill's buying power at its price). Kept by triggers on `book_live` in the transaction of every write, and
 /// recounted at every open (no marker is trusted). The token list ranks the tokens the chain proves by it
 /// (`reads::token_page`), so a place on its first page is held by KAS at risk of being taken, never by age or by the
-/// number of placements (R9C2b-2 follow-up).
+/// number of placements (follow-up of finding R9C2b-2).
 pub(crate) fn ensure_token_presence(conn: &Connection) -> DbResult<()> {
     let value = |r: &str| {
         format!(
@@ -645,14 +644,14 @@ pub(crate) fn ensure_token_presence(conn: &Connection) -> DbResult<()> {
 
 /// Whether a fill (the row `e`, written `NEW` in a trigger and `order_events` in an update: a trigger takes no alias)
 /// makes a price: a positive amount at a price on a side, not a take its own maker's key paid for. Never NULL (a NULL
-/// side is 0, not "unknown", so the row leaves `order_events_unpriced`: R8C2b-I4).
+/// side is 0, not "unknown", so the row leaves `order_events_unpriced`).
 const PRICED_EXPR: &str =
     "COALESCE((e.amount IS NOT NULL AND e.amount > 0 AND e.price IS NOT NULL AND e.side IN (1, 2) AND NOT EXISTS \
     (SELECT 1 FROM scripts sc JOIN orders o ON o.id = e.order_id WHERE sc.id = e.executor_id AND length(sc.spk) = 36 \
      AND substr(sc.spk, 1, 3) = x'000020' AND substr(sc.spk, 36, 1) = x'ac' \
      AND substr(sc.spk, 4, 32) = (SELECT mk.h FROM ids mk WHERE mk.id = o.maker_id))), 0)";
 
-/// The stored "priced" flag of every fill (R7C2b-1): the column (an earlier store gains it), the triggers that set it at
+/// The stored "priced" flag of every fill (finding R7C2b-1): the column (an earlier store gains it), the triggers that set it at
 /// every write of a fill, its two partial indexes, and once the flag of the fills an earlier build wrote. Returns the
 /// fills it marked now.
 pub(crate) fn ensure_priced_fills(conn: &Connection) -> DbResult<usize> {
@@ -663,7 +662,7 @@ pub(crate) fn ensure_priced_fills(conn: &Connection) -> DbResult<usize> {
     let set = format!("UPDATE order_events SET priced = {} WHERE id = NEW.id;", PRICED_EXPR.replace("e.", "NEW."));
     // The triggers are this build's whatever an earlier build created under the same names (`IF NOT EXISTS` keeps an
     // older body): they are recreated at every open. `order_events_priced_tx` serves the cross check of
-    // `market::NEWEST_PRICED`: one seek of a transaction's priced fills, not every fill of a block time (R8C2b-3).
+    // `market::NEWEST_PRICED`: one seek of a transaction's priced fills, not every fill of a block time.
     conn.execute_batch("DROP TRIGGER IF EXISTS order_events_priced_ins; DROP TRIGGER IF EXISTS order_events_priced_upd;")?;
     conn.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS order_events_priced ON order_events (token_id, id) WHERE kind = 'fill' AND priced = 1; \
@@ -677,8 +676,8 @@ pub(crate) fn ensure_priced_fills(conn: &Connection) -> DbResult<usize> {
         set
     ))?;
     // Every fill without its flag gets it, at every open, whatever wrote the row (a migration or a compaction copies the
-    // rows without it, an import, a store whose meta came from elsewhere): no marker of "done" is trusted, the rows are
-    // (R8). With none left it is one probe of `order_events_unpriced`.
+    // rows without it, an import, a store whose meta came from elsewhere): no marker of "done" is trusted, only the rows are.
+    // With none left it is one probe of `order_events_unpriced`.
     let n = conn.execute(
         &format!(
             "UPDATE order_events SET priced = {} WHERE id IN (SELECT id FROM order_events INDEXED BY order_events_unpriced WHERE kind = 'fill' AND priced IS NULL)",
@@ -1128,14 +1127,14 @@ pub fn meta_set(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<(
     Ok(())
 }
 
-/// Most SQLite VM steps one public API request may run, over all its statements on the read pool (R7, A). A shared
+/// Most SQLite VM steps one public API request may run, over all its statements on the read pool. A shared
 /// computation of the response cache (one per key and data generation) has a budget of its own. About 5 times the
 /// largest honest worst case measured (`docs/ops/api-bounds.md`: a lean store's chart, 1.4 million steps), so an honest
 /// answer never meets it; a read an attacker's rows made larger stops there, whatever its plan.
 pub const READ_BUDGET_STEPS: u64 = 5_000_000;
 
 /// Longest wall time one public API request (or one shared computation) may spend on its reads, the Rust work between
-/// its statements included: checked at every [`READ_BUDGET_TICK`] VM steps and when each read ends (R7, A).
+/// its statements included: checked at every [`READ_BUDGET_TICK`] VM steps and when each read ends.
 pub const READ_BUDGET_WALL: std::time::Duration = std::time::Duration::from_millis(1_500);
 
 /// The VM steps between two checks of the budget (`sqlite3_progress_handler`).
@@ -1172,7 +1171,7 @@ thread_local! {
 
 /// The VM steps the read on this thread has spent so far (its request's, in the read pool), or `None` outside a budgeted
 /// read. A read that is a list of what outsiders write checks it between rows, to stop at a budget of its own and say
-/// `truncated` before the request's budget fails it whole (R9C2b-1, `reads::OPEN_LIST_STEPS_MAX`).
+/// `truncated` before the request's budget fails it whole (`reads::OPEN_LIST_STEPS_MAX`, finding R9C2b-1).
 pub fn steps_spent() -> Option<u64> {
     STEP_METER.with(|m| m.borrow().as_ref().map(|f| f()))
 }
@@ -1233,7 +1232,7 @@ pub struct ReadPool {
     inner: Arc<PoolInner>,
 }
 
-/// Reads one API client may have on the light lane at once, waiting or running (R3C2-1).
+/// Reads one API client may have on the light lane at once, waiting or running (finding R3C2-1).
 pub const CLIENT_LIGHT_READS: usize = 1;
 /// Reads one API client may have on the heavy lane at once, waiting or running: two of its
 /// `read_pool_size` (4) connections at most.
@@ -1243,13 +1242,13 @@ pub const CLIENT_HEAVY_READS: usize = 2;
 /// A request past them waits for one of its client's own ([`CLIENT_QUEUE_WAIT`], at most [`CLIENT_QUEUED`] waiting) and
 /// holds no server permit while it waits. So it takes 32 client keys (IPv4 addresses, or IPv6 /48 sites,
 /// [`CLIENT_SITE_IN_FLIGHT`]) that each keep 8 requests in flight to fill the server's `max_concurrent_requests` (256),
-/// however long they wait. `/v1/health` is outside that cap (R4C2-1).
+/// however long they wait. `/v1/health` is outside that cap (finding R4C2-1).
 pub const CLIENT_IN_FLIGHT: usize = 8;
 /// Requests the IPv6 /64s of one site (`ipv6_site_prefix_bits`, a /48) may have in flight together. The /64s of one
-/// allocation cost nothing to rotate through, so the site is the key that costs an attacker something (R4C2-1).
+/// allocation cost nothing to rotate through, so the site is the key that costs an attacker something (finding R4C2-1).
 pub const CLIENT_SITE_IN_FLIGHT: usize = 32;
 /// Longest a request past its client's [`CLIENT_IN_FLIGHT`] waits for one of them (and for its site's, the same), holding
-/// no server permit. One honest page sends 12 to 20 reads at once (R5B-L1); the 20th waits for 12 to end, about 6
+/// no server permit. One honest page sends 12 to 20 reads at once (finding R5B-L1); the 20th waits for 12 to end, about 6
 /// heavy reads in turn on the client's 2 heavy permits: 6 x 70 ms (the slowest common read, `/v1/stats`, on the TN10 soak
 /// copy, `docs/ops/indexer.md` 5.5) is 0.4 s, so 2 s leaves room for a cold cache. Past it: `503 overloaded`.
 pub const CLIENT_QUEUE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1272,7 +1271,7 @@ pub const CLIENT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The API guard runs each request in [`CLIENT_LANES`] scope, and [`ReadPool`] takes the client's
 /// permit of a lane before the lane's own. A client's extra reads then wait on its own permits, not
 /// in the lane's queue, so each client has at most one place in that queue and the lanes are shared
-/// in turn however many requests one client sends (R3C2-1).
+/// in turn however many requests one client sends (finding R3C2-1).
 pub struct ClientLanes {
     pub(crate) light: Arc<Semaphore>,
     pub(crate) heavy: Arc<Semaphore>,
@@ -1324,7 +1323,7 @@ pub async fn queued_permit(
 /// [`CLIENT_WAIT`]. `None` outside a client's request.
 ///
 /// A response the cache shares takes it before its computation starts and moves it into the computation, so the others
-/// who ask for the same key never wait for this client's own queue (R4C2-3).
+/// who ask for the same key never wait for this client's own queue (finding R4C2-3).
 pub async fn client_permit(light: bool) -> DbResult<Option<tokio::sync::OwnedSemaphorePermit>> {
     let Ok(c) = CLIENT_LANES.try_with(|c| if light { c.light.clone() } else { c.heavy.clone() }) else { return Ok(None) };
     match tokio::time::timeout(CLIENT_WAIT, c.acquire_owned()).await {
@@ -1454,7 +1453,7 @@ impl ReadPool {
         // would run dry and the bound on concurrent reads would not hold.
         let permit = permits.clone().acquire_owned().await.map_err(|_| DbError::Invalid("read pool closed".into()))?;
         let inner = self.inner.clone();
-        // Every statement of every read of the pool runs under the budget of its request (R7, A): the pool serves the
+        // Every statement of every read of the pool runs under the budget of its request: the pool serves the
         // public API only (the writer, the executor and the follower read their own connections).
         let budget = READ_BUDGET.try_with(Arc::clone).unwrap_or_else(|_| ReadBudget::new());
         let cancel = Arc::new(Cancel::default());

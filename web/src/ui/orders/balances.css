@@ -88,7 +88,7 @@
 .pf-embed-actions { display: flex; align-items: center; gap: 8px 12px; padding: 4px 0; flex: none; white-space: nowrap; }
 .pf-scope .segmented button { font-size: 0.82rem; white-space: nowrap; }
 @container pf (max-width: 759px) { .pf-scope { margin-left: 0; } .pf-scope + .pf-rows { margin-left: auto; } }
-/* a phone's market panel (founder 2026-11-12): "This market | All markets" and the rows per page are ONE line under the tabs at 360 to 430 px: the "Rows" word goes (the group is still named
+/* a phone's market panel: "This market | All markets" and the rows per page are ONE line under the tabs at 360 to 430 px: the "Rows" word goes (the group is still named
    "Rows per page" by its aria-label) and the segments take a tighter side padding (6 px) and the line a 8 px gap, which leaves 30 px or more spare at 360 px with Segoe UI / Roboto; "All in Portfolio" (and Cancel all / Export) stay at the right end of that line where they fit, else on a line of their own, right-aligned */
 @container pf (max-width: 559px) {
   .market-orders .pf-scope .segmented button, .market-orders .pf-rows .segmented button { padding-inline: 6px; }
@@ -104,7 +104,7 @@
 .ord-check input[type='checkbox'] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--primary); }
 .ord-check { cursor: pointer; }
 
-/* finger targets (review M-11): 32 px at the least, 44 px where the row has the room */
+/* finger targets: 32 px at the least, 44 px where the row has the room */
 @media (pointer: coarse) {
   .ord-check { min-height: 44px; align-items: center; }
   .pf-scope .segmented button { min-height: 40px; }

@@ -413,7 +413,7 @@ export function useSend(): Sender {
         if ('blocked' in again) return stopped({ phase: 'blocked', ...again.blocked });
         // An external wallet signs the re-timed copy only once the app has compared its decoding with
         // the one the user confirmed: the same or better goes on, anything worse shows the table
-        // again before the wallet is asked, as at a late Continue (R8F2-L1). The private-key signer
+        // again before the wallet is asked, as at a late Continue. The private-key signer
         // applies the same rule itself.
         if ((w.adapter!.id !== 'local-key' || again.job.built.sign.length === 0) && !again.job.preconfirmed) {
           const confirmed = await confirmInApp(id, { ...again.job, retimed: true }, again.decoded);

@@ -75,7 +75,7 @@ const kobStableMapRefs = (): Plugin => ({
   },
 });
 
-// The registry table the signer frame pins (src/signer/table.ts, audit 2026-10-30 G7): the covenant id, ticker and decimals of the tokens of
+// The registry table the signer frame pins (src/signer/table.ts, AUDIT-2026-10, section 16): the covenant id, ticker and decimals of the tokens of
 // registry/tokens.json, or of the file `KOB_SIGNER_REGISTRY` names (a deployment that serves its own registry builds with that path: a signer
 // whose table differs from the served one shows every token as unverified).
 const registryTableHash = tableHash(rowsOfRegistryJson(JSON.parse(readFileSync(process.env.KOB_SIGNER_REGISTRY || DEFAULT_REGISTRY_PATH, 'utf8'))));

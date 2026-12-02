@@ -67,7 +67,7 @@ fn without_refusals_the_eleven_books_fill() {
     assert_eq!(filled(&r, 301), 5 * WHOLE);
 }
 
-/// R9FD-1: an engine refusal that names an input is put on the order whose UTXO that input spends, found by its
+/// An engine refusal that names an input is put on the order whose UTXO that input spends, found by its
 /// outpoint. The builder may put the legs in another order than the plan's fills (a bid that ends with a refund of its
 /// own goes first), so the input's index is no fill index; before, the quarantine could land on the other order.
 #[test]

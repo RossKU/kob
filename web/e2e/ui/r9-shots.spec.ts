@@ -1,4 +1,4 @@
-// Screenshots of the round-9 screens (review only, skipped without KOB_R9_SHOTS=<dir>): the
+// Screenshots (review only, skipped without KOB_R9_SHOTS=<dir>): the
 // confirmation with the DAA next to its dates, the same with the indexer down (the chain time
 // checked against the last verified time), and the private-key frame's lines for a placement and a
 // cancel (the order's bound terms next to the id the app names).
@@ -245,7 +245,7 @@ test.describe('the private-key frame: a market buy of a token the frame cannot n
     await signer(page).getByTestId('signer-connect').click();
     const kob = loadKobNode();
     const built = kob.build(goldenRequest('create.bid.market', TEST_KEYS.alice.pubkey) as never);
-    // the app calls it TUSD, with no source the frame can vouch for (the founder's TN10 case)
+    // the app calls it TUSD, with no source the frame can vouch for (a TN10 case)
     const msg = JSON.parse(JSON.stringify({ p: SIGNER_PROTOCOL, type: 'sign', id: 'mkt-1', built, tokens: [{ covenantId: built.plans.length ? (kob.recoverOrders(built.tx)[0]!.order.state as { tokenCovId: string }).tokenCovId : '', ticker: '', decimals: 3, source: 'scale', ...(TAG.startsWith('before') ? {} : { appName: 'TUSD' }) }] }));
     await page.evaluate((m) => {
       document.querySelector<HTMLElement>('[data-testid="signer-overlay"]')!.hidden = false;

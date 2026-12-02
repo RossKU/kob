@@ -70,7 +70,7 @@ export const BOOK_CHECK_TIMEOUT_MS = 5_000;
  * An order read of the indexer is given up on (and cancelled) this long after it was asked. Its
  * own timeout (the client's, 10 s) starts only once it has a place in the page's queue, so a slow
  * but honest indexer (answers of several seconds) is waited for: a read given up on leaves its
- * side unread, and the order waits (R6B-L1). This bounds the wait for a place and the retries.
+ * side unread, and the order waits. This bounds the wait for a place and the retries.
  */
 export const BOOK_ORDER_READ_TIMEOUT_MS = 20_000;
 /**
@@ -126,7 +126,7 @@ export interface VerifiedBook {
    * Sides whose touch could not be checked: an order read of the indexer failed or timed out for a
    * row better than every confirmed one (or the side has none confirmed). Such a side is not
    * known, which is not the same as empty or worse-priced, so the book counts as unavailable
-   * (app/env.ts) and nothing is planned against it (R6B-L1).
+   * (app/env.ts) and nothing is planned against it.
    */
   unread: ('sell' | 'buy')[];
 }
@@ -150,7 +150,7 @@ const viewCache = new WeakMap<object, Map<string, { at: number; p: Promise<Order
  * The indexer's full view of a book row's order (its decoded state and current outpoint), null
  * when the indexer does not know it, or undefined when the read failed or took longer than `ms`.
  * Reused while the row is unchanged. The read goes ahead of the page's other reads in the indexer
- * queue, and one given up on is cancelled, so it leaves the queue or frees its place (R6B-L1).
+ * queue, and one given up on is cancelled, so it leaves the queue or frees its place.
  */
 function readOrder(ix: Pick<IndexerApi, 'order'>, row: OrderKey, ms: number): Promise<OrderView | null | undefined> {
   const cache = viewCache.get(ix) ?? new Map<string, { at: number; p: Promise<OrderView | null | undefined> }>();
@@ -212,7 +212,7 @@ function judge(
       if (d.expiryDaa > 0n && deps.daa >= d.expiryDaa) return 'expired';
       if (d.activeFrom > deps.daa) return 'inactive';
       // The price it trades at now is the state's quote at the present, never its `price` (an
-      // auction's start, R9FC2-1). The indexer's `quote` is computed at its own present: the two
+      // auction's start; finding R9FC2-1). The indexer's `quote` is computed at its own present: the two
       // may differ by what the price moves within the chain-time margin, in whole price steps.
       if (!curve) {
         const q = deps.kob.orderPriceAt(confirmed.order.state, deps.daa, BigInt(confirmed.order.blockDaaScore ?? 0));
@@ -405,7 +405,7 @@ export async function verifyBook(deps: BookVerifyDeps, view: BookView): Promise<
   }
   const want = deps.depth ?? 0n;
   const satisfied = (s: (typeof sides)[number]): boolean =>
-    // a side already unread stops being read: the book is unavailable anyway (R7B-I5)
+    // a side already unread stops being read: the book is unavailable anyway
     s.levels || s.unread || s.next >= Math.min(s.cands.length, BOOK_CHECK_MAX_ROWS) || (s.confirmed >= BOOK_CHECK_MIN_CONFIRMED && s.depth >= want);
   for (let round = 0; round < BOOK_CHECK_ROUNDS; round++) {
     const batch = sides.flatMap((s) => (satisfied(s) ? [] : s.cands.slice(s.next, Math.min(s.next + BOOK_CHECK_PER_SIDE, BOOK_CHECK_MAX_ROWS)).map((row) => ({ s, row }))));
@@ -441,7 +441,7 @@ export async function verifyBook(deps: BookVerifyDeps, view: BookView): Promise<
         // order has no custody to read, which is a bid, and then only up to what the node-confirmed
         // KAS of the bid can buy at its price.
         // A bid's own word is what one fill can take now (`fillable_now`: an if-done bid keeps its
-        // carriers), at most its amount left (R6B-I4).
+        // carriers), at most its amount left.
         const left = b.row.amount_left != null ? BigInt(b.row.amount_left) : 1n;
         const now = b.row.fillable_now != null ? BigInt(b.row.fillable_now) : null;
         const claimed = now !== null && now < left ? now : left;

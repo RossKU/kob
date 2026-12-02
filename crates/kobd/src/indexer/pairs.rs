@@ -108,8 +108,8 @@ pub struct PairBook {
     /// candidates. Newer orders may be missing.
     pub orders_truncated: bool,
     /// A KAS book a route level is built from was read in part (`reads::book_beyond_scan`): its
-    /// side holds more fillable orders than one read takes, so a better route level may be missing
-    /// (R5C2-5). Not sent when false.
+    /// side holds more fillable orders than one read takes, so a better route level may be missing.
+    /// Not sent when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub route_truncated: bool,
 }
@@ -250,7 +250,7 @@ fn custodies_match(rows: &[(Vec<u8>, i64, i64)], state: &AnyState) -> bool {
 }
 
 /// What a pair book takes of a fillable pair order, kept by the writer in `pair_live`
-/// ([`pair_window_of`], R5C2-6), so the reads decode no state: its side and source, scale(A), the
+/// ([`pair_window_of`]), so the reads decode no state: its side and source, scale(A), the
 /// amount one fill can take (one slice of a TWAP order, at most what its UTXO and custodies fund at
 /// the highest quote it reaches), and its quote as a function of the DAA score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -404,11 +404,11 @@ type PairLevelNow = (bool, &'static str, i64, i64, i64);
 ///
 /// These are the oldest [`PAIR_BOOK_ORDERS_MAX`] such orders among the oldest [`PAIR_SCAN_MAX`]
 /// candidates. The flag is true when either bound cut the set. Each comes from its `pair_live` row as
-/// the writer decided it ([`PairSpec`]): no state is decoded, no custody read (R5C2-6). A row the
+/// the writer decided it ([`PairSpec`]): no state is decoded, no custody read. A row the
 /// writer has not set yet is decided here, row by row.
 fn pair_orders(conn: &Connection, base: &Hash32, quote: &Hash32, now: i64, ctx: &ReadCtx) -> DbResult<(Vec<PairLevelNow>, bool)> {
     // The oldest `PAIR_SCAN_MAX + 1` pair orders of the pair fillable now (`pair_live`, `open` 1,
-    // R4C2-2), then at most `reads::BOOK_MOVING_MAX` that opened after the store's DAA score and by
+    // finding R4C2-2), then at most `reads::BOOK_MOVING_MAX` that opened after the store's DAA score and by
     // `now`. An order that cannot be filled now is outside the ranges read and takes no place.
     let (open, pending) = pair_arms(now, ctx.now_unix);
     let sql = format!(
@@ -473,8 +473,8 @@ fn pair_window(now: i64, unix: Option<u64>) -> String {
 }
 
 /// When the current state of a live listed pair order can be filled, as `db::maintain_live_books`
-/// stores it in `pair_live` (R4C2-2): the rules of [`eligible`], a resting level and
-/// [`pair_custody_ok`] as DAA bounds, and what the reads take of it ([`PairSpec`], R5C2-6). `None`
+/// stores it in `pair_live` (finding R4C2-2): the rules of [`eligible`], a resting level and
+/// [`pair_custody_ok`] as DAA bounds, and what the reads take of it ([`PairSpec`]). `None`
 /// when it has no state row.
 pub(crate) fn pair_window_of(conn: &Connection, order_id: i64, daa: i64) -> DbResult<Option<super::reads::LiveWindow>> {
     let sql = format!(
@@ -494,8 +494,8 @@ pub(crate) fn pair_window_of(conn: &Connection, order_id: i64, daa: i64) -> DbRe
     let state = tip_state(&contract, raw);
     let (mut ok, mut open_from, mut closed_from, mut pair) = (false, 0, i64::MAX, None);
     if let Some(s) = state.as_ref().filter(|s| s.is_pair()) {
-        // Something left (a sold-out repeating entry lives on for its exits' re-arms, R5A-2), and one
-        // fill its UTXO and custodies pay for at the highest quote the order reaches (R5A-1).
+        // Something left (a sold-out repeating entry lives on for its exits' re-arms), and one
+        // fill its UTXO and custodies pay for at the highest quote the order reaches (finding R5A-1).
         let resting = match s {
             AnyState::KobPair(p) => p.tif == TIF_GTC && p.amount_left > 0,
             AnyState::KobIfdPair(e) => (e.entry_stop == 0 || e.armed != 0) && e.amount_left > 0,
@@ -509,8 +509,8 @@ pub(crate) fn pair_window_of(conn: &Connection, order_id: i64, daa: i64) -> DbRe
         }
         closed_from = crate::indexer::processor::guarded(|| s.refund_due(udaa)).flatten().unwrap_or(i64::MAX);
         let custodies = pair_custodies(conn, &cov)?;
-        // What one fill can take, by the matcher's pair rules, once the window opens (R6C2a-2).
-        // The least of the window's two ends, as a KAS row (R7C2a-3): a rising pair bid's custody buys least at its
+        // What one fill can take, by the matcher's pair rules, once the window opens (finding R6C2a-2).
+        // The least of the window's two ends, as a KAS row (finding R7C2a-3): a rising pair bid's custody buys least at its
         // highest quote, a decaying ask's custody is the same at each; a quote is monotone over the window.
         let lo = super::reads::guarded_order(conn, order_id);
         let last = closed_from.saturating_sub(1).max(udaa);
@@ -551,7 +551,7 @@ pub(crate) fn pair_window_of(conn: &Connection, order_id: i64, daa: i64) -> DbRe
 /// The plain KAS orders of one token and side (1 asks, 2 bids) that a route can use, best first.
 fn kas_orders(conn: &Connection, token: &Hash32, side: i64, limit: usize, now: i64, ctx: &ReadCtx) -> DbResult<Vec<KasOrder>> {
     let kinds = if side == 1 { "'KobAsk','KobAskKron'" } else { "'KobBid','KobBidKron'" };
-    // The live book of the side in its order (`reads::book_from`, R4C2-2): its best rows by limit
+    // The live book of the side in its order (`reads::book_from`, finding R4C2-2): its best rows by limit
     // price, never every live listed order of the token, sorted.
     let sql = format!(
         "SELECT o.contract, kob_ustate(u.state, {GENESIS_O}), u.created_daa, s.remaining_amount, o.deadline {from} \
@@ -784,7 +784,7 @@ pub fn pairs(conn: &Connection, ctx: &ReadCtx, token: Option<&Hash32>) -> DbResu
 }
 
 /// [`pairs`] and whether the scan reached its cap ([`PAIR_SCAN_MAX`] rows read): then pairs whose fillable orders all
-/// come after the oldest `PAIR_SCAN_MAX` may be missing, and `GET /v1/pairs` says so in `x-kob-truncated: 1` (R9).
+/// come after the oldest `PAIR_SCAN_MAX` may be missing, and `GET /v1/pairs` says so in `x-kob-truncated: 1`.
 #[derive(Debug, Clone, Serialize)]
 pub struct PairsPage {
     /// Serialized first: the API reads the flag from the body's head and sends the array alone (`api::rest::pairs`).
@@ -795,9 +795,9 @@ pub struct PairsPage {
 /// See [`pairs`].
 pub fn pairs_page(conn: &Connection, ctx: &ReadCtx, token: Option<&Hash32>) -> DbResult<PairsPage> {
     let now = eval_daa(conn, ctx)?.min(i64::MAX as u64) as i64;
-    // The oldest `PAIR_SCAN_MAX` pair orders fillable now (`pair_live`, R4C2-2): of all pairs, or of those naming
+    // The oldest `PAIR_SCAN_MAX` pair orders fillable now (`pair_live`, finding R4C2-2): of all pairs, or of those naming
     // `token` as base and as quote, each read in its index and merged by age. Each is counted from its row as the writer
-    // decided it (its side and source, R5C2-6): no state is decoded; a row not set yet is decided here.
+    // decided it (its side and source): no state is decoded; a row not set yet is decided here.
     let read = |picked: &str| -> DbResult<Vec<Row>> {
         let sql = format!(
             "SELECT p.order_id, pl.ok, {PAIR_SPEC_COLS}, tk.h, qt.h, pl.genesis_block, pl.covenant_id \
@@ -1039,7 +1039,7 @@ pub fn pair_candles(
             cb.retain(|t, _| *t >= first);
         }
         // The pair volume of the buckets shown, one row of the writer's aggregates each, no fills
-        // (`super::pair_volume`, R5C2-6).
+        // (`super::pair_volume`).
         let id = |h: &Hash32| -> DbResult<Option<i64>> {
             Ok(conn.prepare_cached("SELECT id FROM ids WHERE h = ?1")?.query_row([&h.0[..]], |r| r.get(0)).optional()?)
         };
@@ -1254,7 +1254,7 @@ mod tests {
         AnyState::decode(id, &t.contract().compiled.bytecode[1..1 + t.state_len]).unwrap()
     }
 
-    /// R5C2-6: the quote a pair book computes from the stored spec is the state's own `price_at`, at every DAA score
+    /// The quote a pair book computes from the stored spec is the state's own `price_at`, at every DAA score
     /// around an auction's origin and end: a decaying ask, a rising bid, an armed entry with a band.
     #[test]
     fn the_stored_quote_is_the_states_price_at() {

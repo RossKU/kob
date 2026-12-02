@@ -64,7 +64,7 @@ for (const [width, height] of SIZES) {
     await page.waitForTimeout(700);
     expect(await boxes()).toEqual(a);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-    // H-01: on the two usual desktop windows the ticket's place button is on the first screen, on
+    // On the two usual desktop windows the ticket's place button is on the first screen, on
     // load, without scrolling.
     if (width >= 1280 && height <= 1080) {
       const place = (await page.getByTestId('order-place').boundingBox())!;

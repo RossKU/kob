@@ -9,8 +9,8 @@ fn main() -> std::process::ExitCode {
 }
 
 /// Every library loaded from here on comes from System32 (or a full path), never from kobd's own
-/// folder or the working directory, where another account might have planted one (audit
-/// 2026-11-23 R2D-2). The imports loaded before `main` are restricted by the linker flag of
+/// folder or the working directory, where another account might have planted one (finding
+/// R2D-2). The imports loaded before `main` are restricted by the linker flag of
 /// `build.rs`.
 #[cfg(windows)]
 fn system32_dlls_only() {
@@ -28,7 +28,7 @@ fn system32_dlls_only() {
 /// Whatever kobd creates from here on (its log and each rotation of it, the data directory, the
 /// store, `--state-dir`, the files of `kobd setup`) is never writable by the group or others,
 /// whatever the umask it was started with (a desktop's 002): the start check refuses such paths on
-/// mainnet (audit 2026-11-24 R6D-1). Before any file is created.
+/// mainnet. Before any file is created.
 #[cfg(unix)]
 fn no_group_write_umask() {
     // SAFETY: umask has no preconditions and cannot fail; it is read and set again at once,

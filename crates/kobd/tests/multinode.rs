@@ -647,7 +647,7 @@ async fn a_failing_secondary_is_benched_for_bodies_still_cross_checks_and_return
         flaky.down.store(down, Ordering::Relaxed);
         let peer =
             NodeSpec { url: format!("flaky-{k}"), fetch: true, submit: true, connections: 2, cross_check: true, may_lead: true };
-        // The chain carries KOB transactions, whose copies the flaky node cannot give (C-H1): they
+        // The chain carries KOB transactions, whose copies the flaky node cannot give (finding C-H1): they
         // apply on the chain proofs alone after `single_after`, kept short here.
         let policy = CrossCheckPolicy { single_after: Duration::from_secs(1), ..CrossCheckPolicy::default() };
         let m = multi_with(
@@ -736,7 +736,7 @@ async fn two_hanging_secondaries_do_not_hold_a_window_for_the_request_timeout() 
     assert!(h.nodes[1..].iter().all(|n| n.windows_ok == 0), "{:?}", h.nodes);
 }
 
-/// R3C1-L1: a fast authority grows the sequential window, and the cross-checking node must copy the window's KOB
+/// A fast authority grows the sequential window, and the cross-checking node must copy the window's KOB
 /// transactions. One that cannot copy a large window in time shrinks the window, as a timeout of the authority does, so the
 /// copies are compared on smaller windows and never go on alone. Before, the window stayed as large, every comparison
 /// failed again, and after `single_after` the authority's copies applied alone.

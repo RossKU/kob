@@ -97,8 +97,8 @@ export async function snapshotFor(s: Services, entry: OrderEntry, strays: readon
  * Whether a snapshot from the indexer's view lacks a UTXO the order's state holds: a custody, a
  * prefund or a Collected order's bought-custody. Such an order cannot be acted on from the view
  * alone, and the node lookup of the record finds it at the script the state implies. It is read
- * from the decoded state, never from a field the indexer controls such as `side` (R8FX-1,
- * R8FX2-I1).
+ * from the decoded state, never from a field the indexer controls such as `side` (finding
+ * R8FX-1).
  */
 export function lacksHeldUtxo(snap: OrderSnapshot): boolean {
   const st = snap.order.state;
@@ -123,7 +123,7 @@ async function straysOfOrder(s: Services, id: Hex, strays: readonly StrayView[] 
       if (per) return { views: per.filter((u) => u.role === 'stray' && !u.spent && u.owner === id), unknown: per.truncated === true, cut: per.truncated === true };
     } catch {
       // Not asked: the indexer is down or the page is in standalone mode. The cancel goes on, and
-      // its confirmation says what could not be checked (R8B-M1).
+      // its confirmation says what could not be checked (finding R8B-M1).
       return { views: fromList, unknown: true, cut: false };
     }
   }
@@ -176,7 +176,7 @@ export const abandonsStrays = (p: CancelPlan): boolean => p.ok && p.issues.some(
 /**
  * Strays a cancel leaves behind that a sweep in place can still move while the order lives: those
  * that do not fit, and those of another class than the transfer's (a sweep takes one class at a
- * time). Once the order's covenant id has ended nothing can move them (R8F4-2).
+ * time). Once the order's covenant id has ended nothing can move them (finding R8F4-2).
  */
 const SWEEPABLE_LEFT = new Set(['cancel.strays-abandoned', 'cancel.stray-other-extension']);
 
@@ -186,14 +186,14 @@ export const strandedCount = (plans: readonly CancelPlan[]): number =>
 
 /**
  * A cancel, refund or replacement that ends an order while the indexer answered with a stray list
- * cut at its page bound stops: a sweep in place can be made first (R8F4-2). An amend in place keeps
+ * cut at its page bound stops: a sweep in place can be made first (finding R8F4-2). An amend in place keeps
  * the order, and its strays with it. A list that could not be asked at all (the indexer down, the
  * page in standalone mode) does not stop it: the maker must always be able to get the order and
  * its custody back with only the node and the records, and strays are what others sent, so the
- * confirmation states that they could not be checked instead (`straysUnchecked`, R8B-M1).
+ * confirmation states that they could not be checked instead (`straysUnchecked`, finding R8B-M1).
  */
 export function stopOnUnreadStrays(plan: CancelPlan): CancelPlan {
-  // Nothing an outsider can send to an order may stop its maker from ending it (R9B-L1): a list
+  // Nothing an outsider can send to an order may stop its maker from ending it (finding R9B-L1): a list
   // the indexer cut goes on like one that could not be asked, and the confirmation states how many
   // strays are left behind (`straysCutLeft`). A sweep first is offered where a sweep can move some.
   return plan;
@@ -212,15 +212,15 @@ export const straysCutLeft = (p: CancelPlan): number | null => {
 /** Strays identical to the custody a cancel leaves behind (no sweep can move them). */
 export const twinsLeft = (p: CancelPlan): number => (p.ok ? p.issues.filter((i) => i.code === 'cancel.twins-abandoned').reduce((a, i) => a + Number(i.params?.count ?? 0), 0) : 0);
 
-/** The strays a refund leaves behind (a refund moves none; a cancel returns them, R9B-L2). */
+/** The strays a refund leaves behind (a refund moves none; a cancel returns them). */
 export const refundLeavesStrays = (p: CancelPlan): number => (p.ok ? Number(p.issues.find((i) => i.code === 'refund.strays-stay')?.params?.count ?? 0) : 0);
 
 /**
  * The strays a plan leaves behind that its maker cannot move at all (of another token, without a
  * proven state or under a program this app cannot spend): the token UTXOs that are lost for good
- * when the order closes. The final confirmation states them before anything is signed (R8F4-2).
+ * when the order closes. The final confirmation states them before anything is signed (finding R8F4-2).
  */
-/** The stray list of the order a plan ends could not be asked: the confirmation says so (R8B-M1). */
+/** The stray list of the order a plan ends could not be asked: the confirmation says so (finding R8B-M1). */
 export const straysUnchecked = (p: CancelPlan): boolean => p.ok && p.issues.some((i) => i.code === 'cancel.strays-unknown' && i.params?.cut !== 1) && !p.issues.some((i) => i.code.startsWith('cancel.amend-in-place'));
 
 export const lostStrays = (p: CancelPlan): number => (p.ok ? p.issues.filter((i) => i.code === 'cancel.stray-other-token').length : 0);
@@ -343,7 +343,7 @@ export async function planAmendFor(s: Services, pubkey: Hex, entry: OrderEntry, 
   const snapshot = await snapshotFor(s, entry, strays);
   const token = tokenOf(s, tokenCovIdOf(snapshot.order.state));
   // A renewal needs the current DAA, because the new expiry is now + 90 days.
-  // judged against the indexer's verified present (R9FB3-1)
+  // judged against the indexer's verified present (finding R9FB3-1)
   // a price amend reads the DAA too: an order not yet active keeps its start (check_amend_terms)
   const now = input.renew ? await readAgreedClock(s) : input.price !== undefined ? await readAgreedClock(s).catch(() => undefined) : undefined;
   const nowDaa = now?.daa;

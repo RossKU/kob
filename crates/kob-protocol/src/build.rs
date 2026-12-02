@@ -319,7 +319,7 @@ pub fn check_new_order(s: &AnyState) -> Result<()> {
     };
     check_key(&s.maker(), "order maker")?;
     // A negative activeFrom can never be filled, and a negative expiryDaa never refunded by others (the maker's cancel
-    // still ends it): no tool places one (2026-11-25 contract review).
+    // still ends it): no tool places one.
     if s.active_from() < 0 || s.expiry().is_some_and(|(e, _)| e < 0) {
         return invalid("activeFrom and expiryDaa must be >= 0");
     }
@@ -522,7 +522,7 @@ pub fn check_new_order(s: &AnyState) -> Result<()> {
 /// `KobIfdAsk`, `KobCondPair`, `KobIfdPair` and their KRON twins) lets the keeper take up to
 /// `keeperTip` out of the order's KAS, and how often that happens is not in the state. A caller
 /// funds `keeperTip` per expected arm or trail on top (the CLI and the web do), or an order funded
-/// at this floor may not complete its last fill after an arm (audit 2026-11-23 B2-L7).
+/// at this floor may not complete its last fill after an arm.
 pub fn min_order_value(s: &AnyState) -> i64 {
     let sat = |v: Option<i64>| v.unwrap_or(i64::MAX);
     match s {
@@ -1085,7 +1085,7 @@ pub fn check_releases_held(s: &AnyState, order_cov: [u8; 32], inputs: &[TokenUtx
     Ok(())
 }
 
-/// Whether the order's covenant accepts `t` as the held custody `h` (R9FA-1).
+/// Whether the order's covenant accepts `t` as the held custody `h`.
 ///
 /// A sell custody is checked by every order covenant on its token, owner, owner scheme 0x04,
 /// borrowing disabled, extension commitment and amount, but never on its borrow guard, which it
@@ -1112,11 +1112,11 @@ pub fn covenant_accepts_as(h: &HeldCustody, t: &TokenUtxo) -> bool {
 /// Whether the order templates this build pins check that a sell custody has a zero borrow guard
 /// (TPLGEN row 2). It turns true with the generation whose sell-custody checks compare the guard;
 /// the templates it retires (cancel-only) and every earlier one do not, so a guarded unit can stand
-/// in for their custody (R9FA-1), and their ending spends must accept it.
+/// in for their custody, and their ending spends must accept it.
 pub const PINNED_CHECKS_GUARD: bool = true;
 
 /// Whether the order template with this hash ignores a sell custody's borrow guard, so that a guarded unit with
-/// borrowing off stands in for its custody (R9FA-1): a retired template of the cancel-only table
+/// borrowing off stands in for its custody: a retired template of the cancel-only table
 /// (`crate::retired`), or any template before [`PINNED_CHECKS_GUARD`]. The `tolerant` argument of
 /// [`check_ending_custody`] and of [`custody_state_ok`].
 pub fn template_ignores_guard(template_hash: &[u8; 32]) -> bool {
@@ -1126,7 +1126,7 @@ pub fn template_ignores_guard(template_hash: &[u8; 32]) -> bool {
 /// The borrow setting a held custody must have for its order's covenant: borrowing off and, unless the template ignores
 /// the guard (`tolerant`, [`template_ignores_guard`]), a zero borrow guard. KRON states have no borrow setting and must
 /// not be a minter. It is the rule [`check_custody`] and [`check_ending_custody`] apply to the custody's state; an
-/// indexer naming an order's custody applies the same one, so it never names a unit the builders refuse (R10D-1). A
+/// indexer naming an order's custody applies the same one, so it never names a unit the builders refuse (finding R10D-1). A
 /// bought-custody is pinned exactly by every generation (`KobBid.sil`), so it is checked with `tolerant = false`.
 pub fn custody_state_ok(state: &TokenState, tolerant: bool) -> bool {
     match state {
@@ -1893,7 +1893,7 @@ pub fn build_cancel_position(r: &CancelPosition, budgets: BudgetFn) -> Result<Bu
             return invalid("token-holding order: custody token UTXO required");
         }
         for (c, (tok, amount, ext)) in given.iter().zip(&custodies) {
-            // R11T-2: a retired order takes a guarded custody, as its single cancel (`cancel_with`) does
+            // A retired order takes a guarded custody, as its single cancel (`cancel_with`) does
             check_ending_custody(c, Some(cov), *tok, *amount, *ext, it.retired.is_some() || !PINNED_CHECKS_GUARD)?;
         }
         for t in given.into_iter().chain(&it.strays) {
@@ -1938,7 +1938,7 @@ pub fn build_sweep_order(r: &SweepOrder, budgets: BudgetFn) -> Result<BuiltTx> {
         return invalid("nothing to sweep: no strays");
     }
     // An unbound curve names no token, so its custody (its token's genesis output) could pass as a
-    // foreign stray: it is swept once a fill or an amend binds it (R8FX-1).
+    // foreign stray: it is swept once a fill or an amend binds it (finding R8FX-1).
     if matches!(&order.state, AnyState::KobCurveAsk(c) if c.is_unbound()) {
         return invalid("an unbound curve is not swept: its first fill or an amend binds it to its token first");
     }
@@ -1957,12 +1957,12 @@ pub fn build_sweep_order(r: &SweepOrder, budgets: BudgetFn) -> Result<BuiltTx> {
             return invalid("a sweep never moves the order's bought-custody: claim it (ClaimOrder)");
         }
     }
-    // The continuation keeps every custody its state pins (R8FX-1, R8FX2-2). A unit of exactly a
+    // The continuation keeps every custody its state pins (findings R8FX-1, R8FX2-2). A unit of exactly a
     // custody's state is never swept, with no exception: which of two such units is "the custody"
     // cannot be told from the caller's word, and a cancel takes every one of them anyway. Without
     // this, the order could live on with no custody, which no KOB tool could fill, refund or cancel.
     for h in held_custodies(&order.state, order_cov)?.iter().filter(|h| !h.bought) {
-        // the covenant's comparison, the borrow guard ignored as it ignores it (R9FA-1)
+        // the covenant's comparison, the borrow guard ignored as it ignores it
         // a pinned template that checks the guard (TPLGEN row 2) takes only the exact state as its custody, so a guarded
         // unit is a plain stray there, which the sweep returns
         let custody_like = |t: &TokenUtxo| {
@@ -4762,7 +4762,7 @@ fn add_taker_tokens(
 ) -> Result<()> {
     for t in &lay.tokens {
         let (sold, bought) = token_flow(plans, *t)?;
-        // checked: the taker's and the orders' numbers (R8F1c-3)
+        // checked: the taker's and the orders' numbers
         let supplied = batch
             .taker_tokens
             .iter()
@@ -5014,7 +5014,7 @@ fn update_plan(
                 if k < 1 {
                     return invalid("the evidence justifies no trailing step");
                 }
-                // a counterparty's numbers: checked, an error rather than a wrap (R8F1c-3)
+                // a counterparty's numbers: checked, an error rather than a wrap
                 let stop = k
                     .checked_mul(state.trail_step)
                     .and_then(|d| state.stop_price.checked_add(d))
@@ -5266,9 +5266,9 @@ mod leg_naming_tests {
 mod custody_guard_tests {
     use super::*;
 
-    /// R10D-1: the one custody rule the builders apply and an indexer shares (`custody_state_ok`): a current template's
+    /// The one custody rule the builders apply and an indexer shares (`custody_state_ok`): a current template's
     /// sell custody has borrowing off and a zero guard; a template that ignores the guard (a retired one) keeps its old
-    /// rule, borrowing off with any guard; a bought-custody is checked with `tolerant = false` by every generation.
+    /// rule, borrowing off with any guard; a bought-custody is checked with `tolerant = false` by every generation (finding R10D-1).
     #[test]
     fn a_guarded_custody_is_the_custody_only_of_a_template_that_ignores_the_guard() {
         let plain = TokenState::custody(Family::Kcc20, 5, [3; 32], [9; 32]);

@@ -329,7 +329,7 @@ pub struct LogoVotesConfig {
     /// vote can be changed after it.
     pub interval_secs: u64,
     /// The voting address must have KOB history in the store at least this old: an order it placed
-    /// or a token output it held (default 604800, 7 days; founder decision 2026-11-23). That history
+    /// or a token output it held (default 604800, 7 days). That history
     /// must also be older than the token voted on.
     pub min_history_secs: u64,
     /// Votes one client may cast per hour (the client address of the guard, as for reports).

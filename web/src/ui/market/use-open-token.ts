@@ -54,7 +54,7 @@ export function useOpenToken(row: TokenRow | null, refreshKey = 0, decimals: num
       if (!ext && view.template_hash) {
         // A page of a status read can be short or empty and still carry a cursor: the cursor is
         // followed to the first order that names the commitment, at most OPEN_EXT_PAGES pages. Not
-        // found, the reason says the commitment could not be read from the orders (R7B-I3).
+        // found, the reason says the commitment could not be read from the orders.
         let cursor: string | undefined;
         for (let page = 0; page < OPEN_EXT_PAGES && !ext; page++) {
           const orders = await indexer.orders({ token: view.covenant_id, status: 'active', limit: 20, ...(cursor ? { cursor } : {}) }, { signal }).catch(() => null);

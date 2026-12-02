@@ -42,7 +42,7 @@ export function nextMode(prev, input, cfg, nowMs) {
   if (!input.refOk) return to(IDLE, 'reference', { steadySince: null });
   if (input.jump > cfg.killJump) return to(IDLE, 'jump', { steadySince: null });
   if (input.pegOk === false) return to(IDLE, 'peg', { steadySince: null });
-  // The CLI refuses every placement (R2-T3): cleared once a planned placement passes again.
+  // The CLI refuses every placement: cleared once a planned placement passes again.
   if (input.placeBlocked) return to(IDLE, 'placement', { steadySince: null });
 
   if (prev.mode === QUOTING) return to(QUOTING, null, { steadySince: prev.steadySince ?? nowMs });

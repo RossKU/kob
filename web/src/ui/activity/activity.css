@@ -44,10 +44,10 @@
    token page). Every column but the icons has a floor and a share of the rest; the ids and addresses take what is left and end in an ellipsis. Narrower:
    the pie goes (the count or ✓ stays), then the Wallet column, then two lines per row. Rows have a fixed height and sit at their place by a transform
    (ActivityRows.tsx): a row arriving above them moves them without a layout shift. */
-/* The widths the columns grow to (founder 2026-11-12: the whole transaction id and the whole wallet when there is room). Tx and Wallet grow to their full text: 64 hex characters at 0.8rem
+/* The widths the columns grow to (the whole transaction id and the whole wallet when there is room). Tx and Wallet grow to their full text: 64 hex characters at 0.8rem
    mono (about 30.7rem) and a 61-character address body at 0.78rem mono (about 28.5rem), with a little slack for a wider mono font; Amount and Price stop at what their figures need (a long
    amount such as 123,456,789.12 TUSD with its dollar or KAS line under it: 9rem; the price and its "Price (KAS)" title: 6rem). A track grows toward its cap together with the others, so the figure columns
-   reach theirs first and Tx and Wallet take the rest. Where Tx and Wallet are full, the slack is spread evenly between the columns (founder 2026-11-16: one wide gap before Amount read as a broken Wallet column). A text
+   reach theirs first and Tx and Wallet take the rest. Where Tx and Wallet are full, the slack is spread evenly between the columns (one wide gap before Amount read as a broken Wallet column). A text
    that still has no room ends with an ellipsis, never shortened in the middle. The Wallet cap here is one address; the log sets it to what its rows need (two owners, tags: ActivityLog.tsx). */
 .act-log { --act-tx-w: 31rem; --act-who-w: 29rem; --act-amt-w: 9rem; --act-px-w: 6rem; container: actlog / inline-size; font-size: 0.83rem; font-variant-numeric: tabular-nums; min-width: 0; scroll-margin-top: 120px; }
 .act-head, .act-row {
@@ -137,7 +137,7 @@ a.act-row:focus-visible { outline: 2px solid var(--focus, var(--primary)); outli
 /* a phone: two lines per row (icon | market and tx over the wallet | amount over the confirmations and the time) */
 @container actlog (max-width: 559px) {
   .act-head { display: none; }
-  /* no sort on a phone (founder 2026-11-11): newest first, as the log reads */
+  /* no sort on a phone: newest first, as the log reads */
   .act-body { --act-row-h: 64px; }
   .act-row {
     grid-template-columns: 30px minmax(0, 1fr) auto auto;
@@ -169,7 +169,7 @@ a.act-row:focus-visible { outline: 2px solid var(--focus, var(--primary)); outli
 
 /* ---- a phone: the tools start at the left */
 @media (max-width: 759px) {
-  /* the tools stay ONE row (founder 2026-11-11): what does not fit scrolls sideways inside the row, the page never does */
+  /* the tools stay ONE row: what does not fit scrolls sideways inside the row, the page never does */
   .act-tools { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .act-tools::-webkit-scrollbar { display: none; }
   .act-tools > * { flex: none; }
@@ -264,7 +264,7 @@ a.act-row:focus-visible { outline: 2px solid var(--focus, var(--primary)); outli
   .sum-bars { gap: 2px; }
 }
 
-/* ---- a touch screen (review M-11): the filters, the kind toggles, the Columns control, the summary's time window and the checkboxes of the Columns panel are 44 px to hit (the pointer's own
+/* ---- a touch screen: the filters, the kind toggles, the Columns control, the summary's time window and the checkboxes of the Columns panel are 44 px to hit (the pointer's own
    sizes above stay for a mouse). A native checkbox is drawn 20 px; the whole label row is its hit area. The chart's bars stay as wide as the window's buckets are. */
 @media (pointer: coarse) {
   .act-tools .act-seg button { min-height: 44px; padding: 4px 14px; }

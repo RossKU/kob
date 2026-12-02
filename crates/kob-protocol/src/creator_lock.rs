@@ -237,7 +237,7 @@ pub struct VerifiedLock {
     #[serde(with = "crate::json::field")]
     pub supply: Option<u64>,
     /// The genesis holds units of another extension class than the token's (the class of its first
-    /// proven output, which `amount` and `supply` count alone, R8F1b-1). Apps say so and show no
+    /// proven output, which `amount` and `supply` count alone, finding R8F1b-1). Apps say so and show no
     /// share of supply.
     pub other_class: bool,
     /// An automatic lock's coin: the genesis's plain KAS output at the lock's address.
@@ -361,7 +361,7 @@ pub fn verify_genesis_lock(
         let mut outputs = vec![];
         // The token's class is that of its first proven output: units of another class under the same
         // covenant id never trade as the token (every order pins its class), so they count neither in
-        // the lock nor in the supply (R8F1b-1).
+        // the lock nor in the supply (finding R8F1b-1).
         let mut class: Option<[u8; 32]> = None;
         let mut other_class = false;
         for &k in &token_outputs {

@@ -192,7 +192,7 @@
 .dt-list[data-fold='cards'] .or-bar { order: 0; width: 44px; max-width: none; height: 4px; flex: none; }
 .dt-list[data-fold='cards'] .or-status { justify-content: flex-start; }
 
-/* finger targets (review M-11): the chevron that opens a row, its buttons and a time-sort header are 44 px / 40 px on a coarse pointer, also where the table is a table (a tablet in landscape) */
+/* finger targets: the chevron that opens a row, its buttons and a time-sort header are 44 px / 40 px on a coarse pointer, also where the table is a table (a tablet in landscape) */
 .dt { --dt-chev: 28px; }
 @media (pointer: coarse) {
   .dt { --dt-chev: 44px; }

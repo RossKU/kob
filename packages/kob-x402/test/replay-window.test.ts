@@ -1,4 +1,4 @@
-// Audit 2026-10-30 X2: a settled payment is re-served (a lost answer is resent) only inside its retry window, not for ever.
+// A settled payment is re-served (a lost answer is resent) only inside its retry window, not for ever (AUDIT-2026-10, section 14).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodePaymentSignature } from '../src/headers.ts';
@@ -36,8 +36,8 @@ test('a repeat of a settled payment is served inside the retry window and asked 
   }
 });
 
-// Audit 2026-10-30 X10: a paywall that forgot the payment (a restart, an eviction, a second instance) asks the facilitator, which says how
-// long ago it first answered; the retry window applies to that age too.
+// A paywall that forgot the payment (a restart, an eviction, a second instance) asks the facilitator, which says how
+// long ago it first answered; the retry window applies to that age too (AUDIT-2026-10, section 15).
 test('a restarted paywall does not serve a repeat the facilitator first answered longer ago than the retry window', async () => {
   const rig = await startRig();
   try {

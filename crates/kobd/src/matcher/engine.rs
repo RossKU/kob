@@ -394,7 +394,7 @@ pub fn is_topup_input(lowered: &Lowered, i: usize) -> bool {
 /// The order a validation error names.
 ///
 /// That is the fill whose order or custody UTXO the input the engine names spends, found by its outpoint (the
-/// builder may order the legs otherwise than the plan, R9FD-1). Or it is the updated order whose `update` input the engine names. So a batch of many
+/// builder may order the legs otherwise than the plan). Or it is the updated order whose `update` input the engine names. So a batch of many
 /// books loses only the leg or the update at fault. [`bisect`] searches for the order behind an
 /// error that names neither.
 fn named_victim(plan: &Plan, lowered: &Lowered, by_id: &BTreeMap<CovId, ListedOrder>, err: &str) -> Option<CovId> {
@@ -404,7 +404,7 @@ fn named_victim(plan: &Plan, lowered: &Lowered, by_id: &BTreeMap<CovId, ListedOr
         err[at + digits.len()..].starts_with(':').then(|| digits.parse::<usize>().ok()).flatten()
     });
     // The order whose UTXO the named input spends, by its outpoint: the builder may put the legs in another order than
-    // the plan's fills (refund-carrying bids first), so the input's index is no fill index (R9FD-1).
+    // the plan's fills (refund-carrying bids first), so the input's index is no fill index.
     let spent: Option<Outpoint> = named.and_then(|i| lowered.built.tx.inputs.get(i)).map(|x| (x.transaction_id, x.index));
     if let Some(op) = spent {
         let spends = |o: &ListedOrder| outpoint(&o.order.utxo) == op || o.own_tokens().any(|c| outpoint(&c.utxo) == op);
@@ -460,7 +460,7 @@ pub const PLANNING_PANICKED: &str = "planning panicked";
 pub const REFUSED_BY_THE_BUILDER: &str = "refused by the builder";
 
 /// Reason prefix of an order quarantined because the script engine refused its input
-/// ([`named_victim`], R8F3b-3): planned again every tick, it would cost an attempt each time. The
+/// ([`named_victim`]): planned again every tick, it would cost an attempt each time. The
 /// runner keys the quarantine by the order's outpoint, so a changed order state lifts it.
 pub const REFUSED_BY_THE_ENGINE: &str = "refused by the script engine";
 
@@ -933,7 +933,7 @@ impl<'a> Tick<'a> {
                     .then_some((l, a))
             };
             let (plan, lowered, acct) = self.earliest_ticks((plan, lowered, acct), &planned_ex, max_bytes, planner, &build);
-            // The fee bound of every signing path (R8FX2-1): `max_tx_fee` at every rate, the floor included.
+            // The fee bound of every signing path (finding R8FX2-1): `max_tx_fee` at every rate, the floor included.
             // A batch above it is not signed: its orders wait for the next tick (a folded change shows in
             // the batch's profit, which the gate above already holds it to).
             if let Err(why) = crate::fee::check_fee_bound(&lowered.built, cfg.fees.max_tx_fee, false) {
@@ -997,7 +997,7 @@ impl<'a> Tick<'a> {
                     }
                     if let Some(v) = named_victim(&plan, &lowered, &self.by_id, &e) {
                         // Quarantined like a builder refusal, unless it is a continuation of this
-                        // tick's own transactions (R8F3b-3).
+                        // tick's own transactions.
                         if !self.unaccepted.contains(&v) && !report.quarantined.iter().any(|q| q.0 == v) {
                             report.quarantined.push((v, format!("{REFUSED_BY_THE_ENGINE}: {e}")));
                         }
@@ -1141,7 +1141,7 @@ impl<'a> Tick<'a> {
         }
         // No single order explains it. Those books wait for the next tick, and the process lives.
         // So do the pair orders, which belong to no book: one beyond the tries would otherwise make
-        // every later pass of the tick panic again, until the tick's budget (R8F3b-6).
+        // every later pass of the tick panic again, until the tick's budget.
         let pairs: Vec<CovId> =
             self.by_id.values().filter(|o| o.order.state.is_pair()).map(|o| o.id()).filter(|id| !self.excluded.contains(id)).collect();
         if !pairs.is_empty() {

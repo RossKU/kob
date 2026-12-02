@@ -1,4 +1,4 @@
-// The replace form (R-5): a live order turned back into its ticket intent re-plans to the SAME
+// The replace form: a live order turned back into its ticket intent re-plans to the SAME
 // order (round trip), and an edited intent becomes the replacement of one atomic cancel + new order
 // transaction that the script engine accepts.
 import { describe, expect, it } from 'vitest';

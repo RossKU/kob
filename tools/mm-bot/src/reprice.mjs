@@ -83,7 +83,7 @@ export function planActions(targets, orders, ctx) {
     }
   }
   // A quote moving away from the other side goes first, so a failed or later amend never leaves a
-  // bid at or above the bot's own ask (T-7).
+  // bid at or above the bot's own ask.
   const away = (a) => (a.side === 'sell' ? a.price > a.from : a.price < a.from);
   amends.sort((a, b) => Number(away(b)) - Number(away(a)));
   return [...cancels, ...amends, ...places];

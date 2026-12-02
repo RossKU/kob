@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
     }
 
-    /// E-L6: a lock more than 10 years away is refused, and so is a unix time that is not in
+    /// A lock more than 10 years away is refused, and so is a unix time that is not in
     /// milliseconds (seconds, or microseconds that would lock the share until about the year 57,000).
     #[test]
     fn lock_until_has_a_ten_year_bound_and_takes_milliseconds_only() {

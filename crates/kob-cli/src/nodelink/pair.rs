@@ -137,7 +137,7 @@ pub fn network(io: &Io, timeout: Duration) -> Result<String, WrpcError> {
 }
 
 /// One call to each of the two nodes, for a read whose answers are compared by the caller (the
-/// chain's time, the fee estimate: R9FC-1, R9FC-2). An unreachable node is replaced, as for
+/// chain's time, the fee estimate; finding R9FC-1). An unreachable node is replaced, as for
 /// [`utxos`]; any other failure of either node is the error.
 pub fn call_both(io: &Io, method: &str, params: Value, timeout: Duration) -> Result<[Value; 2], WrpcError> {
     let mut replaced = 0;

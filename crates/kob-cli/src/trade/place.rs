@@ -553,7 +553,7 @@ pub(crate) fn cond_legs(s: &AnyState) -> Option<CondLegs> {
 }
 
 /// The lines of a conditional state's legs: its take-profit, its stop and the worst price the stop
-/// fills at, so that the screen never shows the take-profit alone as the bound (R8F3c-3, R8F3c-7).
+/// fills at, so that the screen never shows the take-profit alone as the bound (finding R8F3c-3).
 pub(crate) fn leg_lines(l: &CondLegs, price: &dyn Fn(i64) -> String) -> Vec<String> {
     let mut v = vec![];
     if l.tp > 0 {
@@ -614,7 +614,7 @@ pub fn plan_lines(plan: &Plan, m: &TokenMarket, quote: Option<&TokenMarket>) -> 
             }
         }
     }
-    // the exit an if-done entry commits to: its legs, minimum fill and tip (R8F3c-7)
+    // the exit an if-done entry commits to: its legs, minimum fill and tip
     if let Some(x) = plan.states.get(1).and_then(cond_legs) {
         v.push(format!("committed exit: {} {} when the entry fills", if x.sell { "sells" } else { "buys back" }, m.name()));
         v.extend(leg_lines(&x, &price).into_iter().map(|l| format!("  exit {l}")));
@@ -746,10 +746,10 @@ pub fn env_for(c: &Common, p: &Parsed, kind: &str, maker: [u8; 32]) -> Result<Pl
     let (mut env, mut notes) = env_sized(c, &a, b.as_ref(), needs, maker, depth)?;
     // Decimals that only the indexer names read every amount and price of the order: wrong ones
     // price it 10^k off. An order on the node at the indexer's scale does not confirm them, since
-    // whoever lies about them can place that order (audit 2026-11-23 B2-M5). `--decimals N`, which
+    // whoever lies about them can place that order (finding B2-M5). `--decimals N`, which
     // `resolve_with` has checked against them, confirms them; without it nothing is signed.
     // The quote token B of a pair the same: the pair price is in base units of B, and every B
-    // amount reads with its decimals (R2D-3). `--quote-decimals N` confirms them.
+    // amount reads with its decimals (finding R2D-3). `--quote-decimals N` confirms them.
     let indexer_only = |m: &TokenMarket| {
         m.listing == market::Listing::Unlisted && matches!(m.decimals_from, market::DecimalsFrom::Lists | market::DecimalsFrom::Market)
     };
@@ -832,7 +832,7 @@ pub fn env_sized(
     let funding = data::funding(&node, &c.network, &maker)?;
     let mut guards = vec![];
     let token_utxos = if needs.a { data::token_utxos(&indexer, &node, &c.network, a, &maker)? } else { vec![] };
-    // the present is never below a coin the plan read, and the indexer witnesses it (R9FC-1)
+    // the present is never below a coin the plan read, and the indexer witnesses it (finding R9FC-1)
     let seen = funding.iter().map(|k| k.utxo.block_daa_score).chain(token_utxos.iter().map(|t| t.utxo.block_daa_score));
     let clock = data::indexer_witness(&indexer, clock.at_least(seen.map(|d| d.min(i64::MAX as u64) as i64)));
     // The extension commitment of an unlisted KCC-20 token is the one of the indexer. The own
@@ -985,7 +985,7 @@ fn decimals_unchecked(a: &TokenMarket) -> Issue {
 /// The decimals of an unlisted token that come from the indexer, against the scales of the orders
 /// the node confirms (`book_check`).
 ///
-/// Orders at another scale are a warning, not a refusal (R3T-5): anyone can post them, so they
+/// Orders at another scale are a warning, not a refusal: anyone can post them, so they
 /// prove nothing, and a refusal let them block every placement. The decimals are confirmed
 /// elsewhere before anything is signed: by `--decimals N` (`env_for`), or by the scale the order's
 /// own state commits on the node (`kob replace`, `kob claim`).

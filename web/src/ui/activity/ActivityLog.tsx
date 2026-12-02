@@ -274,7 +274,7 @@ function ActivityLogView(props: ActivityLogProps) {
   const rising = useRising(open);
   const rowsShown = open && shown.length > 0;
   // The Wallet column grows to what the widest row on screen needs to show its owners whole: one
-  // address, or two with the sign between them, and the row's tags (founder 2026-12-01: a fixed
+  // address, or two with the sign between them, and the row's tags (a fixed
   // cap cut two owners in half however wide the window was). It is measured, because the mono
   // font and the tags differ from one machine to another. The cap is `--act-who-w` on the log
   // (activity.css): the column still shares a narrow card with the others and ends in an ellipsis

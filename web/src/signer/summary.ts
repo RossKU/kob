@@ -23,7 +23,7 @@ import { baseKind, isMultiFillMarket, type OrderDescription } from '../kob/order
 import { DEFAULT_BID_FILLS } from '../kob/orders/common';
 import { tickerNeedsId, type TokenInfo, type TokenRegistry } from '../kob/registry';
 
-/** An id on the signing screens: whole, never shortened in the middle (founder 2026-11-12). */
+/** An id on the signing screens: whole, never shortened in the middle. */
 const wholeId = (h: string): string => h;
 /**
  * A ticker as a unit on the signing screens: as it is, or the plain word "token" where it reads as
@@ -46,7 +46,7 @@ export interface SummaryLine {
   label: string;
   value: string;
   /**
-   * The value holds a whole id or key (never shortened in the middle, founder 2026-11-12): drawn in
+   * The value holds a whole id or key (never shortened in the middle): drawn in
    * a monospace block that breaks over lines, so nothing of it is hidden.
    */
   mono?: boolean;
@@ -134,8 +134,8 @@ const SHOWN_AS_LINES = new Set<string>(['payment-out', 'transfer-out']);
  * would be 32 bits, which a token made to match it can copy.
  */
 const tokenName = (covenantId: Hex, hint: TokenHint | undefined, frame = false): string => {
-  // In the frame a token is named by its WHOLE covenant id (never shortened in the middle, founder
-  // 2026-11-12), with what is known of it and from where.
+  // In the frame a token is named by its WHOLE covenant id (never shortened in the middle),
+  // with what is known of it and from where.
   if (frame) return frameTokenName(covenantId, hint);
   // Nothing states its decimals. It is named by its covenant id, and the label says the amount is
   // raw.
@@ -508,10 +508,10 @@ function scaleMismatches(s: SigningSummary, hints: TokenHint[]): { code: string 
   };
   // The orders it creates, the orders it spends (a cancel's token line uses the same decimals) and
   // the orders a take fills (its token line), so app decimals cannot misstate any of them by a power
-  // of ten (R8F2b-3, R8F2-I2).
+  // of ten.
   for (const d of [...s.orders.map((o) => o.description), ...s.spends.map((x) => x.description)]) {
     if (d && !d.pair) check(d.tokenCovId, d.scale);
-    // a pair order names the scale of both its tokens (R9FB2-8)
+    // a pair order names the scale of both its tokens
     if (d?.pair) {
       check(d.pair.base.covId, d.pair.base.scale);
       check(d.pair.quote.covId, d.pair.quote.scale);
@@ -560,8 +560,8 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   const unitOf = (hint: TokenHint | undefined): string =>
     terms ? (hint && hint.source !== 'assumed' ? ` ${verifiedTicker(hint) ?? t('signer.token.unit')}` : '') : hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
   // Whom a payment or transfer to other keys goes to: each WHOLE key (never shortened in the
-  // middle, founder 2026-11-12: a chosen head and tail is cheap to grind), and an output to a
-  // script the decoder could not read as such (R8F2-I1).
+  // middle: a chosen head and tail is cheap to grind), and an output to a
+  // script the decoder could not read as such.
   const to = (outs: readonly DecodedOutput[], amount: string): string => {
     const keys = [...new Set(outs.flatMap((o) => (o.recipient ? [t('signer.shape.key', { key: o.recipient })] : [])))];
     if (outs.some((o) => !o.recipient)) keys.push(t('signer.net.unknownScript'));
@@ -589,7 +589,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // makes the swap visible.
   for (const sp of s.spends.filter((x) => x.makerIsWallet && x.covenantId && (x.action === 'cancel' || x.action === 'refund' || x.action === 'sweep')).slice(0, MAX_CLOSED_LINES)) {
     // the id is the app's word (no signature covers an input's covenant id); the terms are the
-    // order's bound state (R9FB2-4)
+    // order's bound state
     const d = sp.description;
     // an amend in place changes the order, it does not close it: its terms before and after, from
     // the two bound states
@@ -657,7 +657,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   if (nativePrices) lines.push({ label: t('signer.flip.nativeLabel'), value: t('signer.flip.nativeValue'), dir: null });
   const found: { code: string }[] = [...s.blocking.filter((b) => !SHOWN_AS_LINES.has(b.code)), ...(terms ? scaleMismatches(s, hints) : [])];
   // The decoder's info findings are said in the frame too (a swept order's KAS, strays swept), as
-  // the app's confirmation shows them (R9FB2-9).
+  // the app's confirmation shows them.
   // (a note that only repeats a line above, the tokens or KAS a sweep or cancel returns, is left out:
   // its raw amount would read worse than the line)
   if (terms) for (const f of s.info) if (!['strays-swept', 'other-strays-swept', 'kas-released'].includes(f.code)) lines.push({ label: t('signer.info'), value: issueText(f), dir: null });

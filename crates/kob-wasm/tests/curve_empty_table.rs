@@ -1,4 +1,4 @@
-//! P-L4: a `KobCurveAsk` state with no level (or more than one push holds) that an indexer serves
+//! A `KobCurveAsk` state with no level (or more than one push holds) that an indexer serves
 //! is an error of the JSON entries, never a panic, which in the browser would trap the wasm module.
 use kob_protocol::artifacts::{token_template, TemplateId};
 use kob_protocol::build::{Action, CancelOrder};

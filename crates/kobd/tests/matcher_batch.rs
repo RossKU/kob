@@ -733,8 +733,8 @@ fn the_kip9_bound_of_a_continuation_shapes_the_fills() {
     assert!(k.min_fill == 9 && a.proceeds_at(8, a.price).unwrap() < KAS_OUTPUT_MIN);
 }
 
-/// R9C2a-1: a bid whose fill that ends it leaves 1 KAS or more of its escrow returns that to its maker as a refund of its own,
-/// and its delivery then holds only its carrier (the contracts' refund split, `kob_protocol::build` `delivery_value`). The
+/// A bid whose fill that ends it leaves 1 KAS or more of its escrow returns that to its maker as a refund of its own,
+/// and its delivery then holds only its carrier (the contracts' refund split, `kob_protocol::build` `delivery_value`) (finding R9C2a-1). The
 /// matcher's rule follows the split (`candidate::closing_mass`): a bid with a 0.01 KAS delivery carrier and a 2 KAS reserve
 /// has no fill the builder can make (the delivery's storage mass alone is over the block limit), so it is never planned or
 /// listed as fillable; with a 0.5 KAS carrier the same bid is filled. Before, the rule put the whole remainder on the delivery

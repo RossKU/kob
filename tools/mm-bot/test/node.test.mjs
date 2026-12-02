@@ -1,4 +1,4 @@
-// The bot key's outputs read from a node over JSON wRPC (R3T-3), against a local WebSocket server.
+// The bot key's outputs read from a node over JSON wRPC (finding R3T-3), against a local WebSocket server.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';

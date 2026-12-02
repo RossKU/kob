@@ -448,7 +448,7 @@ pub struct ListingInput {
     pub proven_tpls: Vec<Hash32>,
     /// The KCC-20 extension commitment the chain proves the order's token has (its holdings,
     /// `reads::proven_extension`); `None`: nothing proves one. A KCC-20 order that names another
-    /// is not listed: no holder could ever deliver to it or take it (C2-H1).
+    /// is not listed: no holder could ever deliver to it or take it (finding C2-H1).
     pub proven_ext: Option<Hash32>,
 }
 

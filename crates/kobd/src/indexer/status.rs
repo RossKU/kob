@@ -191,7 +191,7 @@ pub struct HealthSnapshot {
     /// the chain authority goes on alone, with the chain proofs only. It is also a node alarm.
     pub cross_check_alone: bool,
     /// Seconds the chain authority went on alone so far (`cross_check_alone`), counted: a node that
-    /// makes itself run alone time and again shows here (R6C1-L4).
+    /// makes itself run alone time and again shows here.
     pub cross_check_alone_secs_total: u64,
     /// The chain proofs of the batches (`rpc::proof`). Absent when off.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -916,7 +916,7 @@ impl HealthSnapshot {
     /// made no progress for [`STALE_AFTER_MS`] at `now_ms`.
     ///
     /// A follower that hangs writes no new state, so its last snapshot would read as current for
-    /// good (C-M1). Every step is bounded far below this, and a follower at the sink confirms its
+    /// good (finding C-M1). Every step is bounded far below this, and a follower at the sink confirms its
     /// position at each poll.
     pub fn stale(&self, now_ms: u64) -> bool {
         let at = if self.last_progress_unix_ms > 0 { self.last_progress_unix_ms } else { self.last_poll_unix_ms };
@@ -929,7 +929,7 @@ impl HealthSnapshot {
     ///
     /// The node's position is its own unverified claim: `/v1/health` shows it as `lag_daa`, and no
     /// verdict of the health (`ok`, `ready`, the lag alarms, `stale`, `lag_seconds`) uses it
-    /// (R7B-M1). The planning gates use it only next to the verified time ([`Self::caught_up`]).
+    /// (finding R7B-M1). The planning gates use it only next to the verified time ([`Self::caught_up`]).
     pub fn lag_daa(&self) -> Option<u64> {
         self.node_daa.map(|n| n.saturating_sub(self.cursor_daa))
     }
@@ -937,7 +937,7 @@ impl HealthSnapshot {
     /// The lag in seconds that `/v1/health` reports at `now_ms`: the age of the cursor's chain
     /// block by the local clock, the block's time as verified (its proven header), the quantity the
     /// follower's progress rule judges. No node's claim enters it: neither one that is just ahead of
-    /// an old cursor (R4C1-M1) nor one far ahead of a current cursor (R7B-M1). A block stamped ahead
+    /// an old cursor (finding R4C1-M1) nor one far ahead of a current cursor (finding R7B-M1). A block stamped ahead
     /// of the local clock counts as 0 s old. `None` while the cursor block's time is unknown.
     pub fn lag_seconds(&self, now_ms: u64) -> Option<u64> {
         self.cursor_time_unix_ms.map(|t| now_ms.saturating_sub(t) / 1_000)
@@ -946,16 +946,16 @@ impl HealthSnapshot {
     /// Whether the store is caught up with the node.
     ///
     /// That holds when the follower's last poll applied the chain to within its catch-up distance
-    /// (`following`: the cursor block at most `caught_up_daa` old by its verified time, R8C1-L4). Until then the store lags the chain, and an order or token
+    /// (`following`: the cursor block at most `caught_up_daa` old by its verified time). Until then the store lags the chain, and an order or token
     /// it lists may already be spent. That covers `starting` after a restart, `catching_up`, node
     /// unavailable and gap. The matcher, the keepers and the maintenance jobs plan nothing in that
     /// time. `GET /v1/health` reports it as `caught_up`.
     ///
     /// The node's position is its own word, so it also takes the cursor block's age by the local
-    /// clock (R5C1-I2): the follower's progress rule judged at most the tolerance ago that the
+    /// clock: the follower's progress rule judged at most the tolerance ago that the
     /// authority keeps up ([`AuthorityPace::keeping_up`]), and the health is not `stale`.
     pub fn caught_up(&self) -> bool {
-        // The cursor block's verified time, never the node's claimed position (R8C1-L4).
+        // The cursor block's verified time, never the node's claimed position.
         self.state == FollowerState::Following && self.cursor_time_unix_ms.is_some() && self.keeps_up(now_unix_ms())
     }
 
@@ -976,7 +976,7 @@ impl HealthSnapshot {
     ///
     /// That holds when the follower is applying the chain (`following` or `catching_up`) and the
     /// cursor block is at most `lag_tolerance_daa` (at 10 DAA a second) old by its verified time
-    /// (R8C1-L4; the node's claimed position is shown, never used). A stale view is harmless:
+    /// (the node's claimed position is shown, never used). A stale view is harmless:
     /// the covenants enforce every order's terms, and a spent input only loses the race
     /// (`MissingInput`). The tolerance bounds how many such lost transactions a lagging store can
     /// cause. A tolerance of 0 never qualifies, and neither does any state other than the two
@@ -989,7 +989,7 @@ impl HealthSnapshot {
         self.lag_tolerance_daa > 0
             && matches!(self.state, FollowerState::Following | FollowerState::CatchingUp)
             // The cursor block's verified age against the tolerance (10 DAA a second), never the
-            // node's claimed position (R8C1-L4).
+            // node's claimed position.
             && self.lag_seconds(now_unix_ms()).is_some_and(|s| s.saturating_mul(10) <= self.lag_tolerance_daa)
             && self.keeps_up(now_unix_ms())
     }
@@ -1088,7 +1088,7 @@ impl HealthSnapshot {
             s.push_str(" | chain proofs OFF");
         }
         if let Some(p) = &self.chain_proof {
-            // a lane-heavy window being proven (R9C1-H1): lane load, which an operator tells from a slow node by it
+            // a lane-heavy window being proven (finding R9C1-H1): lane load, which an operator tells from a slow node by it
             if p.lanes_pending > 0 {
                 s.push_str(&format!(
                     " | proving lanes: {} pending, {} answered, {} a piece",
@@ -1453,7 +1453,7 @@ mod tests {
     /// interrupt, or a dead API. What does not: the node away, or catching up. The metrics and
     /// the status line name it.
     /// A follower that says `following` but made no progress for 10 minutes is stale; one that
-    /// is halted already says so in its state (C-M1).
+    /// is halted already says so in its state (finding C-M1).
     #[test]
     fn no_progress_for_long_is_stale() {
         let mut h = HealthSnapshot::new("testnet-10");
@@ -1513,7 +1513,7 @@ mod tests {
         assert!(m.contains("kob_indexer_halted 0"));
     }
 
-    /// R7B-M1: `lag_seconds` is the cursor block's age by the local clock alone. A node's DAA
+    /// `lag_seconds` is the cursor block's age by the local clock alone (finding R7B-M1). A node's DAA
     /// claim far ahead does not raise it, one just ahead of an old cursor does not lower it, and
     /// with the cursor block's time unknown it is unknown.
     #[test]
@@ -1551,7 +1551,7 @@ mod tests {
             assert_eq!(h.not_caught_up(), Some(format!("indexer {name}, 100 DAA behind the node")));
         }
         h.state = FollowerState::Following;
-        // Decided by the cursor block's verified time (R8C1-L4): unknown, not caught up; known and
+        // Decided by the cursor block's verified time: unknown, not caught up; known and
         // recent, caught up, whatever the node claims of its position.
         assert!(!h.caught_up());
         h.cursor_time_unix_ms = Some(now_unix_ms() - 2_000);
@@ -1580,7 +1580,7 @@ mod tests {
             assert!(!h.within_lag_tolerance() && h.not_ready().is_some(), "{s:?}");
         }
         // Catching up within the tolerance: ready, but not caught up. A claim far ahead decides
-        // nothing (R8C1-L4).
+        // nothing.
         h.state = FollowerState::CatchingUp;
         assert!(h.within_lag_tolerance() && h.not_ready().is_none());
         h.node_daa = Some(1_000_000);

@@ -1,13 +1,13 @@
 // A stand-in kob CLI: FAKE_KOB_MODE ok | plan-error | submit-fail | usage | chain (a ledger in
 // FAKE_KOB_CHAIN). Calls go to FAKE_KOB_LOG.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-// Every document is the real CLI's, field for field (R8T-2): cli-docs.mjs, pinned by cli-shapes.test.mjs.
+// Every document is the real CLI's, field for field (finding R8T-2): cli-docs.mjs, pinned by cli-shapes.test.mjs.
 import { balancesDoc, mergeDoc, orderState, placePlan, recoverCancel, recoverEntry, recoverReport, replacePlan, signDoc, VERSION_LINE } from './cli-docs.mjs';
 
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_KOB_LOG, JSON.stringify(args) + '\n');
 const mode = process.env.FAKE_KOB_MODE ?? 'ok';
-// FAKE_KOB_NOTE: the CLI's congestion note on stderr (R7T-1).
+// FAKE_KOB_NOTE: the CLI's congestion note on stderr (finding R7T-1).
 if (process.env.FAKE_KOB_NOTE) process.stderr.write('note: blocks are contended (the node estimates 3 sompi per gram for the next minute). KOB transactions are ranked by their storage mass, which the normal fee does not cover, so they may wait.\n');
 const dry = args.includes('--dry-run');
 const tx = 'ab'.repeat(32);
@@ -21,7 +21,7 @@ if (process.env.FAKE_KOB_SAMPLE) {
   process.exit(Number(process.env.FAKE_KOB_SAMPLE_CODE ?? 0));
 }
 
-// FAKE_KOB_VERSION: another build swapped in under the running bot (R7T-5).
+// FAKE_KOB_VERSION: another build swapped in under the running bot.
 if (args[0] === '--version') { process.stdout.write(`${process.env.FAKE_KOB_VERSION ?? VERSION_LINE}\n`); process.exit(0); }
 if (mode === 'usage') {
   process.stderr.write('error: the amount needs a unit\n');
@@ -85,7 +85,7 @@ function chain() {
   const out = (o) => { process.stdout.write(JSON.stringify(o)); process.exit(0); };
   const fee = 500000;
   if (args[0] === 'balances') {
-    // FAKE_KOB_TOKEN_CUT=reason: the holdings list was read only in part (R9T-1).
+    // FAKE_KOB_TOKEN_CUT=reason: the holdings list was read only in part (finding R9T-1).
     out(balancesDoc({ maker: c.maker, kasFree: c.kasFree, token: c.token, free: c.tokenFree, freeUtxos: c.tokenUtxos, cut: process.env.FAKE_KOB_TOKEN_CUT ?? null }));
   }
   const txid = (c.n + 1).toString(16).padStart(64, '0');
@@ -109,7 +109,7 @@ function chain() {
     out(d(true));
   };
   if (args[0] === 'place') {
-    // FAKE_KOB_REFUSE_PLACE: every placement is refused before signing (R2-T3).
+    // FAKE_KOB_REFUSE_PLACE: every placement is refused before signing.
     if (process.env.FAKE_KOB_REFUSE_PLACE) { process.stderr.write('error: its decimals come from the indexer alone: give --decimals 6; nothing signed\n'); process.exit(1); }
     // FAKE_KOB_CROSS / FAKE_KOB_CLOCK: the plan's error issue, as place prints a plan it cannot build
     // (crates/kob-cli/src/trade/place.rs:1125-1129 with flow.rs print_issues: "error: <message> [<CODE>]").
@@ -131,7 +131,7 @@ function chain() {
     const minFill = args.includes('--min-fill') ? Number(val('--min-fill').replace('base', '')) : null;
     const st = stateOf(side === 'sell' ? 1 : 2, price, amount, minFill, txid);
     submit({ ids: [id], plan: placePlan(st, side === 'sell' ? 1e8 : escrow + 1e8), apply: () => {
-      // FAKE_KOB_PENDING: submitted, but it waits in the mempool until the test mines it (R7T-1).
+      // FAKE_KOB_PENDING: submitted, but it waits in the mempool until the test mines it (finding R7T-1).
       const book = process.env.FAKE_KOB_PENDING ? ((c.mempool ??= {}).place ??= {}) : c.orders;
       if (side === 'sell') { c.tokenFree -= amount; c.kasFree -= 1e8; book[id] = { side: 1, price, amount, value: 1e8, txid, expiryDaa: txid, expiresAt: gtd(), ...(minFill != null ? { minFill } : {}) }; }
       else { c.kasFree -= escrow + 1e8; book[id] = { side: 2, price, amount, value: escrow + 1e8, txid, expiryDaa: txid, expiresAt: gtd() }; }
@@ -154,7 +154,7 @@ function chain() {
       process.exit(1);
     }
     // FAKE_KOB_REPLACE_NEW: a cancel-replace (strays on the order); `lost`: a fill of 1,500,007
-    // lands first and the replace never confirms (R6T-2). No change comes back: it rides on the
+    // lands first and the replace never confirms (finding R6T-2). No change comes back: it rides on the
     // replacement.
     const how = process.env.FAKE_KOB_REPLACE_NEW;
     if (how) {
@@ -170,7 +170,7 @@ function chain() {
       } });
     }
     submit({ plan: replacePlan(id, true, stateOf(o.side, o.price, o.amount, o.minFill, o.expiryDaa), stateOf(o.side, np, o.amount, o.minFill, txid), o.value - fee), apply:() => {
-      // FAKE_KOB_PENDING: the amend waits in the mempool, spending the order's outpoint (R7T-1).
+      // FAKE_KOB_PENDING: the amend waits in the mempool, spending the order's outpoint (finding R7T-1).
       if (process.env.FAKE_KOB_PENDING) { ((c.mempool ??= {}).amend ??= []).push({ id, input: o.txid, txid, expiryDaa: txid, price: np, expiresAt: args.includes('--gtd') ? gtd() : o.expiresAt }); return; }
       if (args.includes('--price')) o.price = Number(val('--price').replace('sompi', '')); if (args.includes('--gtd')) o.expiresAt = gtd(); o.txid = txid; o.expiryDaa = txid; o.value -= fee; c.kasFree += fee; } }); // an amend's fee comes from the order
   }
@@ -178,7 +178,7 @@ function chain() {
     const id = args[1];
     const o = c.orders[id];
     if (!o) { process.stderr.write('error: the order is not live'); process.exit(1); }
-    // An order someone else made under the bot's key, with no custody (R3T-2).
+    // An order someone else made under the bot's key, with no custody (finding R3T-2).
     if (o.foreign) { process.stderr.write('error: custody not found on the node: not cancelled; nothing signed\n'); process.exit(1); }
     submit({ apply: () => { if (o.side === 1) { c.tokenFree += o.amount; c.tokenUtxos += 1; } c.kasFree += o.value; c.ended[id] = 'cancelled'; (c.outputs ??= []).push({ txid, index: 0, amount: o.value - fee }); delete c.orders[id]; } });
   }
@@ -192,7 +192,7 @@ function chain() {
 
 /** The order state as the CLI prints it (serde AnyState), with the fields the bot reads. */
 // An amend keeps the minimum fill, at most the amount left (kob replace). `expiryDaa` stands for
-// the expiry each send computes from --gtd (R7T-I6): here the sending transaction's id, so that
+// the expiry each send computes from --gtd: here the sending transaction's id, so that
 // two amends to one price are two scripts, as on chain.
 function stateOf(side, price, amount, minFill = null, expiryDaa = null) {
   return orderState({ side, price, amount, minFill: minFill == null ? null : Math.min(minFill, amount), expiryDaa: expiryDaa ?? '0' });
@@ -237,7 +237,7 @@ function recover(c, fee) {
       const o = c.orders[e.covenant_id];
       const txid = (c.n + 1).toString(16).padStart(64, '0');
       // FAKE_KOB_CANCEL_LOST=n: the cancel is submitted, but a fill of n base units lands first and
-      // the cancel never confirms (R6T-2): the ask moves to amount - n, no output comes back.
+      // the cancel never confirms (finding R6T-2): the ask moves to amount - n, no output comes back.
       if (args.includes('--yes') && process.env.FAKE_KOB_CANCEL_LOST && o.side === 1) {
         c.n += 1;
         o.amount -= Number(process.env.FAKE_KOB_CANCEL_LOST);

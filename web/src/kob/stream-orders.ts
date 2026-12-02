@@ -260,7 +260,7 @@ export async function followSpend(kob: KobWasm, spend: RevealedSpend, tx: TxJson
     };
   };
   // A Collected bid that has bought is listed only with its bought-custody, since no fill can take
-  // it without (R4A-2).
+  // it without.
   const listable = (s: OrderSnapshot): OrderSnapshot | null => (boughtOf(s.order.state) && !s.boughtCustody ? null : s);
   const spkOf = (st: OrderState): string | null => {
     try {

@@ -192,7 +192,7 @@ fn recovery_rejects_a_sibling_of_the_order_covenant() {
 }
 
 /// The covenant id a node attaches to the spent output of the authorising input is no hash's.
-/// A node that gives it the new order's own id must not hide a real placement (K-H1 residual): a
+/// A node that gives it the new order's own id must not hide a real placement (the residual of finding K-H1): a
 /// binding equal to the recomputed genesis id is a genesis whatever the node says.
 #[test]
 fn a_node_claimed_covenant_id_on_the_funding_input_does_not_hide_a_placement() {

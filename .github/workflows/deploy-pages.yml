@@ -14,7 +14,7 @@ name: deploy-pages
 # KOB_PAGES_NETWORKS and KOB_PAGES_HOST_NETWORKS (kob.kaspa.ag opens on mainnet, kob-tn10.kaspa.ag on testnet-10) and the header network switch
 # (KOB_PAGES_NETWORK_SWITCH=1; unset, the site is pinned), docs/ops/web-hosting.md 4b and 4d. An optional second site, the INTERNAL mainnet app
 # (KOB_PAGES_MAINNET_INTERNAL=1, which also needs KOB_PAGES_MAINNET_PROJECT and KOB_PAGES_MAINNET_INDEXER_URL), is the full mainnet app uploaded to its own
-# Pages project as a preview deployment on the branch `internal`, for the founder's own testing: the variable says the project's previews are behind
+# Pages project as a preview deployment on the branch `internal`, for the maintainer's own testing: the variable says the project's previews are behind
 # Cloudflare Access (docs/ops/web-hosting.md, 4c), and the job fails when an unauthenticated request to it is not sent to Access (it also sends X-Robots-Tag:
 # noindex and a robots.txt that disallows everything). The site's custom domain is the host of its public URL (KOB_PAGES_PUBLIC_URL): after the deployment web/scripts/pages-domain.mjs adds it to the
 # project through the Pages API when it is not attached yet, and says exactly what is left to do in the dashboard when it cannot do it
@@ -181,7 +181,7 @@ jobs:
             fi
           fi
           # the internal mainnet app (KOB_PAGES_MAINNET_INTERNAL=1): the full mainnet app as a PREVIEW deployment of the mainnet project on the fixed branch
-          # `internal`, for the founder's own testing. The variable says the project's previews are behind Cloudflare Access (docs/ops/web-hosting.md, 4c); it
+          # `internal`, for the maintainer's own testing. The variable says the project's previews are behind Cloudflare Access (docs/ops/web-hosting.md, 4c); it
           # needs the mainnet project and the mainnet indexer, and the production branch must not be `internal` (that upload would be the public site)
           if [ -n "$MAIN_INTERNAL" ] && [ "$MAIN_INTERNAL" != 1 ]; then
             echo "::error::KOB_PAGES_MAINNET_INTERNAL must be 1 (previews are protected by Cloudflare Access) or unset, not \`$MAIN_INTERNAL\`"; exit 1
@@ -207,7 +207,7 @@ jobs:
       # The mainnet signer page must not deploy without a human approval. The workflow cannot set that (it is a repository setting), so it
       # reads it: a required reviewer on `production` and a deployment-branch rule (master only, or protected branches with master
       # protected). A read that shows either missing fails, whatever the variable says. A read the API refuses (HTTP 403) fails unless
-      # the founder confirms the settings with KOB_PAGES_PRODUCTION_GATE_CONFIRMED=1 (docs/ops/web-hosting.md, section 4a); any other
+      # the maintainer confirms the settings with KOB_PAGES_PRODUCTION_GATE_CONFIRMED=1 (docs/ops/web-hosting.md, section 4a); any other
       # failure fails, a 404 above all: a missing environment would be created by job deploy with no protection. testnet-10 is not checked.
       - name: The production environment gates a mainnet deploy (a required reviewer and a branch rule)
         if: steps.gate.outputs.ready == 'true'

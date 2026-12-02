@@ -86,17 +86,17 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS orders_book ON orders (token_id, side, price);
 -- a maker's orders newest first (`GET /v1/orders?maker=`, keyset paged): read in index order, one page per request
 CREATE INDEX IF NOT EXISTS orders_maker_genesis ON orders (maker_id, genesis_block, covenant_id);
--- a maker's orders of one token newest first, as base and as quote (`GET /v1/orders?maker=&token=`, R8C2b-1): with only one of the
+-- a maker's orders of one token newest first, as base and as quote (`GET /v1/orders?maker=&token=`, finding R8C2b-1): with only one of the
 -- two in an index, a status read in history order walks every row of that one filter to find rows of both
 CREATE INDEX IF NOT EXISTS orders_maker_token_genesis ON orders (maker_id, token_id, genesis_block, covenant_id);
 CREATE INDEX IF NOT EXISTS orders_maker_quote_genesis ON orders (maker_id, quote_id, genesis_block, covenant_id) WHERE quote_id IS NOT NULL;
--- a maker's orders of one pair newest first (`GET /v1/pairs/{a}/{b}/orders?maker=`, R9): the web's self-trade check reads only them
+-- a maker's orders of one pair newest first (`GET /v1/pairs/{a}/{b}/orders?maker=`): the web's self-trade check reads only them
 CREATE INDEX IF NOT EXISTS orders_maker_pair_genesis ON orders (maker_id, token_id, quote_id, genesis_block, covenant_id) WHERE quote_id IS NOT NULL;
 -- every order newest first (`GET /v1/orders` with no filter, keyset paged): the index is the whole sort order, so a page is read
 -- in order and stops at its end, however many orders share a genesis block
 CREATE INDEX IF NOT EXISTS orders_genesis_page ON orders (genesis_block, covenant_id);
 -- the children of an order newest first (`GET /v1/orders/{id}`, on the light lane): a page is read in index order and stops at its
--- end, however many exits a repeating entry booked (R3C2-1). It replaces `orders_parent (parent)`, which made the view read and sort
+-- end, however many exits a repeating entry booked (finding R3C2-1). It replaces `orders_parent (parent)`, which made the view read and sort
 -- every child; a writer of this build creates it in place at its first open (schema 14 unchanged).
 CREATE INDEX IF NOT EXISTS orders_parent_page ON orders (parent, genesis_block, covenant_id) WHERE parent IS NOT NULL;
 DROP INDEX IF EXISTS main.orders_parent;
@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS order_events (
     -- (schema 10) a fill: scripts.id of the script that funded its transaction (the record log's payer section: an Executor's
     -- funding key). NULL: not recorded (a frame written before 2026-11-09, or no plain input funded it). NULL for every other kind.
     executor_id INTEGER,
-    -- (R7C2b-1) a fill: 1 when it makes a price (`market::priced_fill!`: a positive amount at a price, a side, not a take its
+    -- (finding R7C2b-1) a fill: 1 when it makes a price (`market::priced_fill!`: a positive amount at a price, a side, not a take its
     -- own maker's key paid for), else 0; NULL for every other kind. Set by a trigger at the write, so every price read
     -- ranges over the priced fills through `order_events_priced` and its caps count the rows it reads (`db::ensure_priced_fills`).
     priced      INTEGER
@@ -226,13 +226,13 @@ CREATE INDEX IF NOT EXISTS token_utxos_owner ON token_utxos (order_id);
 -- are not in it, so they cost those reads nothing.
 CREATE INDEX IF NOT EXISTS token_utxos_custody_live ON token_utxos (order_id, amount) WHERE role = 'custody' AND spent_block IS NULL;
 -- The live strays of an order in page order (`GET /v1/orders/{id}`, on the light lane): anyone can send them to any order id, and the
--- view reads only the live ones it lists, not every token UTXO the order ever had (R3C2-1). Created in place like `orders_parent_page`.
+-- view reads only the live ones it lists, not every token UTXO the order ever had (finding R3C2-1). Created in place like `orders_parent_page`.
 CREATE INDEX IF NOT EXISTS token_utxos_strays_live ON token_utxos (order_id, created_block, txid, idx) WHERE role = 'stray' AND spent_block IS NULL;
 -- The live strays of all orders newest first (`GET /v1/strays`): a page stops at its end, not after a sort of every live stray
--- (R3C2-1 item 7). Created in place like `token_utxos_strays_live`.
+-- (finding R3C2-1, item 7). Created in place like `token_utxos_strays_live`.
 CREATE INDEX IF NOT EXISTS token_utxos_strays_new ON token_utxos (created_block DESC, txid, idx) WHERE role = 'stray' AND spent_block IS NULL;
 -- The live bought-custody of a Collected (mode-1) order (`reads::attach_holdings`, on the light lane): not every token UTXO the order
--- ever had, strays included (R4C2-5). Created in place.
+-- ever had, strays included. Created in place.
 CREATE INDEX IF NOT EXISTS token_utxos_bought_live ON token_utxos (order_id, created_block, txid, idx) WHERE role = 'bought' AND spent_block IS NULL;
 CREATE INDEX IF NOT EXISTS token_utxos_created ON token_utxos (created_block);
 CREATE INDEX IF NOT EXISTS token_utxos_spent ON token_utxos (spent_block);
@@ -376,7 +376,7 @@ END;
 -- the owner's page index serves the pair, in page order and without the sort; `kobd db migrate` does not build it.)
 CREATE INDEX IF NOT EXISTS token_holdings_token_page ON token_holdings (token_id, created_block);
 CREATE INDEX IF NOT EXISTS token_holdings_owner_page ON token_holdings (owner_id, created_block);
--- an owner's live units of one token, the largest first (`GET /v1/token-utxos?owner=&token=&order=amount`, R9T-1)
+-- an owner's live units of one token, the largest first (`GET /v1/token-utxos?owner=&token=&order=amount`, finding R9T-1)
 CREATE INDEX IF NOT EXISTS token_holdings_live_amount ON token_holdings (owner_id, token_id, amount DESC, tx_id, idx) WHERE spent_block IS NULL;
 CREATE INDEX IF NOT EXISTS token_holdings_created ON token_holdings (created_block);
 -- The spent rows by their spending block (a revert un-spends them). (Schema 14) The unspent rows are not in it: every read of it names
@@ -458,7 +458,7 @@ CREATE INDEX IF NOT EXISTS orders_token_tpl ON orders (token_id, token_tpl_id) W
 -- The distinct (token, program, family) of the listed orders (the open token list): read one index seek per distinct row.
 CREATE INDEX IF NOT EXISTS orders_listed_tokens ON orders (token_id, token_tpl_id, family)
     WHERE listed = 1 AND token_id IS NOT NULL AND token_tpl_id IS NOT NULL;
--- A token's listed orders oldest first (`reads::market_scale`, R9C2b-3): its earliest listed order is one seek, whatever
+-- A token's listed orders oldest first (`reads::market_scale`): its earliest listed order is one seek, whatever
 -- unlisted orders anyone placed before it.
 CREATE INDEX IF NOT EXISTS orders_listed_genesis ON orders (token_id, genesis_block, covenant_id) WHERE listed = 1;
 
@@ -493,7 +493,7 @@ CREATE INDEX IF NOT EXISTS pair_fills_pair_ts ON pair_fills (base_id, quote_id, 
 CREATE INDEX IF NOT EXISTS pair_fills_block ON pair_fills (block_seq);
 -- `pair_volume`: the pair volume per pair and candle bucket of each interval the pair charts serve (`iv` 1 m, 5 m, 1 h, 1 d):
 -- A and B base units (decimal, summed in 128 bits) and transactions, a transaction counted once at the larger of its two sides
--- (`indexer::pair_volume`, R5C2-6). `pair_volume_dirty`: the 1-minute buckets whose fills changed, recomputed before the
+-- (`indexer::pair_volume`). `pair_volume_dirty`: the 1-minute buckets whose fills changed, recomputed before the
 -- writer's commit. A bucket without fills has no row.
 CREATE TABLE IF NOT EXISTS pair_volume (
     base_id  INTEGER NOT NULL,
@@ -589,7 +589,7 @@ CREATE TRIGGER IF NOT EXISTS kcc23_auto_locks_delete AFTER DELETE ON kcc23_decla
     DELETE FROM kcc23_auto_locks WHERE covenant_id = OLD.covenant_id;
 END;
 -- The automatic locks whose locked output is still an unspent holding, by their time (`kcc23::due_locks`): a released lock leaves
--- it, so the keepers' read does not walk every lock released so far (R4C2-6). Kept by the triggers below from the locks and the
+-- it, so the keepers' read does not walk every lock released so far. Kept by the triggers below from the locks and the
 -- holdings; `db::backfill_auto_live` fills it once (`meta.kcc23_auto_live`). Created in place.
 CREATE INDEX IF NOT EXISTS kcc23_auto_locks_output ON kcc23_auto_locks (genesis_txid, idx);
 CREATE TABLE IF NOT EXISTS kcc23_auto_live (
@@ -879,7 +879,7 @@ CREATE INDEX IF NOT EXISTS recorded_outputs_spent ON recorded_outputs (spent_blo
 CREATE INDEX IF NOT EXISTS recorded_outputs_spent_daa ON recorded_outputs (spent_daa) WHERE spent_daa IS NOT NULL;
 CREATE INDEX IF NOT EXISTS recorded_outputs_live_daa ON recorded_outputs (created_daa) WHERE spent_daa IS NULL;
 
--- (R4C2-2) The live books, kept by the triggers below from `orders` and `order_state`, and their fillable window by the writer
+-- (finding R4C2-2) The live books, kept by the triggers below from `orders` and `order_state`, and their fillable window by the writer
 -- (`db::maintain_live_books`, at every commit); `db::backfill_book_live` fills them once (`meta.book_live`). The book and pair
 -- reads take a bounded prefix of the rows fillable now (`open` = 1), in their order: a row that cannot be filled now is outside
 -- the index range they read, so it costs them nothing and takes no place.
@@ -904,13 +904,13 @@ CREATE TABLE IF NOT EXISTS book_live (
     ok            INTEGER,
     open          INTEGER NOT NULL DEFAULT 1,
     auction       INTEGER NOT NULL DEFAULT 0,
-    -- The resting levels a read counts (a curve: its remaining levels), set by the writer (R5C2-6). An older store gains the
+    -- The resting levels a read counts (a curve: its remaining levels), set by the writer. An older store gains the
     -- column at open (`db::migrate`).
     levels        INTEGER,
-    -- The base units one fill can take, set by the writer (`takeable::kas_offer`, R6C2a-2): what a read shows at most.
+    -- The base units one fill can take, set by the writer (`takeable::kas_offer`, finding R6C2a-2): what a read shows at most.
     offer         INTEGER,
     -- A curve's smallest valid fill (its minimum fill as KIP-9 raises it), set by the writer: a read shows and ranks the
-    -- curve by it (R7C2a-2).
+    -- curve by it (finding R7C2a-2).
     take_min      INTEGER,
     -- A curve's least payout to its maker of a partial fill (`matcher::candidate::curve_pay_floor`: KIP-9 over the whole
     -- fill, bounded by its carrier and custody), set by the writer; NULL: every fill ends the curve (or not a curve). The
@@ -940,7 +940,7 @@ CREATE TABLE IF NOT EXISTS pair_live (
     deadline      INTEGER,
     ok            INTEGER,
     open          INTEGER NOT NULL DEFAULT 1,
-    -- What the reads take of the order, set by the writer with `ok` (`pairs::PairSpec`, R5C2-6): its side (ask: it sells A),
+    -- What the reads take of the order, set by the writer with `ok` (`pairs::PairSpec`): its side (ask: it sells A),
     -- `entry` (a `KobIfdPair`), scale(A), the amount one fill can take, and its quote as a function of the DAA score. An
     -- older store gains the columns at open (`db::migrate`).
     ask           INTEGER,
@@ -1043,7 +1043,7 @@ CREATE TRIGGER IF NOT EXISTS book_live_flag_insert AFTER INSERT ON order_flags B
     UPDATE book_live SET ok = NULL, open = 1 WHERE order_id = (SELECT id FROM orders WHERE covenant_id = NEW.covenant_id);
     UPDATE pair_live SET ok = NULL, open = 1 WHERE order_id = (SELECT id FROM orders WHERE covenant_id = NEW.covenant_id);
 END;
--- A flag moved to the order's next UTXO is an upsert (`flags::set`), which fires no insert or delete trigger (R5C2-3).
+-- A flag moved to the order's next UTXO is an upsert (`flags::set`), which fires no insert or delete trigger.
 CREATE TRIGGER IF NOT EXISTS book_live_flag_update AFTER UPDATE ON order_flags BEGIN
     UPDATE book_live SET ok = NULL, open = 1 WHERE order_id IN (SELECT id FROM orders WHERE covenant_id IN (OLD.covenant_id, NEW.covenant_id));
     UPDATE pair_live SET ok = NULL, open = 1 WHERE order_id IN (SELECT id FROM orders WHERE covenant_id IN (OLD.covenant_id, NEW.covenant_id));

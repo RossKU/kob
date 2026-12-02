@@ -150,7 +150,7 @@ fn engine_int8(x: i64) -> Vec<u8> {
     kaspa_txscript::serialize_i64(x, Some(8)).unwrap().to_vec()
 }
 
-/// R8F1a-2: the block fields are 8-byte script numbers, sign-magnitude as the covenants read and write them (the
+/// The block fields are 8-byte script numbers, sign-magnitude as the covenants read and write them (the
 /// engine's own codec), never two's complement. "Negative zero" (0 on chain, written by no covenant) is refused rather
 /// than read as `i64::MIN`, and `i64::MIN` has no 8-byte form.
 #[test]

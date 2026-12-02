@@ -58,7 +58,7 @@ export function ErrorBanner(props: { error: Error | string | null | undefined; t
       data-testid={props['data-testid']}
       actions={props.onRetry ? <Button small onClick={props.onRetry}>{t('common.retry')}</Button> : undefined}
     >
-      {/* a plain sentence first (founder 2026-11-11), the raw server string only on request */}
+      {/* a plain sentence first, the raw server string only on request */}
       <span class="wrap-anywhere">{friendlyErrorText(message)}</span>
       <RawDetails text={message} />
     </Banner>

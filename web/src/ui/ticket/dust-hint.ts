@@ -32,7 +32,7 @@ export function wouldBeDust(intent: Intent | null | undefined, scale: bigint, li
     fill = i.sliceAmount < i.amount ? i.sliceAmount : i.amount;
   } else return false;
   // kobd values a window at its least favourable end: a decaying sell slice at its floor. The lower
-  // end is taken for a rising buy slice too (R8B-L4).
+  // end is taken for a rising buy slice too.
   const price = typeof i.priceEnd === 'bigint' && i.priceEnd > 0n && i.priceEnd < i.price ? i.priceEnd : i.price;
   const value = (fill * price) / scale;
   return value > 0n && value < line;

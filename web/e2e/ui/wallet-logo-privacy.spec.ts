@@ -92,9 +92,9 @@ test('a token only the wallet holds, which no list names, waits for "Show logo" 
 });
 
 test('a listed token the wallet only received is not asked of its creator\'s host: list, token page, pair page', async ({ appPage: page, mock }) => {
-  // R2B-M1: the creator lists the token with one small ask (and one naming the wallet as its
+  // The creator lists the token with one small ask (and one naming the wallet as its
   // maker, which anyone can fund), then sends the wallet one unit. The row is the indexer's, not a
-  // held-only row, and its logo must still wait for "Show logo" everywhere.
+  // held-only row, and its logo must still wait for "Show logo" everywhere (finding R2B-M1).
   const quote = (await mock.token()).covenant_id;
   await mock.seed({
     tokens: [{ ticker: 'DUST', covenant_id: DUST, program: 'KCC20Ref', template_id: 'KCC20Ref', extension_commitment: 'ee'.repeat(32), powers: [], decimals: null, order_scale: 100_000_000 }],
@@ -134,8 +134,8 @@ test('a listed token the wallet only received is not asked of its creator\'s hos
 });
 
 test('a token only in an order naming the key is not asked of its creator\'s host: Portfolio, token page, Activity "Mine"', async ({ appPage: page, mock }) => {
-  // R3B-M1: the creator funds an ask of its token that names the wallet as its maker. The wallet
-  // holds no unit (the custody is owned by the order), and the order was not placed here.
+  // The creator funds an ask of its token that names the wallet as its maker. The wallet
+  // holds no unit (the custody is owned by the order), and the order was not placed here (finding R3B-M1).
   await mock.seed({
     tokens: [{ ticker: 'DUST', covenant_id: DUST, program: 'KCC20Ref', template_id: 'KCC20Ref', extension_commitment: 'ee'.repeat(32), powers: [], decimals: null, order_scale: 100_000_000 }],
     orders: [{ token: DUST, side: 'ask', maker: 'alice', amount: TOKEN.toString(), price: 1_100_000 }],

@@ -704,7 +704,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
     // A Collected (mode 1) ask is never the batch's surplus taker: the builder gives the surplus only to an ask whose
     // fill may adjust its delivery, which a mode-1 fill that keeps a rest may not (`kob_protocol::build::pair`, the
     // continuation's `bought` is fixed before the surplus), and the planner does not know here whether the fill keeps
-    // one. So its receipt is planned exact, as the builder makes it (R9FD2-1). A booked exit with a merge keeps its own
+    // one. So its receipt is planned exact, as the builder makes it (finding R9FD2-1). A booked exit with a merge keeps its own
     // receipt rule.
     let collected = |st: &AnyState| st.delivery().is_some_and(|d| d.mode == kob_protocol::state::MODE_ACCUMULATE);
     let base = |kind, shape, state: AnyState| PairInfo {
@@ -765,7 +765,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
             // continuation of a rest, else the maker's delivery.
             let cv = o.custody.as_ref().map(|c| c.utxo.amount.min(i64::MAX as u64) as i64).unwrap_or(0);
             let d_rest = rest_delivery_kas(o, s.delivery_carrier);
-            // KIP-9 over the whole fill (R8 book-rule property): a rest keeps the continuation, the custody's rest and
+            // KIP-9 over the whole fill (the book-rule property): a rest keeps the continuation, the custody's rest and
             // the delivery's carrier; an end with tokens left in the custody delivers and returns the custody; else
             // the delivery carries everything.
             let fits = |n: i64| {

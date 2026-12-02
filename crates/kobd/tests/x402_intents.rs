@@ -505,7 +505,7 @@ fn a_double_spent_invoice_payment_does_not_block_the_invoice() {
 
 /// A payment that was accepted while the facilitator did not see it (after a restart the tracker knows nothing) and whose
 /// outputs were all spent since (the merchant spent its output, the payer its change) has its inputs gone too. That is not a
-/// double spend: it keeps blocking the invoice, so the payer is not charged a second time (E-L1).
+/// double spend: it keeps blocking the invoice, so the payer is not charged a second time.
 #[test]
 fn an_accepted_payment_whose_outputs_are_spent_is_not_taken_for_a_double_spend() {
     for follower in [false, true] {

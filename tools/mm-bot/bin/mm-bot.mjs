@@ -50,7 +50,7 @@ try {
   process.exit(2);
 }
 // On mainnet a fully filled ask is proven only through a JSON wRPC node: without one every honest
-// full fill parks its ask and takes a ladder level for good (R4T-5). Testnet-10 only warns.
+// full fill parks its ask and takes a ladder level for good. Testnet-10 only warns.
 const NODE_NEEDED = 'a JSON wRPC node (ws://host:18110, testnet-10 18210) is needed to prove a fully filled ask paid; without one it stays unresolved and holds its share of the ask cap (README, tracking)';
 if (cfg.network === 'mainnet' && ['run', 'once', 'check'].includes(cmd) && !isJsonWrpc(cfg.node)) {
   console.error(`config ${configPath}: mainnet needs "node": a JSON wRPC URL of a node you run (ws://host:18110), not ${cfg.node ? 'a Borsh endpoint' : 'null (the CLI default)'}: ${NODE_NEEDED}`);
@@ -68,7 +68,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 
 if (cmd === 'check') {
   const { configPath: _p, ...shown } = cfg;
-  // Where the key lives and the webhook's URL (it may carry a token) stay out of the output (L25).
+  // Where the key lives and the webhook's URL (it may carry a token) stay out of the output.
   if (shown.keyFile) shown.keyFile = '(set)';
   if (shown.alerts?.webhookUrl) shown.alerts = { ...shown.alerts, webhookUrl: '(set)' };
   console.log(JSON.stringify(shown, null, 2));
@@ -100,7 +100,7 @@ if (cmd === 'status') {
 if (cmd === 'unresolved') {
   const bot = new Bot(cfg, { dryRun: true });
   const rows = bot.unresolvedOrders();
-  // Their records, for kob recover: own-orders.json holds only what the bot last looked up (R5T-I3).
+  // Their records, for kob recover: own-orders.json holds only what the bot last looked up.
   const written = rows.length ? bot.writeRecords(rows.map((o) => o.id), undefined, P.unresolved) : null;
   if (flag('--json')) console.log(JSON.stringify(rows, null, 2));
   else if (!rows.length) console.log('no unresolved order');

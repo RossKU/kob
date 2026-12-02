@@ -31,7 +31,7 @@ export class Indexer {
     this.url = url;
     this.timeoutMs = timeoutMs;
     this.views = {}; // token -> the raw views of the last liveOrders read (kob cancel --view reads them without the indexer)
-    this.cut = {}; // token -> true when the last liveOrders read stopped at its page cap with more pages left (R4T-3)
+    this.cut = {}; // token -> true when the last liveOrders read stopped at its page cap with more pages left
   }
 
   async get(path) {
@@ -43,7 +43,7 @@ export class Indexer {
 
   /**
    * The maker's live plain limit orders of one token (asks and bids on the KAS book), newest first:
-   * at most LIST_PAGES pages of 100, read for that token only (R4T-3). `cut[token]` says the list
+   * at most LIST_PAGES pages of 100, read for that token only. `cut[token]` says the list
    * stopped at the cap with more left, so an order it leaves out may just be older.
    */
   async liveOrders(maker, token) {
@@ -52,7 +52,7 @@ export class Indexer {
     let cursor = null;
     for (let page = 0; page < LIST_PAGES; page++) {
       const body = await this.get(`/v1/orders?maker=${maker}&token=${token}&status=active&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-      // An id that is not 64 hex would reach kob cancel / replace as an argument (sec-ops L21).
+      // An id that is not 64 hex would reach kob cancel / replace as an argument.
       for (const v of body?.items ?? []) if (v.token === token && /^[0-9a-f]{64}$/.test(v.covenant_id ?? '')) { out.push(orderOf(v)); raw.push(v); }
       cursor = body?.next_cursor;
       if (!cursor) break;
@@ -76,7 +76,7 @@ export class Indexer {
 
   /**
    * The token's fills newer than `afterId`, newest first, paged back (`before`) at most `pages`
-   * pages of 100 (R4T-5). `complete` is false when the cap stopped it before `afterId`.
+   * pages of 100. `complete` is false when the cap stopped it before `afterId`.
    */
   async fillsSince(token, afterId, pages = LIST_PAGES) {
     const items = [];

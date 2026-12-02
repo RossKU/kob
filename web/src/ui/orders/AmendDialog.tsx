@@ -69,7 +69,7 @@ export function AmendDialog(props: AmendDialogProps) {
   const initial: Record<FieldKey, string> = useMemo(
     () => ({
       // an order stored as an auction keeps its start in `price` and its limit in `priceEnd`: the
-      // limit is what it trades at once the schedule has run (R9FC2-1)
+      // limit is what it trades at once the schedule has run (finding R9FC2-1)
       price: priceText(kind === 'limit' ? (BigInt(s.slope ?? 0) !== 0n && BigInt(s.priceEnd ?? 0) > 0n ? BigInt(s.priceEnd) : BigInt(s.price)) : BigInt(s.tpPrice)),
       stop: hasStop ? priceText(BigInt(s.stopPrice)) : '',
       // The stop leg's worst price, which is the limit of a stop-limit. It is kept fixed when
@@ -283,7 +283,7 @@ export function AmendDialog(props: AmendDialogProps) {
         </p>
       ) : null}
       {/* what a price amend does to a schedule (it ends, or a sliced auction is refused) and that a
-          crossing price fills at once: said before the wallet is asked (R9FC2-1) */}
+          crossing price fills at once: said before the wallet is asked (finding R9FC2-1) */}
       {preview?.issues.some((i) => ['schedule-ends', 'may-cross', 'sliced-auction-not-amendable'].includes(i.code)) ? (
         <ul class="small" data-testid="amend-notes">
           {preview.issues.filter((i) => ['schedule-ends', 'may-cross', 'sliced-auction-not-amendable'].includes(i.code)).map((i) => (

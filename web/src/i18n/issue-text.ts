@@ -200,7 +200,7 @@ const toBig = (v: string | number | bigint): bigint | null => {
 
 const HEX64 = /^[0-9a-f]{64}$/i;
 const OUTPOINT = /^([0-9a-f]{64}):(\d+)$/i;
-// An id or key in a sentence: whole (founder 2026-11-12). These sentences are the findings of the
+// An id or key in a sentence: whole. These sentences are the findings of the
 // signing screens too, where a key with a chosen start is cheap to grind; the screen wraps it.
 const shortHex = (s: string): string => s;
 

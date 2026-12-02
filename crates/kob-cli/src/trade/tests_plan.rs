@@ -742,8 +742,8 @@ fn a_market_sell_needs_an_acknowledgement_or_a_floor() {
     assert!(p.ok && codes(&p).contains(&"MARKET_START_NO_INDEPENDENT_REFERENCE"), "{:?}", p.issues);
 }
 
-/// E-M2: a book checked on the node proves that the listed orders exist, not that the indexer
-/// hides none. An indexer that hides the real best bids (or cheaper asks) still steers the start,
+/// A book checked on the node proves that the listed orders exist, not that the indexer
+/// hides none (finding E-M2). An indexer that hides the real best bids (or cheaper asks) still steers the start,
 /// so a market or close sell keeps needing `--floor-price` or `--ack-market-start`, and a buy
 /// worth 100 KAS or more the acknowledgement, with a checked book too.
 #[test]
@@ -847,7 +847,7 @@ fn a_sell_from_a_borrow_enabled_holding_spends_one_setting() {
     assert!(!p.ok && codes(&p).contains(&"TOKEN_UTXOS_MIXED_BORROW"));
 }
 
-/// R9FC2-1: a limit that crossed at placement rests as an auction (start in `price`, the limit in `price_end`).
+/// A limit that crossed at placement rests as an auction (start in `price`, the limit in `price_end`) (finding R9FC2-1).
 /// `kob replace --price` must make it trade at exactly the new price from then on, not at the old limit; a TWAP whose
 /// slices are auctions is refused.
 #[test]

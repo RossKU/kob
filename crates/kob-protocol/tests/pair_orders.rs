@@ -97,7 +97,7 @@ fn builders_refuse_what_the_covenants_refuse() {
         custody.state = custody.state.with_amount(custody.state.amount() - 1);
     }
     assert!(build(b).is_err());
-    // a look-alike of the custody owned by another covenant id, or carrying a borrow setting (R8F3c-1)
+    // a look-alike of the custody owned by another covenant id, or carrying a borrow setting (finding R8F3c-1)
     let mut b = route_ask(ask.clone(), pa, pb, 4);
     if let Leg::Pair { custody, .. } = &mut b.legs[0] {
         if let TokenState::Kcc20(k) = &mut custody.state {

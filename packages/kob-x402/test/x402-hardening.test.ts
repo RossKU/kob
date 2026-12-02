@@ -262,7 +262,7 @@ test('a facilitator that settles the transaction that was sent is served as befo
   }
 });
 
-// ------------------------------------------------------------------------------------------------ native payer cap (A1-3)
+// ------------------------------------------------------------------------------------------------ native payer cap (AUDIT-2026-10, section 5)
 
 test('a native payment always carries the payer cap: the KAS ceiling, else exactly the approved offer amount', async () => {
   const cases: [Record<string, string> | undefined, string][] = [

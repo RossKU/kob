@@ -365,10 +365,10 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   };
 
   // A step that closes an order owning token UTXOs its maker cannot move says so in the final
-  // confirmation, before anything is signed: they are lost with the order (R8F4-2).
+  // confirmation, before anything is signed: they are lost with the order (finding R8F4-2).
   const stepOf = (title: string, plan: CancelPlan, label?: string): FlowStep => {
     // strays no sweep can move (another token, twins of the custody), those a cut list does not
-    // show, and those a refund never moves: each is left behind for good, and said (R9B-L1, R9B-L2)
+    // show, and those a refund never moves: each is left behind for good, and said (finding R9B-L1)
     const lost = lostStrays(plan) + twinsLeft(plan);
     const unchecked = straysUnchecked(plan);
     const cut = straysCutLeft(plan);
@@ -616,7 +616,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
     return (
       <div class="stack" data-testid="orders-view">
         <h1>{t('orders.title')}</h1>
-        {/* the one disconnected state of the app: the sentence and the Connect of the header (review M-12) */}
+        {/* the one disconnected state of the app: the sentence and the Connect of the header */}
         <EmptyState icon="wallet" class="empty-state-wide" action={<ConnectBar gate />} data-testid="orders-connect">{t('orders.connect')}</EmptyState>
       </div>
     );
@@ -874,7 +874,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
             { id: 'fills', label: t(phone ? 'orders.tab.fillsShort' : 'orders.tab.fills', { count: filledRows.length }), 'data-testid': 'orders-tab-fills', ...(phone ? { 'aria-label': t('orders.tab.fills', { count: filledRows.length }) } : {}) },
           ]}
         />
-        {/* a market page's panel: whose orders, in the tab row (review M-07); the choice is kept for the visit */}
+        {/* a market page's panel: whose orders, in the tab row; the choice is kept for the visit */}
         {embed ? (
           <div class="pf-scope">
             <Segmented

@@ -214,7 +214,7 @@ fn build_sign(
 ) -> Result<(BuiltTx, SignedTx, Option<Validation>), String> {
     let built = build_with(action, &budgets).map_err(|e| e.to_string())?;
     // A maintenance job is paid from the operator's coins and its change is the operator's: nothing
-    // is signed above the fee bound (R8FX2-1).
+    // is signed above the fee bound (finding R8FX2-1).
     crate::fee::check_fee_bound(&built, max_tx_fee, true)?;
     let sigs = signer.sign(&built)?;
     let signed = finalize(&built, &sigs, FinalizeOptions::default()).map_err(|e| e.to_string())?;
@@ -328,17 +328,17 @@ fn best_bid(inp: &MaintenanceInput, g: &Group, held: i64, t: i64) -> Option<(Lis
 /// floor's margin. So a low bid alone cannot take it. An ask posted to lower the reference must
 /// itself offer the whole amount at that price: an ask counts only for the part a buyer of the
 /// rest of `n` can take from it (its minimum fill, FOK range and dust bound), so an
-/// all-or-nothing ask larger than `n` counts for nothing (audit 2026-11-23 D-1). It must also
+/// all-or-nothing ask larger than `n` counts for nothing (finding D-1). It must also
 /// take fills of many sizes (not FOK; from its minimum fill to its whole rest a range of at least
 /// `n /` [`SMALL_BUYER_DIV`]): an all-or-nothing ask of exactly `n`, or a stack of all-or-nothing
-/// asks, offers itself to buyers of exactly its size only, which is the poster's own sale (R2D-1).
+/// asks, offers itself to buyers of exactly its size only, which is the poster's own sale (finding R2D-1).
 /// The range is what one fill may take (its `maxFill` and dust bound), not its whole rest: an ask
-/// of 1.5·n that takes fills of exactly n only is the same sale (R3D-1).
+/// of 1.5·n that takes fills of exactly n only is the same sale (finding R3D-1).
 ///
 /// The ask must also have been open to every buyer at the quote it now offers for at least
 /// [`ASK_REFERENCE_AGE`] DAA: `TouchSrc::exposed_since` (the latest of its UTXO's DAA score plus
 /// its TWAP `interval`, its custody's DAA score and its `activeFrom`, as the covenants measure a
-/// stop's evidence) that long before the clock (R4D-1). This is what the floor rests on, field
+/// stop's evidence) that long before the clock (finding R4D-1). This is what the floor rests on, field
 /// by field:
 /// - `activeFrom`, TWAP / DCA `interval`: no fill is valid before them, so the minute starts there.
 /// - decay or auction (`slope != 0`): the quote falls, so today's price was not on offer a minute
@@ -372,7 +372,7 @@ fn ask_reference(inp: &MaintenanceInput, g: &Group, n: i64, t: i64) -> Option<(i
         .filter(|c| c.side == Side::Ask && c.is_plain() && c.trigger.is_none() && c.cap > 0)
         .filter(|c| !inp.excluded_outpoints.contains(&outpoint(&mine[c.order].order.utxo)))
         // Open to buyers at this quote for the whole age: a decaying or unaccepted ask has no
-        // exposure start and never counts (R4D-1).
+        // exposure start and never counts (finding R4D-1).
         .filter(|c| c.touch.is_some_and(|x| x.exposed_since.saturating_add(ASK_REFERENCE_AGE as i64) <= inp.clock.daa as i64))
         .map(|c| (c.quote_frac(), c))
         .collect();
@@ -410,7 +410,7 @@ fn ask_reference(inp: &MaintenanceInput, g: &Group, n: i64, t: i64) -> Option<(i
 pub const SMALL_BUYER_DIV: i64 = 2;
 
 /// A sale's reference counts only asks open to buyers at their quote for at least this many DAA,
-/// about one minute at 10 blocks a second ([`ask_reference`], R3D-1, R4D-1).
+/// about one minute at 10 blocks a second ([`ask_reference`]; findings R3D-1, R4D-1).
 pub const ASK_REFERENCE_AGE: u64 = 600;
 
 /// The sale of `tokens` (one group) into `bid` for `amount` base units, the operator as taker.

@@ -245,7 +245,7 @@ pub(crate) fn add_trade(out: &mut VecDeque<Candle>, t: &Trade, interval: i64) {
 /// It is a stored flag of each fill, `order_events.priced`, set by a trigger at the write (`db::ensure_priced_fills`,
 /// `db::PRICED_EXPR`: a positive amount at a price on a side, not a take its own maker's key paid for), so every read of
 /// priced fills ranges over them through `order_events_priced` / `order_events_priced_ts` and its `LIMIT` counts the
-/// rows it reads (R7C2b-1). The crosses of one maker are dropped by [`trade_of`].
+/// rows it reads (finding R7C2b-1). The crosses of one maker are dropped by [`trade_of`].
 const _PRICED_FILLS: () = ();
 
 /// The select of the fill events of a token (`?1`), with the scale and the terms DAA of each order.
@@ -262,10 +262,10 @@ pub(crate) const FILL_SELECT: &str =
 ///
 /// A fill of a maker with a fill on the other side of the same transaction is skipped, as
 /// [`trade_of`] drops it: otherwise a run of such crosses, one a block, used up the look-back of
-/// [`last_trade_before`] and hid the last price (C2-L1). The other fills of the transaction share
-/// its token, block time and txid, so the check is one seek of `order_events_priced_tx (token_id, txid)` (R8C2b-3).
+/// [`last_trade_before`] and hid the last price. The other fills of the transaction share
+/// its token, block time and txid, so the check is one seek of `order_events_priced_tx (token_id, txid)`.
 const NEWEST_PRICED: &str =
-    // At most `NEWEST_PRICED_ROWS` priced fills are looked at (R7C2b-1): a run of one maker's crosses longer than that
+    // At most `NEWEST_PRICED_ROWS` priced fills are looked at (finding R7C2b-1): a run of one maker's crosses longer than that
     // ends the look-back, as the caps of the other fill reads do.
     "SELECT n.ts FROM (SELECT e.ts, e.txid, e.side, e.token_id, o.maker_id FROM order_events e INDEXED BY order_events_priced_ts \
      JOIN orders o ON o.id = e.order_id \
@@ -417,7 +417,7 @@ pub fn scan_candles(
 ///
 /// A read the aggregates cannot answer (a lean store, a token not backfilled yet, a changed price
 /// basis) reads at most [`CANDLE_SCAN_ROWS_MAX`] fills, the newest, and says so (the flag): no
-/// request scans fills without a bound (R6C2b-1).
+/// request scans fills without a bound (finding R6C2b-1).
 fn window_candles(
     conn: &Connection,
     token: &Hash32,
@@ -496,7 +496,7 @@ fn window_trades(conn: &Connection, token: &Hash32, from: i64, to: i64, basis: i
 /// The newest time in ms of a fill of the token that makes a price (the fills a chart shows), if any.
 fn newest_fill_ts(conn: &Connection, token: &Hash32) -> DbResult<Option<i64>> {
     Ok(conn.query_row(
-        // one seek of the priced fills' time index (R8C2b-5): a pair order's fill (no KAS price) and a maker's own take are
+        // one seek of the priced fills' time index: a pair order's fill (no KAS price) and a maker's own take are
         // not in it, so no run of them is walked
         "SELECT MAX(ts) FROM order_events INDEXED BY order_events_priced_ts WHERE kind = 'fill' AND priced = 1 \
          AND token_id = (SELECT id FROM ids WHERE h = ?1)",
@@ -708,7 +708,7 @@ pub struct CandlesView {
 }
 
 /// `[start, end)` widened to whole buckets of `iv`: a chart answers in whole buckets, the open one
-/// whole up to now, so no read scans the fills of a partial bucket at an edge (R6C2b-1).
+/// whole up to now, so no read scans the fills of a partial bucket at an edge (finding R6C2b-1).
 pub(crate) fn whole_buckets(start: i64, end: i64, iv: i64) -> (i64, i64) {
     let iv = iv.max(1);
     let down = |x: i64| x.div_euclid(iv).saturating_mul(iv);
@@ -795,7 +795,7 @@ pub struct StatsView {
     /// cover the newest ones.
     pub window_truncated: bool,
     /// A side of the book was read only in part: more than `reads::BOOK_ORDERS_MAX` fillable orders, or
-    /// `reads::BOOK_MOVING_MAX` auctions (R4C2-2): the touch, depth and open
+    /// `reads::BOOK_MOVING_MAX` auctions (finding R4C2-2): the touch, depth and open
     /// counts are of those. Not sent when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub book_truncated: bool,
@@ -875,15 +875,15 @@ fn depth_bands(bids: &[(i128, i128)], asks: &[(i128, i128)]) -> Option<(i128, i1
 /// It walks the resting orders twice per side and keeps only sums: first the best price and the
 /// number of levels (a curve counts each of its remaining levels), then the value inside the band
 /// around the reference. So it holds one order's levels at a time, not every level of every curve
-/// of the book (up to 1,000 each), as a sorted list of the whole side did (security review
-/// 2026-11-19 K-L4). A level's value is its amount at its price, rounded down per order.
+/// of the book (up to 1,000 each), as a sorted list of the whole side did.
+/// A level's value is its amount at its price, rounded down per order.
 fn touch(conn: &Connection, ctx: &ReadCtx, token: &Hash32, basis: i128) -> DbResult<Touch> {
     // The best (price, scale) of a side by the exact price per base unit, and its levels.
     let mut truncated = false;
     let mut best = |side: i64| -> DbResult<(Option<(i64, i64)>, i64)> {
         let best: std::cell::Cell<Option<(i64, i64)>> = std::cell::Cell::new(None);
         let sign = if side == 2 { -1.0 } else { 1.0 };
-        // A row of a ranked range worse than the best so far is not decoded (R5C2-6).
+        // A row of a ranked range worse than the best so far is not decoded.
         let enough = |key: f64| best.get().is_some_and(|(bp, bs)| reads::worse(key, sign * bp as f64 / bs as f64));
         // the best price of a curve is its first level: one level read of each (the counts come from the stored sequence)
         let (cut, n) = reads::for_each_resting(conn, ctx, token, side, false, 1, enough, |levels, scale, _, _| {
@@ -1104,7 +1104,7 @@ pub fn depth(conn: &Connection, ctx: &ReadCtx, token: &Hash32, decimals: Option<
     depth_with(conn, ctx, token, decimals, levels, false)
 }
 
-/// [`depth`], with the dust range when `include_dust`, its levels marked `dust` (R6B-L2).
+/// [`depth`], with the dust range when `include_dust`, its levels marked `dust`.
 pub fn depth_with(
     conn: &Connection,
     ctx: &ReadCtx,
@@ -1114,7 +1114,7 @@ pub fn depth_with(
     include_dust: bool,
 ) -> DbResult<DepthView> {
     let basis = price_basis(conn, token, decimals)?;
-    // Every scale at the best `levels` prices per base unit (R6C2b-2). Those merge into `levels` per-basis levels unless
+    // Every scale at the best `levels` prices per base unit. Those merge into `levels` per-basis levels unless
     // the per-basis rounding joins two of them.
     let (mut b, full) = reads::book_by_unit_price(conn, ctx, token, levels.max(1), include_dust)?;
     let merged = |s: &BookSide| match s {
@@ -1128,7 +1128,7 @@ pub fn depth_with(
     };
     // When the per-basis rounding joined two of them, the worst per-basis level of a full side may lack rows past the
     // read: it is left out (and the answer says `truncated`), so no level shows less than it holds. The book is never
-    // read again at a multiple of the levels (R7C2b-3): a read is at most one book read of `levels` prices.
+    // read again at a multiple of the levels: a read is at most one book read of `levels` prices.
     let cut_worst = |s: &mut BookSide, ask: bool| {
         if let BookSide::Levels(ls) = s {
             let worst = ls.iter().filter_map(|l| Some(per_basis(l.price.parse().ok()?, l.scale, basis))).reduce(|a, b| {

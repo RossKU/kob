@@ -139,10 +139,10 @@ export type SignerNote =
   | { kind: 'congestion' }
   /**
    * The transaction ends an order that owns `utxos` token UTXOs its maker cannot move (another
-   * token, no proven state): they are lost for good when it closes (R8F4-2).
+   * token, no proven state): they are lost for good when it closes (finding R8F4-2).
    */
   | { kind: 'straysLost'; utxos: number }
-  /** The stray list of the order it ends could not be asked: any strays are lost with it (R8B-M1). */
+  /** The stray list of the order it ends could not be asked: any strays are lost with it (finding R8B-M1). */
   | { kind: 'straysUnchecked' };
 
 /** The most notes of a request. A longer list is not a request of the app. */

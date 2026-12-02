@@ -208,7 +208,7 @@ fn markets_of(c: &Common, live: &Live) -> Result<Vec<TokenMarket>, String> {
         market::check_order_scale(m, own_scale)?;
     }
     // A pair order commits the scale of both its tokens: a quote token B whose decimals only the
-    // indexer names must agree with the state read from the node (R3D-2), as A does.
+    // indexer names must agree with the state read from the node (finding R3D-2), as A does.
     if let Some(p) = named.pair_tokens() {
         for m in ms.iter().filter(|m| m.cov == p.b.cov_id) {
             market::check_order_scale(m, p.b.scale)?;
@@ -340,7 +340,7 @@ fn active_from_of(s: &AnyState) -> i64 {
     }
 }
 
-/// `kob replace --price P` of a plain order (R9FC2-1): from then on it trades at exactly P.
+/// `kob replace --price P` of a plain order (finding R9FC2-1): from then on it trades at exactly P.
 ///
 /// An order stored as an auction (a limit that crossed at placement, a Dutch sell, a rising bid) keeps its start in
 /// `price` and its limit in `price_end`, with a slope from an origin long past: changing `price` alone would leave it
@@ -379,7 +379,7 @@ fn set_fixed_price(
 }
 
 /// The price a plain order trades at, at DAA `t` (`price_at` of its state; `utxo_daa` is its UTXO's DAA score), and
-/// whether it moves (an auction or slices), for the screens (R9FC2-1).
+/// whether it moves (an auction or slices), for the screens (finding R9FC2-1).
 pub fn trades_at(s: &AnyState, t: i64, utxo_daa: i64) -> Option<(i64, bool)> {
     match s {
         AnyState::KobAsk(x) | AnyState::KobAskKron(x) => Some((x.price_at(t, utxo_daa)?, x.slope != 0)),
@@ -389,7 +389,7 @@ pub fn trades_at(s: &AnyState, t: i64, utxo_daa: i64) -> Option<(i64, bool)> {
 }
 
 /// The price a plain order trades at now, before and after the replace, and its schedule when it has one: the screen
-/// never shows a `price` that is not the trading price (R9FC2-1).
+/// never shows a `price` that is not the trading price (finding R9FC2-1).
 fn trade_lines(live: &Live, rep: &AnyState, now: i64, u: &TokenUnit) -> Vec<String> {
     let px = |x: i64, s: &AnyState| units::price_per_whole(x, u, s.scale(), units::KAS_DECIMALS, "KAS");
     let shown = |s: &AnyState, utxo_daa: i64| -> Option<String> {
@@ -414,7 +414,7 @@ fn trade_lines(live: &Live, rep: &AnyState, now: i64, u: &TokenUnit) -> Vec<Stri
     v
 }
 
-/// The crossing rule of `kob replace --price` (R9FC2-1): a new price that crosses the node-checked book is refused
+/// The crossing rule of `kob replace --price` (finding R9FC2-1): a new price that crosses the node-checked book is refused
 /// (`--crossing reject`, the default) or kept as a fixed price that fills at itself, the matcher keeping the difference
 /// (`--crossing limit`). An amend is never turned into an auction: its price is the one given. Without a book the
 /// amend needs `--ack-no-guards`, as a placement.
@@ -759,7 +759,7 @@ pub fn build_replace(
             .cloned()
             .partition(|s| s.utxo.covenant_id != Some(token) || m.family == kob_protocol::Family::Kron || s.state.extension() == ext);
         // A cancel-replace ends the old covenant id: a stray it cannot take would be locked for ever
-        // (R8F3c-4), and one transfer moves one class of a token.
+        // (finding R8F3c-4), and one transfer moves one class of a token.
         if !other.is_empty() && abandon {
             lost(&mut notes, format!("{} token UTXO(s) of another extension commitment", other.len()));
         } else if !other.is_empty() {
@@ -931,7 +931,7 @@ pub fn run_replace(args: &[String]) -> i32 {
         if input == AmendInput::default() && gtd.is_none() {
             return Err("nothing to change: give --price, --amount, --tip, --stop, --stop-limit, --add-kas, --renew or --gtd".into());
         }
-        // R9FC-1: never below the order's own UTXO; a new expiry needs the indexer's witness to agree
+        // Never below the order's own UTXO; a new expiry needs the indexer's witness to agree (finding R9FC-1)
         let clock = data::indexer_witness(indexer, data::clock(node)?.at_least([live.order.utxo.block_daa_score as i64]));
         if clock.disputed && gtd.is_some() {
             return Err(coded(
@@ -944,7 +944,7 @@ pub fn run_replace(args: &[String]) -> i32 {
         let (rep, value, mut notes) = replacement(&live, &input, clock.daa, m.tick)?;
         let mut cross_issues = vec![];
         if let (Some(want), Some(now)) = (input.price, trades_at(&rep, clock.daa, clock.daa)) {
-            // R9FC2-1: the amended order trades at exactly the price given, from now on: checked on the state itself.
+            // The amended order trades at exactly the price given, from now on: checked on the state itself (finding R9FC2-1).
             if now != (want, false) {
                 return Err(
                     coded("AMEND_PRICE_MISMATCH", "the amended order would not trade at the price given: nothing signed").into()
@@ -974,7 +974,7 @@ pub fn run_replace(args: &[String]) -> i32 {
         if let Some(a) = rep.amount_left() {
             lines.push(format!("amount: {}", units::tokens(a as i128, &u)));
         }
-        // the amended legs and every value that changed (R8F3c-7)
+        // the amended legs and every value that changed
         if let Some(l) = super::place::cond_legs(&rep) {
             let px = |x: i64| units::price_per_whole(x, &u, rep.scale(), units::KAS_DECIMALS, "KAS");
             lines.extend(super::place::leg_lines(&l, &px).into_iter().map(|l| format!("  {l}")));
@@ -1042,7 +1042,7 @@ fn replan_replace(
     let ua = a.unit();
     let scale = s.scale();
     // The plan places prices at the market's scale: an order of another scale would be re-placed
-    // 10^k off, so it is not re-planned (R8F3c-8).
+    // 10^k off, so it is not re-planned.
     if scale != a.scale {
         return Err(format!(
             "the order prices at {scale} base units per whole token and the market of {} at {}: it is not re-planned (cancel it and place anew)",
@@ -1270,7 +1270,7 @@ fn run_ops(op: crate::order::Op, args: &[String], usage_text: &str) -> i32 {
         match listed {
             Ok((items, cut)) => {
                 sources.extend(items.iter().filter_map(|o| o["covenant_id"].as_str()).map(|id| Source::Id(id.to_string(), false)));
-                // never "swept everything" from a list not read to its end (R8DF-2)
+                // never "swept everything" from a list not read to its end
                 if let Some(why) = cut {
                     eprintln!(
                         "error: the indexer's list of your live orders is incomplete ({why}): the orders it shows are swept, others may remain"
@@ -1310,7 +1310,7 @@ fn run_ops(op: crate::order::Op, args: &[String], usage_text: &str) -> i32 {
 /// The order of a covenant id, read from the indexer.
 fn order_of_id(c: &Common, signer: &Signer, op: crate::order::Op, id: &str, abandon: bool) -> Result<Prepared, Fail> {
     let cov = cov_arg(id).map_err(usage)?;
-    // A cancel needs no indexer: say how, when it cannot be asked (R3A-1).
+    // A cancel needs no indexer: say how, when it cannot be asked (finding R3A-1).
     let no_indexer = |e: String| -> Fail {
         match op {
             crate::order::Op::Cancel => Fail::from(format!(
@@ -1795,7 +1795,7 @@ fn term_values(s: &AnyState) -> Vec<(&'static str, i64, Term)> {
     v
 }
 
-/// Every term the replacement changes, old and new, each read at its own order's scale (R8F3c-8).
+/// Every term the replacement changes, old and new, each read at its own order's scale.
 fn changed_lines(old: &AnyState, new: &AnyState, a: &TokenMarket, b: Option<&TokenMarket>) -> Vec<String> {
     let ua = a.unit();
     let show = |s: &AnyState, x: i64, t: Term| match t {
@@ -1818,7 +1818,7 @@ fn changed_lines(old: &AnyState, new: &AnyState, a: &TokenMarket, b: Option<&Tok
     v
 }
 
-/// What a take buys or sells must be the market's token (R8F3c-5): the order's token program and,
+/// What a take buys or sells must be the market's token (finding R8F3c-5): the order's token program and,
 /// for KCC-20, the extension commitment it pins are the ones of the token the lists name. Units of
 /// another class under the same covenant id are another token, which the token's market does not
 /// accept. When no list names the class, it is the order's own, and the plan says so.
@@ -1884,7 +1884,7 @@ pub fn run_take(args: &[String]) -> i32 {
         check_take_token(pin, &live.order.state)?;
         let ms = markets_of(&c, &live)?;
         let m = &ms[0];
-        // what is taken is the market's token: its program and its class (R8F3c-5)
+        // what is taken is the market's token: its program and its class (finding R8F3c-5)
         let class_notes = check_take_market(&live.named(), &ms)?;
         let amount = parse_token_amount(p.get("--amount").ok_or_else(|| usage("--amount is required"))?, &m.unit(), "--amount")
             .map_err(usage)?;
@@ -2199,7 +2199,7 @@ pub fn run_send(args: &[String]) -> i32 {
             ..market::OpenToken::new(&c.network, &order_scale)
         };
         let mut m = market::resolve_with(what, &reg, &idx, Some(&open)).map_err(&without_indexer)?;
-        // Decimals that only the indexer names read a whole-token amount 10^k off (R3D-7, as
+        // Decimals that only the indexer names read a whole-token amount 10^k off (as finding
         // B2-M5 for `kob place`): they need `--decimals N`, which `resolve_with` checked against
         // them. An amount in base units reads without them.
         let indexer_only = m.listing == market::Listing::Unlisted

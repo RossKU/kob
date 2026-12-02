@@ -1,4 +1,4 @@
-// Whether an output group is a genesis, from bound data alone (R9FB2-1): the authorising input's
+// Whether an output group is a genesis, from bound data alone (finding R9FB2-1): the authorising input's
 // outpoint and the outputs bound to the group. SIGHASH_ALL does not cover an input's UTXO covenant
 // id, so the app's word on it decides nothing. The id is the consensus one (rusty-kaspa
 // `covenant_id`), through kob-wasm `genesisCovenantId`; tests pin it to real placements.

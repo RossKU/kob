@@ -81,7 +81,7 @@ export interface Clock {
    */
   rateMilli: number;
   /**
-   * Whether a second witness agreed with this DAA (kob/chain-present.ts, R9FB3-1): `agreed` (the
+   * Whether a second witness agreed with this DAA (kob/chain-present.ts, finding R9FB3-1): `agreed` (the
    * indexer's verified present within the margin), `unverified` (no second witness), `disagree`
    * (nothing timed is built). Absent: not judged (tests, or a clock read for display only).
    */

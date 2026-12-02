@@ -76,7 +76,7 @@ fn a_merge_of_full_carriers_keeps_the_configured_carrier() {
     assert!(j.released > 0 && j.released < 2 * KAS as i64, "merged onto what the carriers pay: released {}", j.released);
 }
 
-/// Security review 2026-11-19 E-M1: a sale's rest never gets a carrier out of the operator's funding. A junk KRON token
+/// A sale's rest never gets a carrier out of the operator's funding (finding E-M1). A junk KRON token
 /// sent to the operator on a small carrier, a small bid for part of it and an ask to pass the price floor: the rest's
 /// carrier is what the sold carrier and the proceeds pay after the fee, and the funding (the presence) comes back whole.
 #[test]
@@ -105,7 +105,7 @@ fn a_kron_sale_leaves_its_rest_on_what_the_sale_pays() {
     assert!(r.jobs.iter().all(|j| change(j) >= 50 * KAS), "{:?}", r.skipped);
 }
 
-/// Audit 2026-11-23 D-1: the sale's price floor counts only asks that can deliver the amount. An all-or-nothing ask (its
+/// The sale's price floor counts only asks that can deliver the amount (finding D-1). An all-or-nothing ask (its
 /// minimum fill above the holding) posted at a low price next to the poster's own bid does not lower the floor; the same
 /// ask that a buyer of the holding can take does.
 #[test]
@@ -124,8 +124,8 @@ fn an_all_or_nothing_ask_does_not_set_the_sale_floor() {
     assert!(r.jobs.iter().any(|j| j.kind == MaintKind::Sell), "{:?}", r.skipped);
 }
 
-/// R2D-1: an all-or-nothing ask of exactly the operator's holding offers the whole amount, but only to a buyer of exactly
-/// that amount: the poster's own sale. It does not set the floor, nor does an ask whose fill sizes range over less than
+/// An all-or-nothing ask of exactly the operator's holding offers the whole amount, but only to a buyer of exactly
+/// that amount: the poster's own sale (finding R2D-1). It does not set the floor, nor does an ask whose fill sizes range over less than
 /// half the holding, or a stack of all-or-nothing asks. One that buyers of many sizes can take does.
 #[test]
 fn an_exact_size_all_or_nothing_ask_does_not_set_the_sale_floor() {
@@ -152,7 +152,7 @@ fn an_exact_size_all_or_nothing_ask_does_not_set_the_sale_floor() {
     assert!(r.jobs.iter().all(|j| j.kind != MaintKind::Sell), "sold against a stack of all-or-nothing asks");
 }
 
-/// R3D-1: the fill-size range is measured on what one fill may take. An ask of 1.5 times the holding whose `maxFill`
+/// The fill-size range is measured on what one fill may take (finding R3D-1). An ask of 1.5 times the holding whose `maxFill`
 /// equals its minimum fill sells to a buyer of exactly that size only, so it does not set the floor; the same ask that
 /// takes fills from a fifth of the holding does.
 #[test]
@@ -174,7 +174,7 @@ fn a_max_fill_capped_ask_does_not_set_the_sale_floor() {
     assert!(r.jobs.iter().any(|j| j.kind == MaintKind::Sell), "{:?}", r.skipped);
 }
 
-/// R3D-1: an ask counts for the floor only once its UTXO is `ASK_REFERENCE_AGE` DAA old. An honest ask placed (or last
+/// An ask counts for the floor only once its UTXO is `ASK_REFERENCE_AGE` DAA old (finding R3D-1). An honest ask placed (or last
 /// filled or amended) less than a minute ago is ignored, so there is no sale; the same ask a minute old sets the floor.
 #[test]
 fn a_fresh_ask_does_not_set_the_sale_floor() {
@@ -195,8 +195,8 @@ fn a_fresh_ask_does_not_set_the_sale_floor() {
     assert!(r.jobs.iter().any(|j| j.kind == MaintKind::Sell), "{:?}", r.skipped);
 }
 
-// R4D-1: an ask counts toward the sale floor only once it has been open to buyers at the price it now offers for
-// `ASK_REFERENCE_AGE` DAA, not once its UTXO is that old. Each test below is one order kind or field that could make an
+// An ask counts toward the sale floor only once it has been open to buyers at the price it now offers for
+// `ASK_REFERENCE_AGE` DAA, not once its UTXO is that old (finding R4D-1). Each test below is one order kind or field that could make an
 // ask look older or more fillable than it was (docs/ops/executor.md, "The sale's price floor"), in both families.
 
 /// The input's clock (DAA score).
@@ -239,7 +239,7 @@ fn an_old_honest_ask_still_sets_the_sale_floor() {
     }
 }
 
-/// Variant A of R4D-1: the UTXO is a minute old, but `activeFrom` kept every buyer out until now.
+/// Variant A of finding R4D-1: the UTXO is a minute old, but `activeFrom` kept every buyer out until now.
 #[test]
 fn an_ask_that_activates_late_does_not_set_the_sale_floor() {
     for p in PROGRAMS {

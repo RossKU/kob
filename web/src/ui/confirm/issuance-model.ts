@@ -29,7 +29,7 @@ import type { WalletNotice } from '../../kob/decode';
 
 const GROUP = { group: ',' };
 const kas = (v: bigint): string => `${formatKas(v, GROUP)} KAS`;
-/** An id on the signing screens: whole, never shortened in the middle (founder 2026-11-12). */
+/** An id on the signing screens: whole, never shortened in the middle. */
 const short = (h: string): string => h;
 const p2pkSpk = (pk: Hex): string => `000020${pk}ac`;
 /**

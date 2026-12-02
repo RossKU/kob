@@ -164,7 +164,7 @@ pub struct InventoryUse {
 impl InventoryUse {
     /// The use of a run whose saved use is damaged or cannot be read: the policy keeps nothing
     /// until the file reads again ([`InventoryUse::reread`]), like the keepers' subsidy window. A
-    /// fresh use would start the period's budgets again (audit 2026-11-23 D2-5).
+    /// fresh use would start the period's budgets again.
     pub fn unreadable() -> Self {
         InventoryUse { unreadable: true, ..InventoryUse::default() }
     }
@@ -663,7 +663,7 @@ mod inventory_tests {
         assert_eq!(InventoryUse::load(&path).unwrap(), Some(u.clone()));
         std::fs::write(&path, "{\"fee\": -1}").unwrap();
         assert!(InventoryUse::load(&path).is_err(), "a damaged file is reported");
-        // D2-5: a damaged file keeps nothing until it reads, and is not written over
+        // A damaged file keeps nothing until it reads, and is not written over
         let mut p = p.clone();
         p.tokens =
             vec![serde_json::from_str(r#"{"token": "7272727272727272727272727272727272727272727272727272727272727272"}"#).unwrap()];

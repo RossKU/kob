@@ -179,14 +179,14 @@ pub struct Clock {
     /// DAA rate, milli-DAA per second (10 000 nominal; clamped to 9 500..10 500).
     pub rate_milli: i64,
     /// A witness (the indexer's cursor plus lag) disagrees with the node's present: a timed order
-    /// is refused, a cancel never is (R9FC-1).
+    /// is refused, a cancel never is (finding R9FC-1).
     pub disputed: bool,
 }
 
 impl Clock {
     /// The present is never below a DAA score the plan has already read from the chain (a coin
     /// or an order UTXO): a node that reports an older present is overruled by its own answers
-    /// (R9FC-1).
+    /// (finding R9FC-1).
     pub fn at_least(self, seen: impl IntoIterator<Item = i64>) -> Clock {
         Clock { daa: seen.into_iter().fold(self.daa, i64::max), ..self }
     }
@@ -1560,7 +1560,7 @@ pub(crate) struct Draft {
 
 /// The schedule of a plain fixed-price order: no decay or rise, no slices, so it trades at its `price` whenever it
 /// trades. A limit that does not cross is placed with it ([`blank`]), and `kob replace --price` writes it into the
-/// amended state (R9FC2-1), so a placed and an amended limit cannot differ.
+/// amended state (finding R9FC2-1), so a placed and an amended limit cannot differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FixedSchedule {
     pub slope: i64,
@@ -2859,7 +2859,7 @@ pub(crate) fn plan_cond(env: &Env, i: &CondIntent) -> Plan {
     } else {
         limit_price
     };
-    // "you receive at least / pay at most" holds at the worst of the legs, the stop's band end included (R8F3c-3)
+    // "you receive at least / pay at most" holds at the worst of the legs, the stop's band end included (finding R8F3c-3)
     let all_in_total = match &order {
         AnyState::KobCondAsk(s) | AnyState::KobCondAskKron(s) => s.proceeds(i.amount, worst),
         AnyState::KobCondBid(s) | AnyState::KobCondBidKron(s) => s.spend(i.amount, worst),
@@ -3608,7 +3608,7 @@ pub(crate) fn market_start_issues(env: &Env, plan: &Plan, floor: Option<i64>) ->
     }
     // The KAS value at the start. A pair buy is always held for the acknowledgement: its book is
     // the indexer's alone, and so is B's KAS price, which an indexer that under-prices B would use
-    // to bring the value below the threshold (audit 2026-11-23 B2-M2).
+    // to bring the value below the threshold (finding B2-M2).
     let quote = d.amount as i128 * start as i128 / d.scale as i128;
     let value = match &env.pair {
         None => Some(quote),

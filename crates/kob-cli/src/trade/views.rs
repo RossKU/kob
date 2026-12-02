@@ -335,7 +335,7 @@ const LIST_PAGES_MAX: usize = 200;
 /// The orders of the maker from the indexer (`GET /v1/orders`), following the cursor to the end.
 ///
 /// The second value says why the list is incomplete, when it is: past [`LIST_PAGES_MAX`] pages, or on a
-/// malformed or repeated cursor (R8DF-2). A caller never shows such a list as whole.
+/// malformed or repeated cursor. A caller never shows such a list as whole.
 pub fn fetch_orders(
     indexer: &str,
     maker: &[u8; 32],
@@ -504,7 +504,7 @@ pub fn order_row(o: &Value, reg: &[TokenFacts], idx: &[TokenFacts]) -> Value {
 /// The text line of an [`order_row`].
 pub fn order_row_line(r: &Value) -> String {
     // the row carries the indexer's words as they came (its JSON is exact); the line shows them through
-    // the one sanitiser, line breaks included, so a status or contract name cannot add lines (R8FX-3)
+    // the one sanitiser, line breaks included, so a status or contract name cannot add lines
     let s = |k: &str| crate::text::clean_long(r[k].as_str().unwrap_or(""), 1_000);
     let exp = r["expiry_daa"].as_i64().map(|e| format!(", expiry DAA {e}")).unwrap_or_default();
     let flags = r["flags"].as_array().map(|f| f.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default();
@@ -715,7 +715,7 @@ fn reserved_kas(s: &AnyState) -> (bool, i128) {
 /// Units and UTXOs per token, and why the list is incomplete when it is.
 type Holdings = (BTreeMap<[u8; 32], (i128, usize)>, Option<String>);
 
-/// The second value says why the list is incomplete, when it is (R8DF-2), as [`fetch_orders`].
+/// The second value says why the list is incomplete, when it is, as [`fetch_orders`].
 fn indexer_holdings(indexer: &str, maker: &[u8; 32]) -> Result<Holdings, String> {
     let mut out: BTreeMap<[u8; 32], (i128, usize)> = BTreeMap::new();
     let mut cursor: Option<String> = None;
@@ -808,7 +808,7 @@ pub fn balances_view(c: &Common, p: &Parsed, args: &[String]) -> Result<(Value, 
             // figure of the indexer is used.
             let resolved: Option<TokenMarket> = market::resolve_with(&to_hex(&t), &reg, &idx, Some(&open)).ok();
             // A holdings list an outsider lengthened with dust is cut, not an error: the sum of what was read is a lower
-            // bound, and the row says so (R9T-1).
+            // bound, and the row says so (finding R9T-1).
             let (free, verified, utxos, cut) = match &resolved {
                 Some(m) => {
                     let _ = data::take_cut_lists();

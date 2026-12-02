@@ -113,7 +113,7 @@ export function restateMakerOutput(kob: KobWasm, honest: BuiltTx, maker: string,
 }
 
 /**
- * Two builds in one transaction (R9FB2-2): the inputs, plans, roles and sign requests of `a` then
+ * Two builds in one transaction (finding R9FB2-2): the inputs, plans, roles and sign requests of `a` then
  * `b`, their outputs likewise (b's covenant bindings re-pointed to its moved inputs), and one payload
  * with both builds' records at their new indices. The fee and id are a's.
  */
@@ -141,7 +141,7 @@ export function bundle(kob: KobWasm, a: BuiltTx, b: BuiltTx): BuiltTx {
 
 /**
  * The amend or sweep continuation of order input `i` re-bound to the GENESIS id of that input's
- * outpoint, and the input claimed to carry that id (R9FB2-1): on chain the order ends.
+ * outpoint, and the input claimed to carry that id (finding R9FB2-1): on chain the order ends.
  */
 export function continuationAsGenesis(b0: BuiltTx, i: number, genesisId: (outpoint: { transactionId: string; index: number }, outs: { index: number; value: string; scriptPublicKey: string }[]) => string): BuiltTx {
   const b = clone(b0);

@@ -1044,7 +1044,7 @@ fn verify_genesis(tx: &TxJson, o: usize, spk: &str) -> Result<([u8; 32], u64)> {
 }
 
 /// The covenant id a genesis of `outputs` (index, value, script public key as hex) authorised by
-/// the input spending outpoint (`txid`, `index`) would have: the consensus `covenant_id` (R9FB2-1).
+/// the input spending outpoint (`txid`, `index`) would have: the consensus `covenant_id` (finding R9FB2-1).
 ///
 /// Exported to the web (kob-wasm `genesisCovenantId`) for its own "continues" test.
 pub fn genesis_covenant_id(txid: [u8; 32], index: u32, outputs: &[(u32, u64, String)]) -> Result<[u8; 32]> {
@@ -1057,7 +1057,7 @@ pub fn genesis_covenant_id(txid: [u8; 32], index: u32, outputs: &[(u32, u64, Str
 }
 
 /// Refuses output `o` as a continuation of covenant `id` when, on chain, it would be a genesis
-/// (R9FB2-1).
+/// (finding R9FB2-1).
 ///
 /// No signature covers an input's covenant id: it is the node's (or the app's) word. An output
 /// bound to `(input, G)` where `G` is the genesis id of its group (recomputed from that input's
@@ -1196,7 +1196,7 @@ type Wanted = ([u8; 32], [u8; 32], Family, i64, Option<[u8; 32]>);
 ///
 /// It is the first check of [`recover_orders`], which reads only the record and the transaction's
 /// outputs. An output without that script (or without a covenant binding) is no placement, so an
-/// indexer can tell from the transaction alone that the record cannot place an order (C-M4).
+/// indexer can tell from the transaction alone that the record cannot place an order (finding C-M4).
 pub fn placement_target(r: &Record) -> Option<(usize, kaspa_consensus_core::tx::ScriptPublicKey)> {
     let Record::Order { output, family, template: t, state, .. } = r else { return None };
     let order = check_order_state(*family, *t, state, true).ok()?;
@@ -1314,7 +1314,7 @@ pub fn amendable(t: TemplateId) -> bool {
 /// escrow, so every other term may change: price, tip, minimum fill, time in force, timing,
 /// rising-bid terms, `reserve` and `deliveryCarrier`. The builder checks that the continuation
 /// still funds one minimum fill at the new terms ([`crate::build::min_order_value`]).
-/// A new `price` on an order with a schedule that keeps its old end (R9FC2-1).
+/// A new `price` on an order with a schedule that keeps its old end (finding R9FC2-1).
 ///
 /// An auction keeps its start in `price` and its limit in `priceEnd`, moving from an origin that is
 /// past for a live order: a new start with the same slope and end trades at once at the OLD limit,

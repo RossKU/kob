@@ -20,7 +20,7 @@
 #   ... --no-argent                       skip the Argent artifacts (contracts/argent, needs argentc,
 #                                         built from the pinned upstream: see vendor/argent-upstream/UPSTREAM.md)
 #
-# Rebuilding after a template change (the order of the template chain, R10CC-3). A template that embeds another
+# Rebuilding after a template change (the order of the template chain). A template that embeds another
 # carries its hash and lengths in its .ctor.json: the conditional kinds embed KobAsk / KobBid, the if-done kinds embed
 # the conditional ones, and the pair constructors embed KobAskKron / KobBidKron (so they follow the KRON twins). The
 # evidence-span check of the stop readers is generated from the evidence artifacts (scripts/gen-span-check.mjs). Until
@@ -171,7 +171,7 @@ manifest() {
 }
 if [ "$MODE" = check ]; then
   [ "$fail" = 0 ] || { echo "contract artifacts are stale: run scripts/build-contracts.sh" >&2; exit 1; }
-  # the template chain of the constructors, and the state-span checks generated from the artifacts (R10CC-3, R10CC-1)
+  # the template chain of the constructors, and the state-span checks generated from the artifacts (finding R10CC-1)
   node scripts/check-chain.mjs || exit 1
   node scripts/gen-span-check.mjs --check || exit 1
   # SHA256SUMS lives in contracts/, outside the artifacts glob above.

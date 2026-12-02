@@ -635,8 +635,7 @@ pub struct Runner<N: NodeApi, S: BookSource> {
     /// when the builder refused it on its own. So one malformed order costs a skipped order, never
     /// the process or the other books.
     pub quarantined_until: BTreeMap<CovId, u64>,
-    /// The outpoint each quarantined order had then: a new state of the order lifts its quarantine
-    /// (R8F3b-3).
+    /// The outpoint each quarantined order had then: a new state of the order lifts its quarantine.
     pub quarantined_at: BTreeMap<CovId, super::book::Outpoint>,
     /// Refunds found unprofitable at their fixed tip, by (order, order outpoint). They are not
     /// built again.

@@ -109,7 +109,7 @@ export interface VerifiedLock {
   supply: U64 | null;
   /**
    * The genesis holds units of another extension class than the locked ones: a share of supply
-   * across classes would count units that never trade as the token (R8FX-6).
+   * across classes would count units that never trade as the token.
    */
   otherClass: boolean;
   /** An automatic lock's coin: the genesis's plain KAS output at the lock's address. */
@@ -341,7 +341,7 @@ export const lockOpen = (until: U64 | bigint, now: number = Date.now(), marginMs
  */
 /**
  * The lock's share of the supply of the market `marketExt` trades, or null. It is given only when
- * the lock's class is that market's class and the genesis holds no other class (R8FX-6); else the
+ * the lock's class is that market's class and the genesis holds no other class; else the
  * lock is shown without a share.
  */
 export function lockShareOfMarket(lock: Pick<VerifiedLock, 'amount' | 'supply' | 'extensionCommitment' | 'otherClass'>, marketExt: Hex | null | undefined): string | null {

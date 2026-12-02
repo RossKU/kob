@@ -241,7 +241,7 @@ export function snapshotFromOrderView(view: OrderView): OrderSnapshot {
     custody,
     ...(prefund ? { prefund } : {}),
     strays,
-    // The view lists at most 100 strays and counts the rest: a list the indexer cut (R8B-I1), so an
+    // The view lists at most 100 strays and counts the rest: a list the indexer cut, so an
     // ending cancel offers the sweep first instead of losing the unlisted ones without a count.
     ...(typeof view.strays_total === 'number' && view.strays_total > (view.strays ?? []).filter((s) => !s.spent).length ? { straysUnknown: true, straysCut: true, straysBeyond: view.strays_total - (view.strays ?? []).filter((s) => !s.spent).length } : {}),
     ...(view.strays_unread === true ? { straysUnknown: true } : {}),
@@ -745,7 +745,7 @@ function prepare(env: CancelEnv, snap: OrderSnapshot, opts: CancelOptions, extra
       const dropped = strays.slice(Math.max(room, 0));
       strays = strays.slice(0, Math.max(room, 0));
       // A twin (exactly a held custody's state) is never swept, so only the others are worth a sweep
-      // first; the twins that do not fit are counted apart (R9B-L1, R9B-I1).
+      // first; the twins that do not fit are counted apart (finding R9B-L1).
       const heldStates = new Set(held.map((h) => `${h.covenantId ?? ''}|${JSON.stringify(h.state)}`));
       const twinsLeft = dropped.filter((s) => heldStates.has(`${s.covenantId ?? ''}|${JSON.stringify(s.state)}`));
       const movable = dropped.filter((s) => !twinsLeft.includes(s));
@@ -1158,7 +1158,7 @@ export function planSweep(env0: CancelEnv, snap: OrderSnapshot): CancelPlan {
   // The order lives on, so every custody its state holds must be in the snapshot, which the node
   // confirmed at the script the state implies (node-verify.ts). A view that leaves one out, and
   // perhaps lists it as a stray, must never have it swept: the order would keep its amount with no
-  // custody, and nothing could fill, refund or cancel it again (R8FX-1).
+  // custody, and nothing could fill, refund or cancel it again (finding R8FX-1).
   if (((cs[0]?.amount ?? 0n) > 0n && !snap.custody) || (curveFactsOf(st)?.unbound && !unboundCustodyToken(snap))) {
     return failed([issue('cancel.custody-missing', 'error', 'the order\'s custody token UTXO is unknown: refresh the order from the indexer or node', { covenantId: cov })], [cov]);
   }

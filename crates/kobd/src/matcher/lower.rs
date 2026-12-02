@@ -355,7 +355,7 @@ pub struct Accounting {
 ///
 /// The result is (Σ its token inputs, the carriers of its net token outputs), with one output per
 /// token of which it receives some. The gate does not use it: it reads the built transaction
-/// ([`operator_token_kas_built`], R9FD2-2).
+/// ([`operator_token_kas_built`]).
 pub fn operator_token_kas(plan: &Plan, batch: &Batch) -> (u64, u64) {
     // Per token: base units released into the batch (asks, pair sales) minus base units delivered
     // (bids, pair receipts).
@@ -401,7 +401,7 @@ pub fn operator_token_kas(plan: &Plan, batch: &Batch) -> (u64, u64) {
     (kin, kout)
 }
 
-/// [`operator_token_kas`] read from the BUILT transaction (R9FD2-2): the KAS of the transaction's inputs at the
+/// [`operator_token_kas`] read from the BUILT transaction: the KAS of the transaction's inputs at the
 /// outpoints of the operator's token UTXOs, and of the token outputs the builder names as the taker's
 /// (`BuiltTx::taker_token_outputs`, one per token of which the operator receives a net amount). So the gate judges the
 /// transaction that is signed: a token output the plan did not foresee (a surplus no fill of the plan takes) is counted

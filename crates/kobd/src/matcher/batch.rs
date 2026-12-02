@@ -76,7 +76,7 @@
 //! whose netted part breaks its own quantity rules is left out of netting for the rest of the plan,
 //! each pass resumes below the entries already out, and each token pair's netting has its own share
 //! of the plan's work and time (`NET_BOOK_WORK`, `NET_PLAN_WORK`, `NET_TIME_SHARE`), so the KAS books
-//! are always walked (R8F3b-1). No candidate cap is needed beyond that: the wall-clock deadline
+//! are always walked (finding R8F3b-1). No candidate cap is needed beyond that: the wall-clock deadline
 //! bounds the rest of a hostile book.
 //!
 //! Every choice is a pure function of the view, `t` and the configuration, up to the deadline. So
@@ -250,10 +250,10 @@ struct Universe {
     pair_tries: Cell<u64>,
     net_steps: Cell<u64>,
     /// Pair orders whose netted part broke their own quantity rules once in this plan: left out
-    /// of netting for the rest of the plan (they may still route, R8F3b-1).
+    /// of netting for the rest of the plan (they may still route, finding R8F3b-1).
     net_dead: RefCell<BTreeSet<usize>>,
     /// Per netting group: how many entries at the top of each side are in `net_dead`, so that a
-    /// pass resumes below them instead of skipping them again (R8F3b-1).
+    /// pass resumes below them instead of skipping them again (finding R8F3b-1).
     net_from: Vec<Cell<(usize, usize)>>,
     /// Per netting group: the netting work it took in this plan (steps and skipped entries,
     /// [`NET_BOOK_WORK`]).
@@ -266,7 +266,7 @@ struct Universe {
 /// The netting work (walk steps and skipped entries, `PlanWork::net_steps`) one netting group may
 /// take in one plan, and all groups together. Past either, netting stops for the group or the plan,
 /// and the class walks of the plan (the KAS books) go on: no set of orders on one token pair can
-/// take the planning time of the others (R8F3b-1). The honest books of the tests take about a
+/// take the planning time of the others (finding R8F3b-1). The honest books of the tests take about a
 /// million and a half at most (300 untipped pair orders a side, `tests/tick_cost_bound.rs`); a step costs a few tens of
 /// nanoseconds, so a group's bound is well under a second, and the time share below caps it anyway.
 const NET_BOOK_WORK: u64 = 4_000_000;
@@ -1672,7 +1672,7 @@ impl<'u> Alloc<'u> {
             let mut pruned = false;
             // Where each side's pass starts: below the entries at its top that are out of this
             // netting (dead for the plan, left out in this allocation, or unusable), so that a pass
-            // does not skip them again: the passes stay linear in the group (R8F3b-1).
+            // does not skip them again: the passes stay linear in the group (finding R8F3b-1).
             let mut from = u.net_from[k].get();
             for _ in 0..=(nb.g1.len() + nb.g2.len() + 1) {
                 from = self.net_resume(nb, &out, from);

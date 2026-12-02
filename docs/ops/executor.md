@@ -462,7 +462,7 @@ re-accepted, the book reverted) are read from the indexer while the test node re
 
 ### A.6 The x402 facilitator in the Executor (`kobd --executor`)
 
-**x402 is experimental.** x402 (the `kob-x402` crate, the facilitator in `kobd`, the client SDK `packages/kob-x402` and `docs/spec/x402-*.md`) is outside the mainnet launch review of 2026-11-23 and has no payment UI in the web app (it only has a read-only watch of an invoice's status, in the notification panel); it gets a dedicated audit of its own before it is recommended for real funds or its KCC-20 profile is proposed as a standard. Open findings: [docs/security/x402-open-findings.md](../security/x402-open-findings.md). Run it on your own node only: a public node can invent a payment and the merchant delivers for nothing (audit X-2).
+**x402 is experimental.** x402 (the `kob-x402` crate, the facilitator in `kobd`, the client SDK `packages/kob-x402` and `docs/spec/x402-*.md`) is outside the mainnet launch review of 2026-11-23 and has no payment UI in the web app (it only has a read-only watch of an invoice's status, in the notification panel); it gets a dedicated audit of its own before it is recommended for real funds or its KCC-20 profile is proposed as a standard. Open findings: [docs/security/x402-open-findings.md](../security/x402-open-findings.md). Run it on your own node only: a public node can invent a payment and the merchant delivers for nothing.
 
 `--x402-config <file>` (or `KOB_X402_CONFIG`; strict JSON, `crates/kobd/x402.example.json`)
 serves the facilitator (`GET /supported`, `POST /verify`, `POST /settle`, `GET /health`, `GET /metrics`, and with
@@ -755,7 +755,7 @@ as token slots, and `pair_keeper_tips.json` / `compute_budgets.json` carry the d
 ### Pair orders
 
 A pair order of tokens A / B (`KobPair`, `KobCondPair`, `KobIfdPair`; one template each for both sides and both families,
-`order-types.md`) quotes token B per whole A and enforces only its own guarantees (founder option 2): an ask receives at
+`order-types.md`) quotes token B per whole A and enforces only its own guarantees: an ask receives at
 least `ceil(n × p / scale(A))` of B for n base units of A, a bid pays exactly `floor(n × p / scale(A))` of B and receives
 exactly n of A, both release `floor(n × tip / scale(A))` sompi of their prefunded KAS tip to the matcher. The reference
 matcher fills them in the global batch (`matcher::pair`, `matcher.md` §3.5) in two ways, and never from inventory (it sells
@@ -790,8 +790,8 @@ evidence modes, if-done fills, re-arms) are in the kob-protocol table.
 A crossed pair match (a pair bid above a pair ask) pays its crossing in token B, not KAS. Without tips the matcher earns KAS
 only when plain KAS bids of B can buy that surplus in the same transaction, and a wallet bid's minimum fill (10 KAS) is often
 larger than the surplus of a small crossing (a 20 USD order crossed by 1 % leaves 0.2 TUSD, about 4.8 KAS). The surplus then
-goes to the pair ask's delivery, the batch earns nothing, and the crossed book is not matched. The owner's decision
-(2026-10-06): an operator may take such a surplus into its own key and count it as income (`matcher.md` §3.5). The pair ask
+goes to the pair ask's delivery, the batch earns nothing, and the crossed book is not matched. An operator
+may take such a surplus into its own key and count it as income (`matcher.md` §3.5). The pair ask
 then receives exactly its floor `ceil(n × p / scale(A))`, all its covenant guarantees (`KobPair.sil`: `tOut >= ceil`).
 It is off by default. `--inventory-policy <file>` (on `kobd --executor` and `match`) reads it, strict JSON:
 
@@ -1087,12 +1087,12 @@ the earlier switch, is still accepted and does nothing (one line in the log says
 never goes far below the market: the bid must pay at least 90 % of what the book's resting plain asks of the token's market
 charge for the same amount, the cheapest first, as many as it takes to cover it (the price of the ask that completes the
 amount). Each ask counts only for what a buyer of the rest of the amount can take from it in one fill (its minimum fill, its
-FOK range, the dust bound of a partial fill): an all-or-nothing ask larger than the holding counts for nothing (audit
-2026-11-23 D-1). An ask also counts only when one fill of it ranges over at least half the amount, from its minimum fill
+FOK range, the dust bound of a partial fill): an all-or-nothing ask larger than the holding counts for nothing (finding
+D-1). An ask also counts only when one fill of it ranges over at least half the amount, from its minimum fill
 to the most one fill takes (its `maxFill` and dust bound), and only when it is not FOK: an ask that sells to buyers of one
-size only is the poster's own sale (R2D-1, R3D-1). And it must have been open to every buyer at the price it now offers
+size only is the poster's own sale (findings R2D-1, R3D-1). And it must have been open to every buyer at the price it now offers
 for at least 600 DAA (about one minute): from the latest of its UTXO's DAA score plus its TWAP `interval`, its custody's DAA
-score and its `activeFrom`, the exposure the covenants measure for a stop's evidence (R4D-1). An ask placed, filled or
+score and its `activeFrom`, the exposure the covenants measure for a stop's evidence (finding R4D-1). An ask placed, filled or
 amended in the last minute is left out until it has been open a minute, and a decaying ask (an auction) never counts.
 These rules leave out honest small asks, honest asks that just traded and honest auctions, never the other way, so in
 a thin or busy book the sale is skipped (`sell: no resting asks ...`) rather than priced too low.
@@ -1141,7 +1141,7 @@ forged, whichever node served the batch: every header must hash to its block, li
 target of its `bits` (kHeavyHash, rusty-kaspa's `kaspa-pow`) and not claim a target easier than `floor_factor` (default
 4) times the median of the last `floor_window` (600) headers, nor than a network minimum (`min_difficulty`: 1e13 on
 mainnet, 1e4 on testnet-10); every transaction must hash to its id; the native lane, and every user lane on which the batch
-spends an output the store tracks (R9-K, `docs/spec/indexer-lanes.md`; the coinbase lane is never read), must fold into the tip a KIP-21 lane proof (`getSeqCommitLaneProof`) shows against the last chain block's
+spends an output the store tracks (`docs/spec/indexer-lanes.md`; the coinbase lane is never read), must fold into the tip a KIP-21 lane proof (`getSeqCommitLaneProof`) shows against the last chain block's
 `accepted_id_merkle_root`, so no native transaction can be hidden or added; and the signature scripts of every
 transaction that can matter to KOB must match its merged block, whose transactions must match its `hash_merkle_root`
 and which must be in the merge set of the chain block that accepted the transaction (a direct parent, or found below one
@@ -1159,7 +1159,7 @@ native one that a batch hides entirely (until it next shows up), and the spent o
 read for untracked trigger evidence only: a spend of a tracked output is read from the store's own output, looked up by
 outpoint.
 
-**Lane load** (R9C1-H1, R9-K).
+**Lane load** (finding R9C1-H1).
 - **The lane rule.** KOB state is created only by native-lane transactions. A transaction on a KIP-21 user lane can only end
   what the index tracks (`docs/spec/indexer-lanes.md`), so a user lane is proven only where it spends a tracked output. A
   flood of junk transactions on lanes of their own costs the index no lane proofs.
@@ -1270,7 +1270,7 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   third node (or one agreeing with neither) nothing past the contradiction is indexed, and when it persists (three times in a
   row) the cross-checking node is given up for another, then (three more) the authority's. Counted per node
   (`disagreements` in `/v1/health` `nodes`, the status line).
-* **The authority's copies of KOB transactions** (audit 2026-11-23 C-H1). Transaction ids do not cover signature scripts,
+* **The authority's copies of KOB transactions** (finding C-H1). Transaction ids do not cover signature scripts,
   and a block body is valid without valid signatures, so a real block may carry a same-id copy of a KOB transaction with
   other signature scripts, which passes the chain proofs (the merged block is real). So the chain blocks of the authority's
   answer that hold a transaction that can matter to KOB (a tracked order or token, a KOB payload) are fetched from the
@@ -1285,31 +1285,31 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   node and its last failure, a `cross-check:` entry in `node_alarms`). Its failed copies count as failed windows, so it is
   benched for bodies, and while it backs off or is benched it is not waited for; it is asked again after that, so a node
   that keeps failing costs at most one 30 s timeout per bench (60 s doubling to 15 minutes). Its first comparison ends it
-  and starts the clock again, and so does a failure more than 120 s after the previous one (a new streak, R3C1-L2). A
+  and starts the clock again, and so does a failure more than 120 s after the previous one (a new streak). A
   difference is never this case: it applies nothing, as above. Only a lying authority gains from unchecked copies. It cannot
   forge a copy, but it can make the windows large (a sequential window doubles while the authority answers fast, up to
   2^20 blue score or 256 MiB), so a comparison that gets no copy shrinks the follower's window as a timeout of the authority
-  does (to a quarter, R3C1-L1). A failed copy also backs the node off (5 s, doubling), so within the 120 s it is asked
+  does (to a quarter). A failed copy also backs the node off (5 s, doubling), so within the 120 s it is asked
   for the window, a quarter and a sixteenth of it (30 s each), and the window grows again only after a comparison succeeded. The 120 s are the
-  exposure the id check accepts already. **What can matter, and the extra load** (R2C-M2, R2C-L2): a transaction matters when it spends a tracked
+  exposure the id check accepts already. **What can matter, and the extra load** (finding R2C-M2): a transaction matters when it spends a tracked
   output, carries a token output of a traded or allowlisted token, or holds a KOB1 placement record whose output carries the
   record's order script under a covenant binding. Any other KOB1 payload (one that does not decode, a note, a sweep or an
   amend next to no tracked order, an order record no output carries) is read from the payload alone, and an order record no
   output carries is recorded only within the same bound as an undecodable payload (256 per reorg window, as the stand-in
   `KOB1\xff`). So forcing work takes a real placement per transaction, but not more capital: a maker's cancel constrains no
   output, so one transaction can cancel the previous order (a tracked input) and place the next one, reusing the same KAS
-  carrier (about 0.1 KAS). Flagging every chain block costs about one network fee per block (R3C1-L3); the load per window
+  carrier (about 0.1 KAS). Flagging every chain block costs about one network fee per block; the load per window
   stays bounded as follows. In the worst case, a flagged transaction in every chain block of a window: one `getBlock` per merged block that
   holds one (from the authority), and from the cross-checking node at most 4 window requests per window, or, past 4 runs,
   one copy of the window from its first flagged chain block to its last (at most one extra copy of the authority's window,
   each answer at most 256 MiB, asked one after another). The referee is asked the same only on a difference.
-  **Whether the chain authority keeps up** (R2C-M1, R3C1-M1, R4C1-M1, R5C1-M1, R5C1-M2, R6C1-M1): decided from two
+  **Whether the chain authority keeps up** (findings R2C-M1, R3C1-M1, R4C1-M1, R5C1-M1, R5C1-M2, R6C1-M1): decided from two
   things only, the header time of the cursor's chain block as it was verified when the block was applied, and the local
   clock. No field of any answer of the authority (its sink, its virtual DAA score, "more follows", an empty answer, how
   long it takes to answer) and no claim of another node enters it. The *lag* is the local wall clock minus that header
   time, and it is judged **every second**, inside a step as well as after it: between two commits the cursor time stays
   as it was, so a lag that rises above the tolerance while the authority holds an answer back is seen while it is there,
-  not only at the bottom of its sawtooth right after the next commit (R6C1-M1). While it is at most **90 s**
+  not only at the bottom of its sawtooth right after the next commit (finding R6C1-M1). While it is at most **90 s**
   (`AUTHORITY_LAG_TOLERANCE`), the authority keeps up (an honest node at the tip is seconds behind; the web leaves an
   indexer whose lag is above 120 s and returns to it at 100 s or less, above this tolerance). Above it, the authority must gain on real time: in every **180 s**
   (`AUTHORITY_STALL`) of the time the follower waits on it the lag must fall by at least **90 s**. A *period* begins when
@@ -1329,16 +1329,16 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   backoff after its own database or storage failure) does not, and the lag it adds moves the period's starting lag up
   by as much, so it is not the authority's either. Whose time it is comes only from kobd's own code, never from what a
   node sent: every error, timeout or malformed answer of a call to the authority is the authority's, whatever its text
-  says, and so are the backoff after it and the pause between polls (R7C1-M1). While the authority is asked at the same
+  says, and so are the backoff after it and the pause between polls (finding R7C1-M1). While the authority is asked at the same
   time as another node (lane proofs while the copies are compared), the time is the authority's. A wait given up in the
-  middle (the step aborted) leaves no label behind (R7C1-M2), kobd's own work is never given up half done, and the
+  middle (the step aborted) leaves no label behind (finding R7C1-M2), kobd's own work is never given up half done, and the
   bookkeeping of a batch already in the store (the cursor's time, the health report, the floor, the notices) is
-  finished before a step can be given up (R7C1-L1). **A backstop bounds the mix:** a period that began more than **30
+  finished before a step can be given up. **A backstop bounds the mix:** a period that began more than **30
   minutes** ago by the wall clock (`PERIOD_WALL_MAX`), the lag still above 90 s and not fallen by at least 90 s in those
   30 minutes (`PERIOD_WALL_GAIN`: the cursor advanced less than 31.5 minutes of chain), fails whoever's time it was: the
   authority is handed over, or with no other node `/v1/health` says `failing` (and no step is given up for it). It
   judges progress, so an honest catch-up on a slow host, which gains on real time however much of the time is kobd's
-  own, passes it (R8C1-L1). **The chain's own proving load is no failure of the node** (R9C1-H1): a period in which
+  own, passes it. **The chain's own proving load is no failure of the node** (finding R9C1-H1): a period in which
   the lane proofs the node answered rose by at least 48 (what 8 calls in flight answer at the 30 s per-call bound) and
   no lane-proof call failed or timed out is progress although the cursor waits for them, and every proof fetched is
   kept across steps, so a step given up resumes where it stopped. A node slower than the per-call bound times its calls
@@ -1357,7 +1357,7 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   follower waits on it with the lag above 90 s is limited to **300 s in any rolling hour** (`EXCURSION_BUDGET`,
   `EXCURSION_WINDOW`); past it, it is `failing` and handed over as for a failed period. Whether it kept up and what it
   spent follow the node, not the stint: a node that gets the role back within the hour (after a dropped connection, or
-  after it was deposed) carries them on (R7C1-L2). A node that swings the lag above the tolerance and back within each period (each swing must be
+  after it was deposed) carries them on. A node that swings the lag above the tolerance and back within each period (each swing must be
   followed by a whole period within 90 s) therefore gets two swings at most: before its deposal it holds the lag above
   120 s for at most about 240 s of an hour (two excursions of 180 s and 120 s, each spending its first 30 s rising from
   90 s to 120 s), about 7 %. The catch-up of a stint that began behind is not an excursion (only the period rule applies
@@ -1384,14 +1384,14 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   header that hashes to its block's hash (a cross-checking node vouches for the hashes), and a time not known counts as
   not keeping up; `/v1/health` `chain_proofs_off: true`, `kob_indexer_chain_proofs_off` 1, `chain proofs OFF` on the
   status line, and a warning at the start. Chain the cross-checking node reports past the authority's answer decides
-  nothing and costs nobody anything (R4C1-M2). A node other than the authority that claims a window is larger than the
+  nothing and costs nobody anything (finding R4C1-M2). A node other than the authority that claims a window is larger than the
   size it was asked for loses that window: it goes to the next node (the authority last), and the node backs off; only the authority's own answer that is too large splits a window, so another
-  node cannot shrink the windows of a catch-up the authority is judged by (R6C1-L3).
-  **A window from another node whose KOB transactions differ from the authority's copy** (R4C1-L1): when the authority
+  node cannot shrink the windows of a catch-up the authority is judged by.
+  **A window from another node whose KOB transactions differ from the authority's copy**: when the authority
   is a public node, its copy is only vouched for by ids, so the referee (or a third cross-checking node) decides before
   anyone is given up, as for the authority's own windows; with no third node, nobody is given up yet and the difference
   counts towards replacing the nodes. A named authority drops the other node at once.
-  **Window answers** (R2C-M5) take at
+  **Window answers** (finding R2C-M5) take at
   most 256 MiB each when the request names no smaller limit (the prefetch does): one chain block's acceptance data is far
   below that, and a larger honest window is split. **Not covered:** a single node (an own node with no `[[nodes]]` cross-checker, or the failover's fallback
   alone), and the time after `single_node_after_secs` (120 s) without any answer of a cross-checking node, when the
@@ -1410,7 +1410,7 @@ resolvers (rusty-kaspa `rpc/wrpc/client/Resolvers.toml`: `*.kaspa.stream`, `*.ka
   chain proofs only (below), and `/v1/health` shows `cross_checked: false` with `cross_check_reason` (the status line
   says `NOT cross-checked`), `cross_check_alone: true`, a `cross-check:` entry in `node_alarms` and
   `kob_indexer_cross_check_alone` 1, and the seconds of it are counted (`cross_check_alone_secs_total`,
-  `kob_indexer_cross_check_alone_seconds_total`: an authority that keeps making itself run alone shows there, R6C1-L4).
+  `kob_indexer_cross_check_alone_seconds_total`: an authority that keeps making itself run alone shows there).
   The first answer of a cross-checking node ends it. With no node left (a network blip of a home link, a
   phone switching networks, a laptop waking up), both are resolved again with a backoff (2 s doubling to 60 s), never held back
   by the rate limit below: the pair is back within about a minute of the link. Every change is logged with the host names, and the status line
@@ -1581,7 +1581,7 @@ bad node cannot steal funds: the executor signs only its own inputs and the cove
 work (a transaction it drops or delays) or hide orders. Exactly what the second node checks: before anything is indexed, the
 chain blocks the authority reports (which blocks, in which order, removed ones included) and the ids of the transactions each
 of them accepted must be the second node's too (`rpc::verify::agreement`), so leaving out a transaction, and with it an
-order, is caught. (**Accepted**, founder decision 2026-11-11, mainnet included, audit M-7: no funds are at risk, since the
+order, is caught. (**Accepted**, mainnet included: no funds are at risk, since the
 covenants and the signature rules hold whatever a node serves; a lying authority can only show phantom orders, which waste
 ticks.) What it does not check: the bodies the authority serves under those ids (outputs, payload, the spent
 outputs it attaches to inputs). They come at `High` verbosity, which lacks the fields a transaction id is hashed over
@@ -1595,7 +1595,7 @@ node caught contradicting the other is replaced. The x402 facilitator (experimen
 the authority and submits to every node that takes submissions, as the matcher does: the first node that takes a
 transaction answers. **Run the facilitator on your own node only.** Its payment facts and finality (the payer's inputs, the
 merchant output, acceptance) come from that one node, and the covenants do not protect a merchant: a public node, the
-resolver's or the public pair, can invent a payment and the merchant delivers for nothing (audit X-2). `node: "resolver"` is
+resolver's or the public pair, can invent a payment and the merchant delivers for nothing. `node: "resolver"` is
 still accepted by the configuration; do not use it for x402.
 
 v2.1.0 relays transactions up to the block limits. Relays running a later release with the
@@ -1774,7 +1774,7 @@ let the hold above deal with a coin a forgotten transaction spends. `<data_dir>/
 (`kob_executor_restarts_total`). The standalone `kobd match` and `kobd keep` keep these files, and the keepers' subsidy window,
 in their `--state-dir` folder (one per process). Without `--state-dir` they keep them in memory only: a restart forgets what the
 last run left in the mempool (the node then refuses a coin planned again), and the keepers pay no subsidy, since each start
-would bring a fresh budget (R4F-2).
+would bring a fresh budget.
 
 **Exit for the supervisor.** `kobd --executor` ends with exit status 1 (`exiting so that a supervisor restarts the
 executor`) when its indexer stays stopped (`stopped`: its record log could not be written) or cannot write its database
@@ -1783,7 +1783,7 @@ start. Run it under a supervisor that restarts it (A.3; on Windows the archive's
 `kobd --indexer` ends with exit status 1 when its follower task ends on its own (a panic), so that it is restarted. When
 the follower ends again with the same reason at the same cursor right after a restart (`<data_dir>/follower-died.txt`
 notes the last one; a clean stop removes it), a restart would only repeat it: the process then stays up, its read API
-serving with `/v1/health` state `stopped` and the reason, until you stop it (audit R2C-L4). A
+serving with `/v1/health` state `stopped` and the reason, until you stop it. A
 store halted at a **gap** does not end the process: the follower moves a pruned gap on its own, and a gap it gave up on
 (moved 10 times in one run, or a store the node contradicts) needs you (7.4); a restart would only move the store again and
 reset that bound, every few minutes. The process stays up and says so (`kob_indexer_halted` 1, the status line, and the
@@ -1849,19 +1849,19 @@ engine-validated planning against a book indexed from synthetic chain data (Part
 suites also runs a **KRON twin** of its book (`matcher_common::to_kron`), and the follower property test runs its
 random traffic in both families.
 
-## Accepted risks (founder 2026-11-12)
+## Accepted risks
 
 The executor's product-readiness audit (rounds 1 to 4, closed 2026-11-12) left these Low findings open on purpose. Each was
-accepted by the founder with the reason given; the rest of its Lows were fixed. M-7 (the authority's transaction bodies are
-not cross-checked) was accepted on 2026-11-11 (Part C, *Node*); since 2026-11-23 (C-H1) the bodies that can matter to KOB
-are compared with the cross-checking node whenever one vouches, and the rest of M-7 is the single-node case Part C names.
+accepted with the reason given; the rest of its Lows were fixed. The authority's transaction bodies are not all
+cross-checked (Part C, *Node*): the bodies that can matter to KOB are compared with the cross-checking node whenever one
+vouches (finding C-H1), and the rest is the single-node case Part C names.
 
 | Id | Risk | Why it is accepted |
 |---|---|---|
-| R4-L-2 | A lying public authority that fabricates its sink, or also lies in `getBlock`, is never held to account (the R3-M-2 residual): the runner plans nothing while it stays the authority. | DoS only, no loss; it cannot be decided with two nodes; a restart re-rolls the pair. The same class as M-7. |
+| R4-L-2 | A lying public authority that fabricates its sink, or also lies in `getBlock`, is never held to account: the runner plans nothing while it stays the authority. | DoS only, no loss; it cannot be decided with two nodes; a restart re-rolls the pair. The same class as the single-node case of Part C. |
 | R3-L-5 | The data-directory check compares paths lexically only. | It covers the shipped layouts and the documented mistake, with no false positives. |
 | R2-L-3 | Request timeouts on a slow link count as strikes against a public node. | A replacement, not a loss (accepted for TN10); revisit with mainnet catch-up measurements. |
-| R2-L-6 | A matcher batch gets no fee bump while it waits. | The batch is retired by the resend gates (R2-M-2), and its orders return to the book. |
+| R2-L-6 | A matcher batch gets no fee bump while it waits. | The batch is retired by the resend gates, and its orders return to the book. |
 | R2-L-8 | The release has no out-of-band signature. | Attestation pinned, no out-of-band signature (no paid code signing, by decision). |
 | R2-L-9 | Persistent per-method errors of a node are not judged. | The node keeps failing the step; timeouts and sync are judged. |
 | R2-L-10 | Key file paths in OneDrive or Dropbox folders. | Covered in the docs only. |
@@ -1873,8 +1873,8 @@ are compared with the cross-checking node whenever one vouches, and the rest of 
 
 ## Fixed findings of the product-readiness audit
 
-These fixed findings of the same audit were named in the comments of the matcher and the keepers. Each row gives the fix
-commit and where the rule lives now.
+These are the fixed findings of the same audit. A comment in the code may cite one as `(audit finding M-2)`. Each row
+gives the fix commit and where the rule lives now.
 
 | Id | Fix | Commit | Code |
 |---|---|---|---|
@@ -1903,4 +1903,4 @@ commit and where the rule lives now.
 | R4-L-7 | A closed console pipe never takes the process down: the console is dropped at its first failed write, with one warning in the log file; the start banner and the exit error never panic. | `8415c0efb`, `8e700577c` | `logging.rs` |
 
 Paths are under `crates/kobd/src`. The keeper rule that a job which loses money only through its funding input or the foreign
-strays it returns is rebuilt without them (finding K-7 of an earlier review) predates the public history.
+strays it returns is rebuilt without them predates the public history.

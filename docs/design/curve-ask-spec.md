@@ -1,7 +1,7 @@
 # KobCurveAsk: a stepped sell curve in one order
 
-Status: built on branch `curve-ask` (2026-11-17), rides the bid-delivery re-version. Prototype and its measurements:
-branch `curve-proto` (`contracts/prototypes/curve/`, `tests/design/curve_ask_experiments.rs`).
+Status: implemented. The prototype and its measurements
+(`contracts/prototypes/curve/`, `tests/design/curve_ask_experiments.rs`) are in the git history only.
 
 One sell order, one custody UTXO, whose price rises level by level along a price table (Hyperliquid HIP-2, sell side
 only). Contract: `contracts/orders/KobCurveAsk.sil`; engine tests: `crates/kob-tests/tests/kob/kob_curve_ask_tests.rs`;

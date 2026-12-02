@@ -131,7 +131,7 @@ export class IndexerCarry {
    * They replace what was kept of it. The list does not carry an ask's custody, which only
    * `/v1/orders/{id}` does. So a kept view of the same order at the same outpoint that has it
    * stays, and `needsCustody` names the others. A list cut at its page bound (`complete` false)
-   * only adds to what was kept, which it never shortens (R7C2b-2).
+   * only adds to what was kept, which it never shortens (finding R7C2b-2).
    */
   recordOrders(token: Hex, views: readonly OrderView[], complete = true): void {
     const id = token.toLowerCase() as Hex;

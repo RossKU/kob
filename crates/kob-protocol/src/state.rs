@@ -394,7 +394,7 @@ pub(crate) fn int8_bytes(x: i64) -> Option<[u8; 8]> {
     Some(b)
 }
 
-/// Reads an 8-byte script number as the covenants do (`int(byte[8](..))`, R8F1a-2).
+/// Reads an 8-byte script number as the covenants do (`int(byte[8](..))`).
 ///
 /// "Negative zero" (`00 .. 00 80`) is 0 on chain, but no covenant writes it and 0 encodes as
 /// `00 .. 00`: a state holding it could not be rebuilt byte for byte, so it is refused (`None`).
@@ -1881,7 +1881,7 @@ impl CondAskState {
         if self.trail_step <= 0 {
             return 0;
         }
-        // saturating: a hostile state yields a bound the caller's checked step refuses, never a wrap (R8F1c-3)
+        // saturating: a hostile state yields a bound the caller's checked step refuses, never a wrap
         let mut steps = rp.saturating_sub(self.trail_gap).saturating_sub(self.stop_price).div_euclid(self.trail_step);
         if self.tp_price > 0 {
             steps = steps.min(self.tp_price.saturating_sub(1).saturating_sub(self.stop_price).div_euclid(self.trail_step));
@@ -2514,7 +2514,7 @@ impl AnyState {
             ));
         }
         // An 8-byte script number has no form for i64::MIN, so a state holding it in a block or curve
-        // field could not be encoded: refused here rather than met as a panic (R8FX-I1).
+        // field could not be encoded: refused here rather than met as a panic.
         let block_min = self.block_fields().is_some_and(|d| [d.mode, d.recv_threshold, d.topup_tip, d.bought].contains(&i64::MIN));
         let curve_min = matches!(self, AnyState::KobCurveAsk(c) if [c.tpl_prefix_len, c.tpl_suffix_len, c.scale, c.min_fill, c.tip, c.active_from, c.level_size, c.total, c.amount_left].contains(&i64::MIN) || c.table.contains(&i64::MIN));
         if block_min || curve_min {

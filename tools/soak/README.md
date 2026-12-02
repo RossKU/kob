@@ -298,7 +298,7 @@ launchpad programs; no order cancelled, databases and chart history kept. exec-b
 tokens (TN10 test only; KOB's profiles stay pending-review). Fixes of the live test deployed 14:46 and 15:02 UTC. Backups in
 `run/backup-pre-dadd20e/`. Live test report: `docs/reports/TN10-TEST-2026-10-15.md`.
 
-**Chart history, 2026-10-14 13:13 to 13:40 UTC.** The founder saw the TUSD chart begin on 10-11. No data was lost: every
+**Chart history, 2026-10-14 13:13 to 13:40 UTC.** The maintainer saw the TUSD chart begin on 10-11. No data was lost: every
 fill since 10-06 was in both databases (carried to the re-issued ids on 10-10), but the indexer read only the newest 20 000 fill
 rows of a candle window (`MAX_FILL_ROWS`, there since the public snapshot), so once a token passed 20 000 fills its 1d / 1h charts
 (and the pair charts derived from them) started at the 20 000th newest fill, about 3.5 days back, sliding forward as fills

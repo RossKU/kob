@@ -201,7 +201,7 @@ function place(env: PlanEnv, d: Draft, pre: PlanIssue[]): OrderPlan {
 /**
  * The schedule fields of an order that trades at exactly its `price`, from the moment it is
  * active: no auction (slope 0, no end price). A non-crossing limit is placed with it, and an amend
- * with a price writes it (ui/orders/amend.ts), so the two cannot differ (R9FC2-1).
+ * with a price writes it (ui/orders/amend.ts), so the two cannot differ (finding R9FC2-1).
  */
 export const FIXED_PRICE_SCHEDULE = { slope: 0n, priceEnd: 0n, decayStep: 1n } as const;
 

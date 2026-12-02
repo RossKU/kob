@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 /// following store keeps (90 s), at the network's DAA rate (900 DAA at 10 per second).
 pub const PRESENT_AHEAD_MAX_SECS: u64 = 90;
 
-/// The DAA score public reads take as the present (R7, the node's claim): the store's own cursor (verified), advanced by
+/// The DAA score public reads take as the present: the store's own cursor (verified), advanced by
 /// the wall-clock time since the cursor block's header time at the network's rate, never more than
 /// [`PRESENT_AHEAD_MAX_SECS`] of it ahead of the cursor, and never behind it. A node's `virtual_daa_score` is a claim
 /// nothing verifies, so no public answer depends on it: an auction's quote now, the rows a read takes as fillable or
@@ -197,7 +197,7 @@ pub struct TokenView {
 /// commitment (the standard fixed-supply class) is one like any other: a placement that does not
 /// know a token's commitment records none (NULL), not zero.
 fn sole_extension(conn: &Connection, cov: &[u8], tpl: &[u8]) -> DbResult<Option<String>> {
-    // A holding proves the commitment, so a placement that names another cannot erase it (C2-H1).
+    // A holding proves the commitment, so a placement that names another cannot erase it (finding C2-H1).
     if let Some(e) = proven_extension(conn, cov)? {
         return Ok(Some(hex::encode(&e)));
     }
@@ -280,14 +280,14 @@ fn claims_another_program(conn: &Connection, token: &[u8], tpl: &[u8]) -> DbResu
 }
 
 /// Most of a token's oldest orders that [`market_scale`] reads when the token has no listed order at all. Small
-/// (R8C2b-2): the token list reads it for each open token.
+/// (finding R8C2b-2): the token list reads it for each open token.
 pub const MARKET_SCALE_SCAN_MAX: i64 = 16;
 
 /// The price scale of the market of a token without `decimals`.
 ///
 /// It is the scale of the earliest listed order, open or ended, because the first order of the
 /// token set it: one seek of `orders_listed_genesis`, whatever unlisted orders came before it, so
-/// no number of cheap unlisted placements moves it once a listed order exists (R9C2b-3). A token
+/// no number of cheap unlisted placements moves it once a listed order exists. A token
 /// with no listed order takes the earliest of its oldest [`MARKET_SCALE_SCAN_MAX`] orders (there is
 /// no market yet; its first listed order then sets the scale). `None` when no order of the token
 /// was ever seen. Imported history (`genesis_block` 0) counts as the oldest. Only scales an order
@@ -318,11 +318,11 @@ pub fn market_scale(conn: &Connection, cov: &[u8]) -> DbResult<Option<i64>> {
 /// Every input and every next state of a KCC-20 transfer carries the leader's commitment
 /// (`KCC20Ref.sil`), so the holdings of one covenant id share one. A holding is an output the
 /// covenant created, so it proves it. Order placements prove nothing: a bid can name any
-/// commitment, and one that no holder carries can never be delivered to (C2-H1). One seek of
+/// commitment, and one that no holder carries can never be delivered to (finding C2-H1). One seek of
 /// `token_holdings_token_page`.
 ///
 /// A token whose oldest holding is of another family (KRON) has none: the seek for a KCC-20 row
-/// would read every holding of it (R2C-M4). Only the token's creator can mint both families under
+/// would read every holding of it (finding R2C-M4). Only the token's creator can mint both families under
 /// one covenant id, so only its own token falls back to no proof.
 pub fn proven_extension(conn: &Connection, token: &[u8]) -> DbResult<Option<[u8; 32]>> {
     let first: Option<i64> = conn.prepare_cached(FIRST_HOLDING_FAMILY)?.query_row([token], |r| r.get(0)).optional()?;
@@ -386,7 +386,7 @@ pub fn proven_programs(conn: &Connection, token: &[u8]) -> DbResult<Vec<Vec<u8>>
 /// Most open tokens one page of `GET /v1/tokens` holds (the registry's tokens, on the first page, besides).
 pub const TOKEN_PAGE_MAX: usize = 2_000;
 
-/// The VM steps one page of the open token list may spend (R9C2b-1): past them the page ends where it is and carries
+/// The VM steps one page of the open token list may spend (finding R9C2b-1): past them the page ends where it is and carries
 /// the cursor of the next one, so no page fails for the list's size. Well under the read budget (`db::READ_BUDGET_STEPS`;
 /// measured in `docs/ops/api-bounds.md`).
 pub const OPEN_LIST_STEPS_MAX: u64 = 2_000_000;
@@ -395,7 +395,7 @@ pub const OPEN_LIST_STEPS_MAX: u64 = 2_000_000;
 const CLAIMED_VIEW_PROGRAMS_MAX: usize = 64;
 
 /// Where a page of the open token list goes on: after the token it names, in one of the list's four runs, which come in
-/// this order (R9 follow-up).
+/// this order.
 ///
 /// 1. `Present`: the tokens the chain proves that have market presence, the most first: the sompi of their fillable
 ///    fixed-price bids (`token_presence`, kept by triggers on `book_live`: KAS anyone holding the token can take now),
@@ -481,7 +481,7 @@ pub(crate) fn token_list_all(conn: &Connection, tokens: &TokenAllowlist, limit: 
 ///
 /// The chain-proven tokens come first, by market presence: a place on the first page is held by KAS anyone can take
 /// (fillable fixed-price bids of the token, the place rule's notion of value), which an honest market has more of, never
-/// by age or by the number of placements (R9C2b-2 follow-up). The page ends at `limit` tokens or at
+/// by age or by the number of placements (follow-up of finding R9C2b-2). The page ends at `limit` tokens or at
 /// [`OPEN_LIST_STEPS_MAX`] VM steps, whichever comes first, and then carries `next_cursor`; following it reads every
 /// token, so no cut is a dead end. Each view is a constant number of index seeks ([`MARKET_SCALE_SCAN_MAX`], the two
 /// side counts of fillable book rows); each step of a run is one or two seeks. A token not in the list yet (a token
@@ -518,7 +518,7 @@ pub fn token_page(conn: &Connection, tokens: &TokenAllowlist, cursor: Option<&To
 }
 
 /// `GET /v1/tokens/{covenant_id}`: the view of one token as the list gives it (a registry token, or an open token the
-/// chain proves or placements name), wherever its place in the list is (R9C2b-2). `None` for a token the list would
+/// chain proves or placements name), wherever its place in the list is (finding R9C2b-2). `None` for a token the list would
 /// never hold. A few seeks: the token's own claims and holdings, none of any other token. It is the route for a token
 /// not in the list yet, such as one just created.
 pub fn token_view(conn: &Connection, tokens: &TokenAllowlist, cov: &Hash32) -> DbResult<Option<TokenView>> {
@@ -655,7 +655,7 @@ fn next_open_token<'a>(
 /// The count of the orders a book side of token `cov` lists: the rows of its live book that a taker can fill at the
 /// store's DAA score (`book_live`, `open` 1: exact custody, not possibly frozen, an amount left, a pinned template, inside
 /// its window), by the index alone. At most `BOOK_ORDERS_MAX` + 2 `BOOK_MOVING_MAX`, so a side of more says that many
-/// (R4C2-2). A row the writer has not set yet (`ok` NULL) is checked as the books check it.
+/// (finding R4C2-2). A row the writer has not set yet (`ok` NULL) is checked as the books check it.
 fn side_count(conn: &Connection, cov: &[u8], side: i64) -> DbResult<i64> {
     static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let sql = SQL.get_or_init(|| {
@@ -932,7 +932,7 @@ pub struct BookOrderView {
     /// Base units left. For a bid it is its buying power, an upper bound.
     pub amount_left: Option<String>,
     /// Base units a taker can fill now, in the unit of `amount_left`: a TWAP or DCA order's slice
-    /// (`min(amount_left, maxFill)`), else `amount_left` (R3T-1). The book lists an order only while
+    /// (`min(amount_left, maxFill)`), else `amount_left` (finding R3T-1). The book lists an order only while
     /// it can be filled, so it is never 0 here.
     pub fillable_now: Option<String>,
     pub amount_estimated: bool,
@@ -971,12 +971,12 @@ pub struct BookView {
     /// Descending by price per base unit.
     pub bids: BookSide,
     /// A side was read only in part: it has more than `BOOK_ORDERS_MAX` fillable orders, or `BOOK_MOVING_MAX`
-    /// auctions or orders opened since the last commit (R4C2-2). Not sent when false.
+    /// auctions or orders opened since the last commit (finding R4C2-2). Not sent when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
     /// Dust orders of both sides that a taker can fill now and the answer leaves out (without
-    /// `include_dust`), or holds (with it), at most [`BOOK_ORDERS_MAX`] + 2 [`BOOK_MOVING_MAX`] a side
-    /// (R6B-L2). Not sent when 0.
+    /// `include_dust`), or holds (with it), at most [`BOOK_ORDERS_MAX`] + 2 [`BOOK_MOVING_MAX`] a side.
+    /// Not sent when 0.
     #[serde(skip_serializing_if = "is_zero")]
     pub dust_orders: i64,
 }
@@ -1016,7 +1016,7 @@ pub(crate) const NOT_FROZEN: &str = not_frozen!();
 pub(crate) const HAS_AMOUNT: &str = "COALESCE(s.remaining_amount, 1) > 0";
 
 /// The FROM of the live set first, as the book, count and stats reads had it before `book_live`
-/// (R4C2-2); the tests compare those reads with it.
+/// (finding R4C2-2); the tests compare those reads with it.
 ///
 /// The aliases are `s` = order_state and `o` = orders. The WHERE of those reads keeps
 /// `s.status IN ('open','partial')`, so the rows come from `order_state_status` (the few live
@@ -1124,7 +1124,7 @@ pub(crate) const RESTING_TIF: &str = "COALESCE(o.tif, 0) = 0";
 /// state (`s`) is unknown rests at its limit.
 ///
 /// An order rests with at most `offer` base units, what one fill can take as the writer decided it
-/// ([`super::takeable::kas_offer`], R5A-1, R6C2a-2); `None` for a row not set yet.
+/// ([`super::takeable::kas_offer`]; findings R5A-1, R6C2a-2); `None` for a row not set yet.
 fn resting_level_of(
     s: Option<&AnyState>,
     udaa: i64,
@@ -1201,7 +1201,7 @@ fn resting_levels_of(
     resting_level_of(s, udaa, price, remaining, value, now).map(|(q, a)| (None, q, a)).into_iter().collect()
 }
 
-/// The levels a book shows of a curve (R7C2a-2, R8): the sequence of its successive smallest valid fills. From the curve's
+/// The levels a book shows of a curve (finding R7C2a-2): the sequence of its successive smallest valid fills. From the curve's
 /// state, the smallest fill a taker can make (`take_min` for the first: the matcher's own, its minimum fill as KIP-9
 /// raises it; [`curve_step_min`] for the states after it) is one level at the mean price a taker pays for it; then the
 /// smallest fill of the state that fill leaves, and so on to the end of the table, a step no fill can take, or `limit`
@@ -1226,7 +1226,7 @@ pub(crate) fn curve_shown(
         let (Some(price), level) = (st.price_now(), st.level()) else { break };
         let in_level = (level.saturating_add(1)).saturating_mul(st.level_size).saturating_sub(st.sold()).min(st.amount_left);
         // the smallest fill inside the level, in closed form (no walk): the first step's is the matcher's
-        // (later steps follow the matcher's rule at that state, its 8-level window included: R8C2a-2; for a curve the numeric
+        // (later steps follow the matcher's rule at that state, its 8-level window included; for a curve the numeric
         // gate admits the window never meets a missing level or one below the tip, so this is the matcher's KIP-9 rule)
         let m = match next.take() {
             Some(m) => Some(m),
@@ -1333,23 +1333,23 @@ fn window_pays(s: &kob_protocol::state::CurveAskState, pay_floor: Option<i64>) -
 }
 
 /// Most orders with a fixed quote one read of a book side takes: those a taker can fill now, best
-/// by price per base unit (R4C2-2). Each costs the decoding of its tip state (a curve's up to 1,000
+/// by price per base unit (finding R4C2-2). Each costs the decoding of its tip state (a curve's up to 1,000
 /// levels). A side of more is cut, and the answer says `truncated`.
 pub const BOOK_ORDERS_MAX: usize = 1_000;
 
 /// Most auction orders (their quote moves: a decaying ask, a rising bid, an armed entry), and apart
 /// most orders that became fillable since the store's last commit, one read of a book side takes
-/// (R4C2-2). Auctions are read apart because their limit, the order key, is not their quote: they
+/// (finding R4C2-2). Auctions are read apart because their limit, the order key, is not their quote: they
 /// cannot take the places of the orders with a fixed quote.
 pub const BOOK_MOVING_MAX: usize = 200;
 
-/// The `book_live.auction` class of a row (R4C2-2, R5C2-1): a fixed quote, an auction, or dust.
+/// The `book_live.auction` class of a row (findings R4C2-2, R5C2-1): a fixed quote, an auction, or dust.
 ///
 /// **The rule of the book's places:** a place among the best [`BOOK_ORDERS_MAX`] of a side is taken only by an order that
 /// offers a taker at least half the listing minimum (`min_order_value_sompi` / 2) of real value right now: what one fill
 /// can take from it now by the matcher's own fill rules and KIP-9 ([`super::takeable::kas_offer`]), at the least favourable
 /// quote of its window (an auction ask at its floor). Half: an honest bid placed at the listing minimum, which the listing
-/// measures by its whole escrow, offers a little less than the minimum (R6C2a-I2). An order below it is
+/// measures by its whole escrow, offers a little less than the minimum. An order below it is
 /// dust (for example one its own maker filled down to one base unit): it stays listed and fillable, executors fill it, and
 /// the reads take it from a range of its own of at most [`BOOK_MOVING_MAX`], as auctions, never from the 1,000.
 pub(crate) const CLASS_FIXED: i64 = 0;
@@ -1463,7 +1463,7 @@ fn book_side_orders(
     let mut st = conn.prepare(&sql)?;
     // The rows of an arm ranked by key come best first, and each has a level at its key (a curve: its
     // current level, its best). Once `depth` of them gave levels, a later one of that arm can only tie
-    // the worst level kept, which the earlier row wins: it is not decoded (R5C2-6). So a read decodes at
+    // the worst level kept, which the earlier row wins: it is not decoded. So a read decodes at
     // most `depth` orders of each ranked arm, whatever their number or levels.
     let mut taken = [0usize; 3];
     let rows = st.query_map(rusqlite::params![token.0.to_vec(), side], |r| {
@@ -1538,7 +1538,7 @@ fn book_side_orders(
             curve_level: None,
         };
         let scale = scale.unwrap_or(1).max(1);
-        // A curve's levels share its view; only the rows the answer keeps are rendered (R6C2b-2).
+        // A curve's levels share its view; only the rows the answer keeps are rendered.
         let rows: Vec<(i64, i64, Option<Level>)> = match levels.as_slice() {
             [(None, quote, _)] => vec![(*quote, scale, None)],
             _ => levels.into_iter().map(|(l, p, a)| (p, scale, Some((l, p, a)))).collect(),
@@ -1649,14 +1649,14 @@ pub(crate) fn book_side_sorted(
     type Levels = BTreeMap<(i64, i64), (i128, i64, bool, bool)>;
     let levels: std::cell::RefCell<Levels> = Default::default();
     // The keys of the best `top` distinct prices so far, ascending: a later row of a ranked arm whose
-    // key is worse than the last cannot add to them (R5C2-6). An equal one can: its amount counts.
+    // key is worse than the last cannot add to them. An equal one can: its amount counts.
     let kept: std::cell::RefCell<Vec<f64>> = Default::default();
     let sign = if side == 2 { -1.0 } else { 1.0 };
     let enough = |key: f64| top.is_some_and(|d| kept.borrow().len() >= d && worse(key, *kept.borrow().last().unwrap_or(&f64::MAX)));
     let (truncated, _) =
         for_each_resting(conn, ctx, token, side, dust, top.unwrap_or(usize::MAX), enough, |mut level, scale, exact, is_dust| {
             if let Some(d) = top {
-                // a level worse than the best `top` prices so far cannot be among them: not sorted, not kept (R6C2b-2)
+                // a level worse than the best `top` prices so far cannot be among them: not sorted, not kept
                 if let Some(last) = kept.borrow().get(d.saturating_sub(1)).copied() {
                     level.retain(|l| !worse(sign * l.1 as f64 / scale.max(1) as f64, last));
                 }
@@ -1695,7 +1695,7 @@ pub(crate) fn book_side_sorted(
 ///
 /// The key is `price / scale` in f64. Its order is the exact order of the ratios while the prices are below 2^53 sompi
 /// per whole token (9·10^7 KAS, beyond any real price; `sanity` caps a price at 2^60): only there can two ratios round
-/// out of order and a row better by one unit be skipped at the depth-th place (R6C2b-I4).
+/// out of order and a row better by one unit be skipped at the depth-th place.
 pub(crate) fn worse(key: f64, than: f64) -> bool {
     key > than + than.abs() * 1e-9 + f64::MIN_POSITIVE
 }
@@ -1703,18 +1703,18 @@ pub(crate) fn worse(key: f64, than: f64) -> bool {
 /// Calls `f` with the resting levels of each live listed order of one side of the book of a
 /// token, as [`book_side_sorted`] reads them: `(levels, scale, amount_exact)`, the levels as
 /// [`resting_levels`] gives them, in no order. It returns whether the read stopped at
-/// [`BOOK_ORDERS_MAX`] or [`BOOK_MOVING_MAX`] (R4C2-2): the orders it read are the best fillable ones by
+/// [`BOOK_ORDERS_MAX`] or [`BOOK_MOVING_MAX`] (finding R4C2-2): the orders it read are the best fillable ones by
 /// price per base unit.
 ///
 /// One order's levels are held at a time, so a reader that keeps what it needs as it goes holds
-/// no more than that, whatever the book holds (security review 2026-11-19 K-L4).
+/// no more than that, whatever the book holds.
 ///
 /// With `dust` it reads the dust rows too ([`CLASS_DUST`]); a read of the best price leaves them out,
-/// since one base unit at any price would set it (R5C2-1).
+/// since one base unit at any price would set it (finding R5C2-1).
 ///
 /// `enough(key)`, asked before a row of a range ranked by key (`book_live.key`, the price per base
 /// unit, a bid's negated: best first) is decoded, says that the reader needs nothing at that key or
-/// worse: that row and the rest of its range are not decoded (R5C2-6). Every level of a row is at its
+/// worse: that row and the rest of its range are not decoded. Every level of a row is at its
 /// key or worse. It also returns the levels of the side: of a row decoded, as it rests now; of a row
 /// not decoded, as the writer stored them (`book_live.levels`: a curve's remaining levels, else 1).
 pub(crate) fn for_each_resting(
@@ -1760,14 +1760,14 @@ pub(crate) fn for_each_resting(
             Some(n) if contract == TemplateId::KobCurveAsk.name() => n.max(level.len() as i64),
             _ => level.len() as i64,
         };
-        // a pending row is dust by its class, not its arm (R7C2b-I1)
+        // a pending row is dust by its class, not its arm
         f(level, r.get::<_, i64>(1)?, r.get::<_, i64>(3)?, r.get::<_, Option<i64>>(11)? == Some(CLASS_DUST));
     }
     Ok((book_beyond_scan(conn, token, side, now, ctx.now_unix, dust)?, counted))
 }
 
 /// When the current state of a live KAS-book order can be filled, as `db::maintain_live_books`
-/// stores it in `book_live` (R4C2-2): the rules of [`fillable_now`], [`RESTING_TIF`],
+/// stores it in `book_live` (finding R4C2-2): the rules of [`fillable_now`], [`RESTING_TIF`],
 /// [`CUSTODY_OK`], [`NOT_FROZEN`] and [`resting_level_of`], as DAA bounds.
 pub(crate) struct LiveWindow {
     /// The order can be filled while the window is open: exact custody, not possibly frozen, a
@@ -1794,7 +1794,7 @@ pub(crate) struct LiveWindow {
     /// the limit, as the trigger wrote it.
     pub key: Option<f64>,
     /// The resting levels a book read counts for it (a curve: its remaining levels), so the statistics
-    /// count them without decoding (R5C2-6).
+    /// count them without decoding.
     pub levels: i64,
     /// What a pair book takes of a pair order (`pairs::PairSpec`); `None` for a KAS-book order.
     pub pair: Option<super::pairs::PairSpec>,
@@ -1814,7 +1814,7 @@ impl LiveWindow {
 }
 
 /// Whether the store knows `token`: an order names it (as its token or a pair's quote), it was seen (`token_events`) or it
-/// is declared (KCC-23). Four index probes (R7C2b-1).
+/// is declared (KCC-23). Four index probes (finding R7C2b-1).
 pub fn token_known(conn: &Connection, token: &Hash32) -> DbResult<bool> {
     Ok(conn
         .prepare_cached(
@@ -1826,7 +1826,7 @@ pub fn token_known(conn: &Connection, token: &Hash32) -> DbResult<bool> {
 }
 
 /// The listed order `order_id` as the matcher sees it, for the writer's decision of its row: a read that panics or fails
-/// is no order (the row is not open, it is counted, and the commit goes on: R7C2a-I2).
+/// is no order (the row is not open, it is counted, and the commit goes on).
 pub(crate) fn guarded_order(conn: &Connection, order_id: i64) -> Option<crate::matcher::book::ListedOrder> {
     match crate::indexer::processor::guarded(|| super::book::listed_order_of(conn, order_id)) {
         Some(Ok(o)) => o,
@@ -1843,7 +1843,7 @@ pub(crate) fn guarded_order(conn: &Connection, order_id: i64) -> Option<crate::m
 }
 
 /// Whether the order view's parts render a state without a panic: its auction, repeat, pair, curve and delivery views
-/// and its JSON (R7, 10). A row of a state that does not is in no book, so no book shows an order its view cannot.
+/// and its JSON. A row of a state that does not is in no book, so no book shows an order its view cannot.
 pub(crate) fn renders(s: &AnyState, udaa: i64, now: i64) -> bool {
     crate::indexer::processor::guarded(|| {
         let _ = auction_of(s, udaa, u64::try_from(now).ok());
@@ -1859,7 +1859,7 @@ pub(crate) fn renders(s: &AnyState, udaa: i64, now: i64) -> bool {
     .unwrap_or(false)
 }
 
-/// Rows the writer could not decide (a panic or an error reading or judging their order): they are not open (R7C2a-I2).
+/// Rows the writer could not decide (a panic or an error reading or judging their order): they are not open.
 pub static UNDECIDED_ROWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The [`LiveWindow`] of the live KAS-book order `order_id`, its dust bound `dust_below` sompi (half the listing
@@ -1876,7 +1876,7 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
         pinned = pinned_template()
     );
     // It runs in every commit: a NULL anywhere (a compound condition over a NULL column is NULL) reads
-    // as not fillable, never as an error that would fail every commit (R5C1-L3).
+    // as not fillable, never as an error that would fail every commit.
     let row = conn
         .prepare_cached(&sql)?
         .query_row([order_id], |r| {
@@ -1921,13 +1921,13 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
     let closed_from = expiry.unwrap_or(i64::MAX).min(if curve { i64::MAX } else { udaa.saturating_add(MAX_IDLE) });
     let auction = state.as_ref().is_some_and(|s| auction_of(s, udaa, None).is_some());
     // What one fill can take, and what the taker pays or gets for it, by the matcher's own rules for
-    // the order as it stands (R6C2a-2): an order no fill can take cannot be filled and takes no place.
-    // It is the least of what it offers at both ends of the row's window (R7C2a-1): its first DAA (from the
+    // the order as it stands (finding R6C2a-2): an order no fill can take cannot be filled and takes no place.
+    // It is the least of what it offers at both ends of the row's window (finding R7C2a-1): its first DAA (from the
     // commit on) and its last. Every kind's offer is monotone over the window, so the smaller end is its
     // least favourable moment: a fixed quote does not move; a decaying ask falls to its floor (least at the
     // end); a rising bid rises from its first quote with a buying power fixed at its highest (least at the
     // start); an armed entry's band moves one way from its stop to its limit; a TWAP or DCA slice is the
-    // same slice at each opening. The ends never pass the window (R7C2a-I1): a row decided late is judged
+    // same slice at each opening. The ends never pass the window: a row decided late is judged
     // at its last DAA, and the window, not the offer, says it closed.
     let last = closed_from.saturating_sub(1).max(udaa);
     let first = open_from.max(daa).max(udaa).min(last);
@@ -1952,17 +1952,17 @@ pub(crate) fn book_window(conn: &Connection, order_id: i64, dust_below: i64, daa
         }
         _ => None,
     };
-    // A curve is ranked by its smallest valid fill, at the mean price a taker pays for it (R7C2a-2): one cheap unit
+    // A curve is ranked by its smallest valid fill, at the mean price a taker pays for it (finding R7C2a-2): one cheap unit
     // bundled by its minimum fill with dear ones does not take the place of its cheap level.
     let key = match &state {
         Some(AnyState::KobCurveAsk(c)) => crate::model::curve_fill_price(c, offer.take_min.clamp(1, c.amount_left.max(1)))
             .map(|p| sign * p as f64 / scale.max(1) as f64),
         _ => None,
     };
-    // A row whose order view could not be rendered is in no book (R7, 10): the view's parts run here as they would there.
+    // A row whose order view could not be rendered is in no book: the view's parts run here as they would there.
     let renderable = state.as_ref().is_none_or(|s| renders(s, udaa, first));
     // Dust: one fill takes less than `dust_below` (half the listing minimum) of real value from it
-    // there. It is read in a range of its own ([`CLASS_DUST`], R5C2-1).
+    // there. It is read in a range of its own ([`CLASS_DUST`], finding R5C2-1).
     let dust = offer.value < dust_below as i128;
     Ok(Some(LiveWindow {
         ok: sql_ok && resting && curve_ok && priced && renderable && offer.amount > 0,
@@ -2106,14 +2106,14 @@ pub fn auction_of(state: &AnyState, utxo_daa: i64, node_daa: Option<u64>) -> Opt
 /// The listed book of one token: asks ascending, bids descending (ties by age, then covenant id).
 ///
 /// A side of more than [`BOOK_ORDERS_MAX`] orders a taker can fill now (or [`BOOK_MOVING_MAX`] auctions) is
-/// read as its best that many by price per base unit, and `truncated` says so (R4C2-2). Orders that
+/// read as its best that many by price per base unit, and `truncated` says so (finding R4C2-2). Orders that
 /// cannot be filled now take no place ([`book_from`]).
 pub fn book(conn: &Connection, ctx: &ReadCtx, token: &Hash32, depth: usize, aggregate: bool) -> DbResult<BookView> {
     book_with(conn, ctx, token, depth, aggregate, false)
 }
 
 /// [`book`], with the dust range in the answer when `include_dust`, each such order or level marked
-/// `dust` (R6B-L2, R6C2a-I3). Without it no dust is in the answer, so no client needs a dust rule
+/// `dust`. Without it no dust is in the answer, so no client needs a dust rule
 /// of its own; `dust_orders` says how many were left out.
 pub fn book_with(
     conn: &Connection,
@@ -2137,7 +2137,7 @@ pub fn book_with(
 }
 
 /// The aggregated book for `/v1/depth`: per side every level (of any scale) whose price per base unit is among the best
-/// `n`, and whether each side (asks, bids) had `n` such prices (R6C2b-2). A read of `n` prices per base unit decodes no more orders than a
+/// `n`, and whether each side (asks, bids) had `n` such prices. A read of `n` prices per base unit decodes no more orders than a
 /// book read of depth `n`, where fetching more raw levels to merge the scales would decode several times as many.
 pub(crate) fn book_by_unit_price(
     conn: &Connection,
@@ -2659,7 +2659,7 @@ fn order_from_row(r: &Row<'_>, ctx: &ReadCtx) -> rusqlite::Result<OrderView> {
         if matches!(tif, Some(1) | Some(2)) {
             kill = refund_due;
         }
-        // Every part of the view a hostile state could make panic is guarded: an order view answers, never 500 (R7, 10).
+        // Every part of the view a hostile state could make panic is guarded: an order view answers, never 500.
         auction = crate::indexer::processor::guarded(|| auction_of(s, d, ctx.node_daa)).flatten();
         quote = auction.as_ref().map(|a| a.current_price.clone());
         repeat = crate::indexer::processor::guarded(|| repeat_of(s)).flatten();
@@ -2970,7 +2970,7 @@ pub struct CustodyView {
 
 fn live_token_utxos(conn: &Connection, ctx: &ReadCtx, owner: &Hash32, role: &str, limit: usize) -> DbResult<Vec<TokenUtxoView>> {
     // The role is written into the statement, so that the partial index of the live strays
-    // (`token_utxos_strays_live`, R3C2-1) is used: a bound role could be any role. The roles are
+    // (`token_utxos_strays_live`, finding R3C2-1) is used: a bound role could be any role. The roles are
     // this crate's constants.
     debug_assert!(role.bytes().all(|b| b.is_ascii_lowercase()), "{role}");
     let sql = format!(
@@ -2993,7 +2993,7 @@ pub const MAX_VIEW_STRAYS: usize = 100;
 
 /// The most `children_total` and `strays_total` of an order view count: past it they say this
 /// number, "this many or more". Both are on the light lane, and anyone can make thousands of
-/// either (R3C2-1).
+/// either (finding R3C2-1).
 pub const VIEW_COUNT_MAX: i64 = 10_000;
 
 /// One order by covenant id, with its exit orders, custody and strays.
@@ -3030,7 +3030,7 @@ pub fn order(conn: &Connection, ctx: &ReadCtx, covenant_id: &Hash32) -> DbResult
     if kids.len() > MAX_VIEW_CHILDREN {
         kids.truncate(MAX_VIEW_CHILDREN);
         v.children_total = Some(conn.query_row(
-            // The index alone, no row lookup (R4C2-1): every child this build books is of a pinned template, and the
+            // The index alone, no row lookup (finding R4C2-1): every child this build books is of a pinned template, and the
             // count is "this many or more" anyway.
             &format!("SELECT COUNT(*) FROM (SELECT 1 FROM orders o INDEXED BY orders_parent_page WHERE o.parent = ?1 LIMIT {VIEW_COUNT_MAX})"),
             [covenant_id.0.to_vec()],
@@ -3161,7 +3161,7 @@ pub const STRAYS_SCAN_MAX: usize = 10_000;
 ///
 /// They are read in the order of `token_utxos_strays_new`, the live strays only. With a maker,
 /// only the newest [`STRAYS_SCAN_MAX`] live strays of all makers are searched: the maker is a
-/// filter on each, and anyone can send strays (R3C2-1 item 7).
+/// filter on each, and anyone can send strays (finding R3C2-1, item 7).
 pub fn strays(conn: &Connection, ctx: &ReadCtx, maker: Option<&[u8]>, limit: usize) -> DbResult<Vec<StrayView>> {
     let floor: Option<i64> = match maker {
         Some(_) => conn
@@ -3285,7 +3285,7 @@ fn status_count(conn: &Connection, statuses: &[&str]) -> DbResult<Option<i64>> {
 /// token, `orders_maker_genesis` for a maker, and `orders_genesis_page` otherwise. A status
 /// filter whose orders are few (`active`, `open`, `partial`: the live set) reads those orders
 /// instead and sorts them. Both give the same rows in the same order.
-/// The indexes a history-order read of a maker's orders of one token walks, as base and as quote (R8C2b-1): both
+/// The indexes a history-order read of a maker's orders of one token walks, as base and as quote (finding R8C2b-1): both
 /// filters in one index, so the read and its probe walk only the rows of both. Empty without a maker or a token.
 fn maker_token_indexes(f: &OrderFilter) -> (&'static str, &'static str) {
     if f.maker.is_some() && f.token.is_some() {
@@ -3338,12 +3338,12 @@ pub fn orders(
             conds.push(format!("{col} = ?{}", args.len()));
         }
     }
-    // A status read in history order reads at most `ORDERS_SCAN_MAX` orders of the history from the cursor (R6C2b-2):
+    // A status read in history order reads at most `ORDERS_SCAN_MAX` orders of the history from the cursor:
     // many recent orders of other statuses in front of an old common status would otherwise be read until a page of
     // it is found. A page the budget ends carries the cursor of the point it reached, as `holdings` does.
     let scan_end: Option<(i64, Vec<u8>)> = if f.status.is_some() && !by_status {
-        // The probe walks the rows the read walks, by the same filters and index order (R7C2b-2): the maker, the token
-        // (as base or as quote) and the cursor; every template, so retired ones count too (R7C2b-I2).
+        // The probe walks the rows the read walks, by the same filters and index order (finding R7C2b-2): the maker, the token
+        // (as base or as quote) and the cursor; every template, so retired ones count too.
         let mut bconds: Vec<String> = vec!["1".into()];
         let mut bargs: Vec<SqlValue> = vec![];
         if let Some(m) = &f.maker {
@@ -3409,7 +3409,7 @@ pub fn orders(
             )])
         ),
         // One index-ordered read per column, merged. A pair order of A / A is read once, from the
-        // first. With a maker too, each read walks the maker's orders of that token only (R8C2b-1).
+        // first. With a maker too, each read walks the maker's orders of that token only (finding R8C2b-1).
         Some(n) => {
             let (by_t, by_q) = maker_token_indexes(f);
             let from = "FROM orders o LEFT JOIN";
@@ -3892,7 +3892,7 @@ pub fn holdings(
     // With an owner and a token the token is a filter on the owner's rows, and an owner may hold
     // any number of other tokens. So a page reads at most `HOLDINGS_SCAN_MAX` of the owner's rows:
     // it ends at the block of the next one, and a short page then carries the cursor of that point
-    // (R3C2-1 item 6, R4C2-1). The rows of one block are read whole.
+    // (findings R3C2-1, item 6, and R4C2-1). The rows of one block are read whole.
     let scan_end = match (&f.owner, &f.token) {
         (Some(o), Some(_)) => {
             let (index, live) = if f.include_spent {
@@ -3901,7 +3901,7 @@ pub fn holdings(
                 ("token_holdings_live_owner", " AND spent_block IS NULL")
             };
             // The budget counts from the block after a cursor that ends one (a short page's), so a
-            // block of more rows than the budget is passed, never read again (R5C2-2).
+            // block of more rows than the budget is passed, never read again.
             let from = match cursor.as_ref() {
                 None => i64::MIN,
                 Some((b, t, i)) if *i == i64::MAX && t.len() == 32 && t.iter().all(|x| *x == 0xff) => b.saturating_add(1),
@@ -4028,7 +4028,7 @@ pub fn parse_amount_cursor(s: &str) -> Option<(i64, Vec<u8>, i64)> {
 }
 
 /// `GET /v1/token-utxos?owner=&token=&order=amount`: the owner's live holdings of one token, the largest amount first,
-/// then by transaction and output (R9T-1). Keyset paged on (amount, txid, index): each page is at most two ranges of
+/// then by transaction and output (finding R9T-1). Keyset paged on (amount, txid, index): each page is at most two ranges of
 /// `token_holdings_live_amount` (the rest of the cursor's amount, then the smaller amounts), `limit + 1` entries each,
 /// whatever dust anyone sent to the owner or its other tokens.
 pub fn holdings_by_amount(

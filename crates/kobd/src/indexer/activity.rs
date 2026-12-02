@@ -124,7 +124,7 @@ pub struct ActivityView {
     /// Fills recorded without a funding script are not counted.
     pub executors: i64,
     /// `traders` or `executors` of a range reached [`ACTORS_COUNT_MAX`] and stopped there (at least that many). Absent
-    /// when both are exact; an all-time count is always exact (R8C2b-4).
+    /// when both are exact; an all-time count is always exact.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub actors_truncated: bool,
     /// Deprecated alias of `tips_paid`, as a string in sompi.
@@ -198,7 +198,7 @@ pub fn activity(conn: &Connection, since: Option<i64>) -> DbResult<ActivityView>
         // `create` event, and pruned ones.
         orders = conn.query_row("SELECT COALESCE((SELECT n FROM counters WHERE name = 'orders_all'), 0)", [], |r| r.get(0))?;
     }
-    // One row, kept by triggers (`db::ensure_kas_locked`, R7C2b-3).
+    // One row, kept by triggers (`db::ensure_kas_locked`).
     let locked: i64 = conn.query_row("SELECT COALESCE((SELECT n FROM counters WHERE name = 'kas_locked'), 0)", [], |r| r.get(0))?;
     Ok(ActivityView {
         since,
@@ -277,7 +277,7 @@ fn buckets_from(conn: &Connection, from: i64) -> DbResult<Sums> {
     Ok(s)
 }
 
-/// Most actors of a kind a range's count reads (R8C2b-4): a range with more says `actors_truncated`, at about 4·10^5 VM steps
+/// Most actors of a kind a range's count reads: a range with more says `actors_truncated`, at about 4·10^5 VM steps
 /// for both kinds, far below the read budget.
 pub const ACTORS_COUNT_MAX: i64 = 50_000;
 

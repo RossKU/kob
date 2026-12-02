@@ -69,7 +69,10 @@ All languages:
    Example: `// The carrier is order state. Changing this default re-versions nothing.`
 3. **Describe the code as it is.** Leave out dates, audit or test-run ids, people and history such as "was", "no longer" or "since v2".
    They belong in the commit body and in the reports and audit documents.
-   Example: write `// 5 s.`, not `// 5 s, founder 2026-09-30`.
+   Example: write `// 5 s.`, not `// 5 s, decided 2026-09-30`.
+   A comment or a test name may end with `(finding R10D-1)`, which is a row of the findings table in
+   `docs/security/REVIEW-2026-11-23.md`, and `(audit finding M-2)` is a row of "Fixed findings of the product-readiness
+   audit" in `docs/ops/executor.md`. Such an id is never the subject of a comment.
 4. **Say why, not what.** Delete a comment that restates the next line. Move a rationale of more than about 6 lines to `docs/spec`
    and link to it from the comment.
    Example: `// Measurements: docs/spec/matcher.md, "Measured costs".`

@@ -102,7 +102,7 @@ test.describe('sweep strays in place', () => {
   test('a cancel that would abandon strays offers "Sweep first": the sweep takes them, then the cancel', async ({ appPage: page, mock, wallet }) => {
     const [id] = await seedOrders(mock, [{ side: 'ask', price: 2_700_000, tokens: 1 }]);
     // the 8/8 program: the custody and 7 strays fit one cancel, the eighth stray would be abandoned
-    // 2..9 tokens: none is a twin of the 1-token custody, which a sweep leaves (R8FX-1)
+    // 2..9 tokens: none is a twin of the 1-token custody, which a sweep leaves (finding R8FX-1)
     for (let k = 1; k <= 8; k++) await mock.stray(id!, BigInt(k + 1) * TOKEN);
     await openOrders(page, mock);
     await page.getByTestId(`order-cancel-${id}`).click();

@@ -45,7 +45,7 @@ export function addressOfXOnly(xOnlyHex, network) {
 /**
  * A few JSON wRPC calls on one connection: `fn(call)` gets `call(method, params)`. A node that
  * does not answer within `timeoutMs`, closes the socket or sends a frame that is not JSON fails
- * every pending call, so the caller (and the write queue behind it) goes on (R3T-4).
+ * every pending call, so the caller (and the write queue behind it) goes on.
  */
 export async function withNode(url, fn, timeoutMs = 20_000) {
   const shown = url.replace(/\/\/[^@/]*@/, '//');

@@ -1,5 +1,5 @@
-// Every order template hash the deployment records ever listed, and what this build does with it
-// (audit 2026-11-23 A3-2): crates/kob-protocol/data/retired/record-history.tsv.
+// Every order template hash the deployment records ever listed, and what this build does with it:
+// crates/kob-protocol/data/retired/record-history.tsv.
 //
 //   node scripts/record-history.mjs          rewrite the file from `git log` of contracts/deploy/*/deployment.json
 //

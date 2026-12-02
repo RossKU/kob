@@ -521,7 +521,7 @@ async fn nothing_is_planned_until_the_indexer_has_caught_up() {
     let rep = step_ok(r.step().await);
     assert!(rep.not_ready.as_deref().is_some_and(|w| w.contains("catching_up") && w.contains("500 DAA")), "{rep:?}");
     assert!(rep.built.is_empty() && node.submitted() == 0);
-    // caught up (the cursor block's verified time recent, R8C1-L4): the crossing is matched
+    // caught up (the cursor block's verified time recent): the crossing is matched
     health.update(|h| {
         h.state = FollowerState::Following;
         h.node_daa = Some(c.daa());
@@ -564,7 +564,7 @@ async fn the_runner_plans_within_the_lag_tolerance_and_stops_beyond_it() {
         h.node_daa = Some(c.daa());
         h.cursor_hash = Some(c.hs.node.tip());
         h.cursor_daa = c.daa() - 301;
-        // the cursor block 31 s old by its verified time: beyond the 30 s (R8C1-L4)
+        // the cursor block 31 s old by its verified time: beyond the 30 s
         h.cursor_time_unix_ms = Some(wall_ms() - 31_000);
     });
     let rep = step_ok(r.step().await);

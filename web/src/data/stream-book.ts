@@ -251,7 +251,7 @@ export function orderViewOf(e: StreamEntry, ctx: ListingContext): OrderView {
   })();
   const filled = e.firstAmount !== null && d.amountLeft !== null && d.amountLeft < e.firstAmount ? e.firstAmount - d.amountLeft : 0n;
   const daa = Number(snap.order.blockDaaScore ?? 0);
-  // What the book shows of it now, by the listing rule (R4B-I5).
+  // What the book shows of it now, by the listing rule.
   const listed = listingOf(e, ctx) !== null;
   const expired = (d.expiryDaa > 0n && ctx.daa >= d.expiryDaa) || (snap.deadline !== null && snap.deadline <= ctx.nowUnix);
   return {
@@ -265,7 +265,7 @@ export function orderViewOf(e: StreamEntry, ctx: ListingContext): OrderView {
     current: { txid: snap.order.transactionId, index: snap.order.index, value: snap.order.amount }, state_known: true, state: st as AnyState, current_daa: daa,
     deadline: s64(snap.deadline), refund_due_daa: null, quote: d.price.toString(),
     custody: snap.custody ? { expected_amount: snap.custody.state.amount, utxo: tokenUtxoView(snap.custody, snap.covenantId, 'custody'), ok: true } : { expected_amount: null, utxo: null, ok: d.side === 'buy' },
-    // the stream book reads no strays: an ending cancel says they could not be checked (R9B-L3)
+    // the stream book reads no strays: an ending cancel says they could not be checked
     strays: [], strays_unread: true, last_block: 0, last_daa: daa, confirmations: null, settled: false, expired,
     // A Collected bid that has bought: its bought-custody, which a taker's fill spends.
     ...(snap.boughtCustody ? { bought_custody: { expected_amount: snap.boughtCustody.state.amount, utxo: tokenUtxoView(snap.boughtCustody, snap.covenantId, 'bought'), ok: true } } : {}),
@@ -433,8 +433,8 @@ export class StreamBook {
     if (this.items.size <= this.max) return;
     // Each entry's price per base unit, and the best of its market's side among the entries the
     // book would list. An entry it would never list (expired, dust, another template...) goes
-    // first and sets no best, so junk at an absurd price cannot push a market's honest orders out
-    // (R4B-L1). An entry still waiting for the node is judged by its terms.
+    // first and sets no best, so junk at an absurd price cannot push a market's honest orders out.
+    // An entry still waiting for the node is judged by its terms.
     const ctx = this.listing?.() ?? null;
     const facts = new Map<StreamEntry, { token: Hex; sell: boolean; p: number; listable: boolean }>();
     const best = new Map<string, number>();

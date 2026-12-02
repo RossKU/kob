@@ -131,7 +131,7 @@ function assertHex(what: string, v: string): string {
 
 /**
  * An order list of `allOrders`. `truncated`: it stopped at its page bound with more pages left
- * (R7B-L3, R7C2b-2, R7C2b-4).
+ * (finding R7C2b-2).
  */
 export type OrderList = OrderView[] & { truncated?: boolean };
 
@@ -378,7 +378,7 @@ export interface HttpIndexerOptions {
 export const INDEXER_MAX_IN_FLIGHT = 6;
 /**
  * The same over `http:`, which a browser speaks only as HTTP/1.1, with about six sockets per host:
- * one stays free for the health probe, which skips this queue but not the browser's (R6B-I3).
+ * one stays free for the health probe, which skips this queue but not the browser's.
  * Over `https:` the protocol is not known to the page; it is HTTP/2 behind the public CDN.
  */
 export const INDEXER_MAX_IN_FLIGHT_HTTP1 = 5;
@@ -388,8 +388,8 @@ export const OVERLOADED_RETRIES = 3;
 const cancelled = () => new IndexerError('aborted', 0, 'aborted', 'The request was cancelled.');
 
 /**
- * A limit of requests in flight, with one FIFO per priority: `high`, then unmarked, then `low`
- * (R6B-L1). A waiter whose signal aborts leaves its queue at once.
+ * A limit of requests in flight, with one FIFO per priority: `high`, then unmarked, then `low`.
+ * A waiter whose signal aborts leaves its queue at once.
  */
 class InFlightLimit {
   private open = 0;
@@ -559,7 +559,7 @@ export class HttpIndexer implements IndexerApi {
         continue;
       }
       // kobd's per-second read budget (read_budget) refuses the same computation again: a retry a
-      // second later only spends another budget (R8B-I2).
+      // second later only spends another budget.
       const retryable = !overloaded && errorCodeOf(body) !== 'read_budget' && (res.status === 429 || (res.status === 503 && retryAfter !== undefined));
       if (retryable && retries < this.maxRetries) {
         const wait = Math.min(this.maxBackoffMs, retryAfter !== undefined ? retryAfter * 1000 : 500 * 2 ** retries);

@@ -3,7 +3,7 @@
 //! Run it from the source tree: `cargo run -p kob-cli --bin kob-maint -- add-program ...`.
 
 // The prints of `kob`: every line through the one sanitiser (`text::clean_out`). This binary prints
-// what it derives from an artifact or redeem file and the errors of reading it (R8FX-3).
+// what it derives from an artifact or redeem file and the errors of reading it.
 macro_rules! println {
     () => { $crate::text::emit(false, true, "") };
     ($($t:tt)*) => { $crate::text::emit(false, true, &::std::format!($($t)*)) };

@@ -48,7 +48,7 @@
 //!   verify against that entry, so the payer of a transaction (`indexer::record::payer_of`) and the
 //!   amount of that input are the real ones ([`check_merged_block`]). An entry of another kind is
 //!   taken as given and names no payer: an honest P2SH spend can have that signature script
-//!   (R2C-H1). The node's entry is
+//!   (finding R2C-H1). The node's entry is
 //!   still read, unchecked, for the trigger evidence of untracked inputs (display only), for the
 //!   amounts of other inputs when the store cannot resolve them (the network fee in the
 //!   statistics), and for the covenant id of an authorising input, which only names the reason a
@@ -128,7 +128,7 @@ pub enum ProofError {
     /// can no longer prove it. Asking again does not help.
     TooDeep(String),
     /// A proof, block or header served for the batch fails on its own. The node behind the origin
-    /// served it and is the one blamed, whichever node served the batch (K-M2).
+    /// served it and is the one blamed, whichever node served the batch.
     BadProof(Origin, String),
 }
 
@@ -313,7 +313,7 @@ pub struct ChainProofStatus {
     pub cpu_us_per_block: f64,
     /// Headers the floor's median is taken over now. 0 means the fixed network minimum only.
     pub floor_headers: usize,
-    /// Lane proofs the node answered, at the anchor and at a piece's end (R9C1-H1). While a lane-heavy window is
+    /// Lane proofs the node answered, at the anchor and at a piece's end (finding R9C1-H1). While a lane-heavy window is
     /// proven, this rises although the cursor waits: that is lane load, not a slow node (`docs/ops/executor.md`).
     pub lane_proofs_answered: u64,
     /// Lane-proof calls that failed or timed out. A period with one is not excused by the proofs answered.
@@ -376,12 +376,12 @@ pub fn is_p2pk(spk: &[u8]) -> bool {
 /// copy of `t`) against their signatures.
 ///
 /// No hash covers those entries, and they decide who paid for a fill (`record::payer_of`), which
-/// decides what counts as a self-trade (C-M2). The signature hash of an input covers its own spent
+/// decides what counts as a self-trade (finding C-M2). The signature hash of an input covers its own spent
 /// script and amount, so an input whose signature script is a lone signature
 /// ([`lone_signature`]) and whose entry the node gives as P2PK must verify against that entry in
 /// the script engine. A node that names another key or amount is refused.
 ///
-/// An entry of another kind is not refused (R2C-H1). The spend of a P2SH output whose redeem
+/// An entry of another kind is not refused (finding R2C-H1). The spend of a P2SH output whose redeem
 /// script is 65 bytes long has exactly this signature script, and the chain accepts it; its
 /// redeem script may need chain context (a sequencing commitment, covenant outputs) this checker
 /// does not have, so a failure here would blame an honest node. Such an entry names no payer
@@ -444,13 +444,13 @@ pub const FLOOR_SEED_MAX_DAA: u64 = 36_000;
 /// The `meta` key the floor's targets are stored under.
 pub const FLOOR_META_KEY: &str = "chain_proof_floor";
 
-/// Lane tips kept between batches, at most (R8C1-H1). A batch keeps every lane it needs, whatever
+/// Lane tips kept between batches, at most (finding R8C1-H1). A batch keeps every lane it needs, whatever
 /// their number: this bounds only what is remembered after it. A lane left out is proven again at
 /// the anchor when it shows up. The lanes of the batch just proven are kept first, then the most
 /// recently active.
 pub const KEEP_LANES: usize = 4_096;
 
-/// The lanes one batch of more than one chain block may need, at most (R8C1-H1). A window that
+/// The lanes one batch of more than one chain block may need, at most (finding R8C1-H1). A window that
 /// needs more is proven and applied in pieces: its longest prefix of chain blocks within this
 /// bound, at least one chain block ([`Plan::lane_prefix`]). One chain block is always proven
 /// whole: consensus bounds its lanes ([`chain_block_lane_bound`]). It is kobd's own bound, never a
@@ -662,7 +662,7 @@ impl ChainProof {
         let mut targets = Vec::with_capacity(n);
         let mut blocks = Vec::with_capacity(n);
         let mut lanes: Vec<Hash> = vec![native_lane()];
-        // A set beside the ordered list: a window may touch thousands of lanes (R9C1-L1).
+        // A set beside the ordered list: a window may touch thousands of lanes.
         let mut seen_lanes: std::collections::HashSet<Hash> = std::collections::HashSet::from([native_lane()]);
         let coinbase = SUBNETWORK_ID_COINBASE.as_bytes();
         let mut prev: Option<Header> = None;
@@ -705,7 +705,7 @@ impl ChainProof {
                 if &sub == coinbase {
                     // Not proven, so it must carry nothing KOB reads: no inputs, no covenant outputs. Its payload is
                     // consensus's (the blue score first), may start with any bytes, and KOB never reads a coinbase
-                    // (`indexer::record::is_coinbase`, R9C1-M1).
+                    // (`indexer::record::is_coinbase`, finding R9C1-M1).
                     if !t.inputs.is_empty() || t.outputs.iter().any(|o| o.covenant.is_some()) {
                         return refuse(format!("coinbase-lane transaction {id} has inputs or covenant outputs"));
                     }
@@ -774,7 +774,7 @@ impl ChainProof {
             lane_proof_gives(a.accepted_id_merkle_root, lane, claimed, p).map_err(|e| ProofError::BadProof(from, e))?;
         }
         self.status.lane_proofs_total += 1;
-        // Never evicted here: the batch being proven may need every lane it learns (R8C1-H1).
+        // Never evicted here: the batch being proven may need every lane it learns (finding R8C1-H1).
         // What is kept between batches is trimmed in `finish`.
         self.lanes.insert(lane, claimed);
         Ok(())
@@ -788,7 +788,7 @@ impl ChainProof {
         };
         let mut tips: HashMap<Hash, Option<LaneTip>> = HashMap::new();
         for lane in &plan.lanes {
-            // kobd's own bookkeeping, never the node's fault: the lane is proven again (R8C1-H1).
+            // kobd's own bookkeeping, never the node's fault: the lane is proven again (finding R8C1-H1).
             let Some(t) = self.lanes.get(lane) else {
                 return Err(ProofError::Unavailable(format!("lane {lane} is not known at the anchor yet")));
             };
@@ -949,7 +949,7 @@ impl<S: crate::rpc::ChainSource> HeaderSource for S {
 /// block of its merge set lies inside the merge set, at most `mergeset_size_limit` blocks (248 at
 /// 10 BPS); the walk may also follow dead ends of more blue work, so it may fetch four times that.
 /// Reaching the bound is kobd's own limit: the batch waits (`Unavailable`), never refused and never
-/// the node's fault (R8C1-H1 (d)).
+/// the node's fault (finding R8C1-H1, item d).
 pub const MERGESET_WALK_MAX: usize = 1_024;
 
 /// Proves that the merged block `merged` (its header checked against its hash) is in the merge set
@@ -965,8 +965,8 @@ pub async fn check_merged_into<H: HeaderSource>(chain: &Header, merged: &Header,
 }
 
 /// Where a walk of [`check_merged_into_from`] stands: the headers seen and the next level to fetch. Kept by the caller
-/// across attempts, so that a walk longer than one attempt's [`MERGESET_WALK_MAX`] headers goes on where it stopped
-/// (R9C1-L3): the walk is bounded only by the chain block's past above the merged block's blue work, which consensus
+/// across attempts, so that a walk longer than one attempt's [`MERGESET_WALK_MAX`] headers goes on where it stopped:
+/// the walk is bounded only by the chain block's past above the merged block's blue work, which consensus
 /// bounds by its merge depth, never by a constant of kobd's.
 #[derive(Debug, Default, Clone)]
 pub struct MergeWalk {
@@ -1335,8 +1335,8 @@ pub(crate) mod tests {
         (fx, raw)
     }
 
-    /// R8C1-H1: a batch is proven whatever number of lanes it needs: 65 (one more than the 64 lanes kept before), 200,
-    /// and the most one chain block can need by consensus. Before, learning the 65th lane evicted one the batch needed,
+    /// A batch is proven whatever number of lanes it needs: 65 (one more than the 64 lanes kept before), 200,
+    /// and the most one chain block can need by consensus (finding R8C1-H1). Before, learning the 65th lane evicted one the batch needed,
     /// and the batch was refused ("not known at the anchor") on every node, for ever.
     #[test]
     fn a_batch_needing_more_lanes_than_were_kept_is_proven() {
@@ -1349,8 +1349,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// R8C1-H1: what is kept between batches is bounded ([`KEEP_LANES`]) and a batch of more is kept whole; the prefix
-    /// within [`MAX_BATCH_LANES`] is at least one chain block; the consensus bound of one chain block is 12,401 lanes.
+    /// What is kept between batches is bounded ([`KEEP_LANES`]) and a batch of more is kept whole; the prefix
+    /// within [`MAX_BATCH_LANES`] is at least one chain block; the consensus bound of one chain block is 12,401 lanes (finding R8C1-H1).
     #[test]
     fn kept_lanes_are_bounded_and_a_window_splits_by_lanes() {
         assert_eq!(chain_block_lane_bound("mainnet"), 12_401);
@@ -1405,8 +1405,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// R9C1-M1: a coinbase's payload is the block's blue score first (little-endian), so at blue score 826,429,259 it
-    /// starts with `KOB1`. Such a real coinbase is proven (KOB never reads a coinbase, `indexer::record::is_coinbase`).
+    /// A coinbase's payload is the block's blue score first (little-endian), so at blue score 826,429,259 it
+    /// starts with `KOB1` (finding R9C1-M1). Such a real coinbase is proven (KOB never reads a coinbase, `indexer::record::is_coinbase`).
     /// Before, the coinbase-lane rule refused it, and every kobd stopped at that chain block.
     #[test]
     fn a_real_coinbase_at_the_kob1_blue_score_is_proven() {
@@ -1466,10 +1466,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// C-M2: a P2PK spent output a node attaches to an input signed by a lone signature must be the
-    /// script and amount the signature verifies against. The real entries of the recorded batches
+    /// A P2PK spent output a node attaches to an input signed by a lone signature must be the
+    /// script and amount the signature verifies against (finding C-M2). The real entries of the recorded batches
     /// pass; another key or another amount is refused, and passes once the check is left out. A
-    /// script of another kind passes (R2C-H1) and names no payer.
+    /// script of another kind passes (finding R2C-H1) and names no payer.
     #[test]
     fn the_spent_outputs_of_signed_inputs_are_checked_against_their_signatures() {
         for fx in both() {
@@ -1508,8 +1508,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// R2C-H1: an honest spend of a P2SH output whose redeem script is 65 bytes long has a
-    /// signature script of one 65-byte push, the shape of a P2PK spend. The chain accepts it, so it
+    /// An honest spend of a P2SH output whose redeem script is 65 bytes long has a
+    /// signature script of one 65-byte push, the shape of a P2PK spend (finding R2C-H1). The chain accepts it, so it
     /// must pass, whatever its redeem script needs to run (here one that verifies on chain, and one
     /// that reads chain context the checker does not have). A real P2PK input whose entry is swapped
     /// for another key is still refused.
@@ -1556,7 +1556,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// K-H2: the node rewrites a signature script in the batch and serves a block of its own that
+    /// The node rewrites a signature script in the batch and serves a block of its own that
     /// holds the rewritten transaction, with a correct Merkle root and hash. Mined at the floor
     /// (on TN10 for real; on mainnet with the proof of work left out), it passes every check of
     /// the block itself. It is in no merge set of a proven chain block, so it is refused. The real
@@ -1642,7 +1642,7 @@ pub(crate) mod tests {
         refused(check_merged_into(&chain, &m, &lying).await.map(|_| ()), "does not hash");
     }
 
-    /// K-M2: the right node is blamed. A lane proof that does not give the header's commitment is
+    /// The right node is blamed. A lane proof that does not give the header's commitment is
     /// its server's fault, whoever served the batch. A valid proof that the batch's transactions
     /// contradict is the batch's.
     #[test]
@@ -1687,7 +1687,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// K-M3: the floor's targets survive a restart. Stored after a batch and read back, they hold
+    /// The floor's targets survive a restart. Stored after a batch and read back, they hold
     /// a header at the floor of the run before, where a fresh checker takes the fixed minimum.
     /// Stored targets far from the cursor, or garbled, are not used.
     #[test]

@@ -46,7 +46,7 @@ pub fn note(node: &str, fee_rate: Option<u64>, priority_fee: bool) -> Option<Str
 /// What `getFeeEstimate` answers, or none when no node answers in time.
 ///
 /// The default pair: both nodes are asked (one small call each) and the answer with the LOWER
-/// reference rate is kept, so one node cannot raise the fee ceiling (R9FC-2); the absolute
+/// reference rate is kept, so one node cannot raise the fee ceiling; the absolute
 /// ceiling (`feecap::FEE_ABSOLUTE_MAX`, `--max-fee`) bounds it whatever both say. A node the user
 /// names is asked alone.
 pub fn answer(node: &str) -> Option<Value> {

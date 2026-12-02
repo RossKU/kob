@@ -916,7 +916,7 @@ pub struct BuiltTx {
     pub covenants: Vec<NewCovenant>,
     /// The token outputs a batch builder made for the taker (the operator of an executor): one per token of which it
     /// receives a net amount, as indices into `tx.outputs`. A caller that accounts for its own token carriers reads
-    /// them here, from the transaction that is signed, instead of predicting them (R9FD2-2). In-process only: not
+    /// them here, from the transaction that is signed, instead of predicting them. In-process only: not
     /// part of the JSON.
     #[serde(skip)]
     pub taker_token_outputs: Vec<u32>,
@@ -1007,8 +1007,8 @@ pub fn pubkey_of(secret_key: &[u8; 32]) -> Result<[u8; 32]> {
 
 /// Signs every request of a built transaction with local keys (x-only pubkey -> secret key).
 pub fn sign_locally(built: &BuiltTx, keys: &BTreeMap<[u8; 32], [u8; 32]>) -> Result<Vec<InputSignature>> {
-    // The digest is recomputed from the transaction it signs, never taken from the request on trust
-    // (R8F1c-4): a request whose stored digest is another transaction's is refused before a
+    // The digest is recomputed from the transaction it signs, never taken from the request on trust:
+    // a request whose stored digest is another transaction's is refused before a
     // signature exists.
     let (tx, entries) = built.tx.to_tx()?;
     built
@@ -1541,14 +1541,14 @@ impl Draft {
     ///
     /// **The change contract.** A change that would put the transaction over a block mass limit is
     /// left out and becomes fee: the builder does not refuse it. So a caller MUST bound the fee it
-    /// accepts before anything is signed; every in-tree caller does (R8F1c-1, an accepted Low):
+    /// accepts before anything is signed; every in-tree caller does (an accepted risk):
     ///
     /// | Caller | Bound |
     /// |---|---|
-    /// | `kob`, every signing command | `kob-cli/src/feecap.rs` `Ceiling::violation`: an absolute ceiling no node can raise (`FEE_ABSOLUTE_MAX`, 0.5 KAS, or `--max-fee`), and 4x the lower of the two nodes' estimates (R9FC-2); applied by `violation_of` in `trade/flow.rs:80`, `recover.rs:980`, `trade/merge.rs:336`, `token.rs:783`, `token_lock.rs:381`, `:561` |
+    /// | `kob`, every signing command | `kob-cli/src/feecap.rs` `Ceiling::violation`: an absolute ceiling no node can raise (`FEE_ABSOLUTE_MAX`, 0.5 KAS, or `--max-fee`), and 4x the lower of the two nodes' estimates; applied by `violation_of` in `trade/flow.rs:80`, `recover.rs:980`, `trade/merge.rs:336`, `token.rs:783`, `token_lock.rs:381`, `:561` |
     /// | web app, through kob-wasm | `web/src/kob/decode.ts:89` `FEE_ABSOLUTE_MAX` (0.5 KAS), enforced at `:2058` |
     /// | kobd matcher | its profit gate `kobd/src/matcher/batch.rs:1032`, `:2330` (`min_profit`) and the inventory fee cap `matcher/planner.rs:361` (`max_fee`); and `check_fee_bound` in `matcher/engine.rs` (the cap also holds at the floor rate) |
-    /// | kobd keepers (refund, kill, close, sweep, replace-by-fee) | `kobd/src/fee.rs` `check_fee_bound`, called before signing in `keepers/mod.rs` (every job, at every fee rate; R8FX2-1) |
+    /// | kobd keepers (refund, kill, close, sweep, replace-by-fee) | `kobd/src/fee.rs` `check_fee_bound`, called before signing in `keepers/mod.rs` (every job, at every fee rate; finding R8FX2-1) |
     /// | kobd maintenance, lock release, withdraw | the same `check_fee_bound` in `maintenance.rs`, `keepers/lock_release.rs`, `withdraw.rs` |
     ///
     /// The matcher relies on this: a batch whose change is left out is seen as over the storage
@@ -1713,7 +1713,7 @@ impl Draft {
             let sigscript = plan.sigscript(plan.signer().map(|_| dummy_sig.as_slice()))?;
             inputs.push(TransactionInput::new_with_compute_budget(inp.utxo.outpoint(), sigscript, inp.sequence, *budget_value));
         }
-        // checked: input amounts are the node's and the counterparties' (R8F1c-3)
+        // checked: input amounts are the node's and the counterparties'
         let total_in = entries
             .iter()
             .try_fold(0u64, |a, e| a.checked_add(e.amount))
@@ -1791,7 +1791,7 @@ impl Draft {
                 c = next;
             }
             if !ok {
-                // R9FA-I5: near the double root of c = slack − fee(c) the iteration above converges too slowly to finish
+                // Near the double root of c = slack − fee(c) the iteration above converges too slowly to finish
                 // in 32 steps (with fee ~ b / c it needs about c / n steps at the double root), and the whole slack would
                 // go to the fee although a change fits. The changes that fit (c + fee(c) <= slack) form an interval
                 // around half of `slack − fee_without` (the roots' midpoint), so when that midpoint fits, the largest
@@ -1928,8 +1928,8 @@ impl Draft {
             }
         }
         let tx = TxJson::from_tx(&unsigned, &entries);
-        // R9FB2-1: a bound output that is not a genesis this draft creates continues its authorising input's covenant
-        // id. When that id (the node's word) is the genesis id of the output's group, the output would start a new
+        // A bound output that is not a genesis this draft creates continues its authorising input's covenant
+        // id (finding R9FB2-1). When that id (the node's word) is the genesis id of the output's group, the output would start a new
         // covenant on chain and end the order: refused, for every builder.
         let created: std::collections::BTreeSet<u32> = self.covenants.iter().flat_map(|c| c.outputs.iter().copied()).collect();
         for (o, out) in tx.outputs.iter().enumerate() {
@@ -1963,7 +1963,7 @@ mod tests {
     use super::*;
     use crate::state::TokenState;
 
-    /// R9FA-I5: in priority mode at the floor rate the change fixed point c = slack − fee(c), fee ~ 100 x 10^12 / c,
+    /// In priority mode at the floor rate the change fixed point c = slack − fee(c), fee ~ 100 x 10^12 / c,
     /// has a double root at a slack of 0.2 KAS. Just above it the 32 iterations did not converge and the whole slack went
     /// to the fee (a slack of 0.20 to 0.2025 KAS lost about 0.1 KAS). Now a change is kept from the first slack where one
     /// fits, the fee is the change's own fee to within a sompi or so, and below it no change fits.
@@ -2066,9 +2066,9 @@ mod tests {
         assert_eq!(output_storage_mass(&out(0, true)), u64::MAX);
     }
 
-    /// The change contract of `seal` (R8F1c-1, accepted): a change whose output would put the transaction over the
+    /// The change contract of `seal` (an accepted risk): a change whose output would put the transaction over the
     /// block storage limit is left out and becomes fee, which every caller bounds by its own fee ceiling. A change that
-    /// fits is kept. R8F1c-4: a local signature signs the recomputed digest.
+    /// fits is kept. A local signature signs the recomputed digest.
     #[test]
     fn a_change_that_does_not_fit_becomes_fee_for_the_caller_to_bound() {
         let fee = FeeOptions::default();
@@ -2098,7 +2098,7 @@ mod tests {
         });
         d.add_output(98 * 100_000_000, spk.clone(), None);
         assert!(d.seal(&|_: &str| Ok(1)).unwrap().fee.change_output.is_some());
-        // R8F1c-4: the digest a local signature signs is this transaction's, recomputed; a stored one of another is refused
+        // The digest a local signature signs is this transaction's, recomputed; a stored one of another is refused
         let keys: BTreeMap<[u8; 32], [u8; 32]> = [(key, sk)].into_iter().collect();
         assert_eq!(sign_locally(&b, &keys).unwrap().len(), 1);
         let mut bad = b.clone();

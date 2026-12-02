@@ -329,7 +329,7 @@ pub fn parse_fund(s: &str) -> Result<FundArg, String> {
 pub(crate) const KEY_FLAG_REMOVED: &str = "--key was removed: a key on the command line is visible to other users (ps, shell history); use --key-file PATH or --key-env NAME, or set the environment variable KOB_KEY";
 
 /// The one check that a signing key (64 hex, lower case) does not appear on the command line, for every command that
-/// reads a key: the trading commands, `token create` and `recover` (R9FC-7). A key there is visible to other users.
+/// reads a key: the trading commands, `token create` and `recover`. A key there is visible to other users.
 pub(crate) fn refuse_key_in_argv(hex: &str, argv: &[String]) -> Result<(), String> {
     if argv.iter().any(|a| a.to_ascii_lowercase().contains(hex)) {
         return Err("the signing key appears on the command line: refused (it is visible to other users); keep it in a file or the environment".into());

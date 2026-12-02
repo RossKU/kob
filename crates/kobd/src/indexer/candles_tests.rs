@@ -437,7 +437,7 @@ fn a_rule_rebuild_never_leaves_a_reader_without_the_old_rows() {
     assert!(reader.join().unwrap() > 0);
 }
 
-/// C2-L1: a run of crosses of one maker, each in its own block, is no trade, and must not hide the
+/// A run of crosses of one maker, each in its own block, is no trade, and must not hide the
 /// last real trade behind the look-back of the last price.
 #[test]
 fn crosses_of_one_maker_do_not_hide_the_last_price() {

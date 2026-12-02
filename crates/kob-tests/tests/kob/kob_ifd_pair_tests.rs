@@ -1864,7 +1864,7 @@ fn ev_battery(r: &Run, pa: TemplateId, pb: TemplateId) {
                 r.bad(&e, i);
             }
             // NE27 the evidence UTXO one DAA old with interval -10^12 in its state: a negative interval must not cancel the
-            // UTXO's age (audit 2026-10-29 F1)
+            // UTXO's age (AUDIT-2026-10, section 12)
             {
                 let mut e = base(&format!(
                     "{} {} evidence interval -10^12, its UTXO one DAA old",
@@ -2023,7 +2023,7 @@ fn ev_battery(r: &Run, pa: TemplateId, pb: TemplateId) {
                     set_ev(&mut e, cov(0x94), &ev_token);
                     r.bad(&e, i);
                 }
-                // NE28 the B evidence UTXO one DAA old with interval -10^12 in its state (audit 2026-10-29 F1)
+                // NE28 the B evidence UTXO one DAA old with interval -10^12 in its state (AUDIT-2026-10, section 12)
                 {
                     let mut e = base(&format!("{} B evidence interval -10^12, its UTXO one DAA old", x("NE28")));
                     let i = ein(&e);

@@ -1,6 +1,6 @@
 //! The progress rule (module documentation of `indexer::follower`, *Progress*) on a pair of public nodes (resolver
 //! entries): a network that stops making blocks fails every authority the same way. At test scale (a tolerance of
-//! 400 ms, a period of 1.2 s, on the real clock, with room for a loaded runner: R6F-2), the pair keeps an authority all along, the resolutions stay
+//! 400 ms, a period of 1.2 s, on the real clock, with room for a loaded runner), the pair keeps an authority all along, the resolutions stay
 //! bounded by about one per period, and once blocks come again the cursor is fresh within a
 //! period.
 
@@ -194,7 +194,7 @@ async fn a_halted_network_under_a_public_pair_costs_only_handovers() {
     assert!(took <= Duration::from_millis(1_200 + 400 + 3_000), "fresh {took:?} after blocks came again");
 }
 
-/// R7C1-M2, R7DF-1: a follower on a single mock node for the tests of waits that end in the middle.
+/// A follower on a single mock node for the tests of waits that end in the middle (findings R7C1-M2, R7DF-1).
 fn wait_follower() -> Follower<MockNode> {
     let node = MockNode::new("testnet-10");
     node.push_empty(3);
@@ -219,8 +219,8 @@ fn fail(f: &Follower<MockNode>, on: bool) {
     f.rule().failed = on.then(|| "the test's failed period".to_string());
 }
 
-/// R7C1-M2, R7DF-1: the abort of a step (the rule found the authority failing) inside the wait for the cross-checking
-/// node's copies (`confirm_bodies`) leaves no label behind: the next wait is the authority's time again. Before, the
+/// The abort of a step (the rule found the authority failing) inside the wait for the cross-checking
+/// node's copies (`confirm_bodies`) leaves no label behind: the next wait is the authority's time again (findings R7C1-M2, R7DF-1). Before, the
 /// label stayed on "other" for good, and the authority's period never ran again until a restart.
 #[tokio::test]
 async fn an_abort_inside_the_cross_checking_nodes_copies_leaves_the_next_wait_the_authoritys() {
@@ -234,8 +234,8 @@ async fn an_abort_inside_the_cross_checking_nodes_copies_leaves_the_next_wait_th
     assert!(c >= 350, "after the cross-checking node's wait was given up: {c} ms of 400 charged");
 }
 
-/// R7C1-M2, R7DF-1: the same for the parse of an answer and the local proof check (kobd's own CPU on the blocking
-/// pool): such a wait is now let run to its end, and either way the next wait is the authority's. Before, an abort
+/// The same for the parse of an answer and the local proof check (kobd's own CPU on the blocking
+/// pool): such a wait is now let run to its end, and either way the next wait is the authority's (findings R7C1-M2, R7DF-1). Before, an abort
 /// inside one left the label on "own" for good.
 #[tokio::test]
 async fn an_abort_inside_a_parse_or_a_proof_check_leaves_the_next_wait_the_authoritys() {
@@ -252,7 +252,7 @@ async fn an_abort_inside_a_parse_or_a_proof_check_leaves_the_next_wait_the_autho
     }
 }
 
-/// R7C1-M2: a database task whose wait is dropped (a step given up, a shutdown) leaves no count behind. Before, the
+/// A database task whose wait is dropped (a step given up, a shutdown) leaves no count behind (finding R7C1-M2). Before, the
 /// follower's own work stayed counted for good: no time was the authority's again, and no step could be given up.
 #[tokio::test]
 async fn a_dropped_database_wait_leaves_the_next_wait_the_authoritys() {
@@ -273,7 +273,7 @@ fn at_lag(f: &Follower<MockNode>, lag_ms: u64) {
     *f.cursor_ts.lock().unwrap() = Some((h, f.wall_ms() - lag_ms));
 }
 
-/// R8C1-L2: a deposal by the excursion budget keeps what the budget charged with the stint, so that a node back within
+/// A deposal by the excursion budget keeps what the budget charged with the stint, so that a node back within
 /// the hour comes back with its budget spent. Before, the budget branch cleared the excursions just before the stint was
 /// kept, and the node came back with a full 300 s.
 #[tokio::test]
@@ -301,7 +301,7 @@ async fn a_stint_ended_by_its_budget_keeps_the_budget_spent() {
     assert!(spent >= 300_000, "the stint keeps its spent budget: {spent} ms");
 }
 
-/// R8C1-L1: the 30-minute backstop judges progress, not whose time it was: a period 31 minutes old in which the lag fell
+/// The 30-minute backstop judges progress, not whose time it was: a period 31 minutes old in which the lag fell
 /// by 100 s goes on (a new backstop window), one in which it did not fall by 90 s fails; with no other node to hand over
 /// to it only says so (`failing`, no step given up).
 #[tokio::test]

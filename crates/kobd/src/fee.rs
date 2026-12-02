@@ -197,7 +197,7 @@ impl Default for FeeRates {
 pub static FEE_BOUND_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The fee bound every job of the executor and the keepers is held to, on its built transaction,
-/// before anything is signed (R8FX2-1).
+/// before anything is signed (finding R8FX2-1).
 ///
 /// The builder's fee pass leaves out a change that would put the transaction over a block mass
 /// limit, and that change becomes fee (`kob_protocol::tx::Draft::seal`). So a job is not signed

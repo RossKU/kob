@@ -175,12 +175,12 @@ impl TrustContext {
 /// outputs). Any other KOB1 payload is read from the payload alone, which the transaction id
 /// covers, so it needs no merged block fetched: spam with the magic, or with a record that decodes
 /// (a 12-byte sweep, an order record no output carries), costs the follower nothing more than any
-/// other transaction (C-M4, R2C-M2). An amend or a sweep is read only next to a tracked order
+/// other transaction (findings C-M4, R2C-M2). An amend or a sweep is read only next to a tracked order
 /// input, which matters by its outpoint.
 fn places(t: &crate::rpc::types::Tx) -> bool {
     use kob_protocol::payload::{decode, MAGIC};
     let payload = &t.payload.0;
-    // a coinbase is never read (R9C1-M1); a KOB1 record is read on the native lane only (R9-K)
+    // a coinbase is never read (finding R9C1-M1); a KOB1 record is read on the native lane only (R9-K)
     !super::record::is_coinbase(t)
         && super::record::user_lane(t).is_none()
         && payload.starts_with(MAGIC)
@@ -283,7 +283,7 @@ mod tests {
 
     /// R9-K: a flood of user-lane transactions that spend nothing the store tracks proves no user lane, and neither
     /// a KOB1 placement nor a token output makes a user-lane transaction matter: KOB state is created on the native
-    /// lane only. The lane proofs of R9C1-H1 are thus no longer the attacker's to cause by junk.
+    /// lane only. The lane proofs of finding R9C1-H1 are thus no longer the attacker's to cause by junk.
     #[test]
     fn a_junk_user_lane_flood_proves_no_lane() {
         let conn = tracking(1);
@@ -334,7 +334,7 @@ mod tests {
         assert!(lanes_of(&conn, &[block(again)]).is_empty());
     }
 
-    /// C-M4, R2C-M2: neither the KOB1 magic nor a record that decodes makes a transaction matter.
+    /// Neither the KOB1 magic nor a record that decodes makes a transaction matter (findings C-M4, R2C-M2).
     /// A payload that does not decode, a note, a sweep (no tracked input), an order record on a
     /// transaction whose output does not carry its script, or carries it without a covenant
     /// binding, are read from the payload alone; a placement its output carries matters.

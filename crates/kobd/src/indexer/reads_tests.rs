@@ -624,7 +624,7 @@ fn an_order_view_bounds_its_children() {
     assert!(!order_exists(&conn, &Hash32([0xfe; 32])).unwrap());
 }
 
-/// R2C-M4: every placement on a token asks its proven extension commitment. For a KRON token the
+/// Every placement on a token asks its proven extension commitment (finding R2C-M4). For a KRON token the
 /// seek for its oldest KCC-20 holding found none and read every holding of it, inside the
 /// follower's write transaction. Now the work does not grow with the token's holdings.
 #[test]
@@ -665,8 +665,8 @@ fn the_proven_extension_of_a_kron_token_does_not_read_its_holdings() {
     assert!(many <= few + 10, "{few} steps with 10 holdings, {many} with 5010");
 }
 
-/// R3C2-1: the order view's children and live strays are read in the order of an index that holds only them, so a page
-/// stops at its end: no sort of every child, and no read of every token UTXO the order ever had. Both counts stop at
+/// The order view's children and live strays are read in the order of an index that holds only them, so a page
+/// stops at its end: no sort of every child, and no read of every token UTXO the order ever had (finding R3C2-1). Both counts stop at
 /// `VIEW_COUNT_MAX`.
 #[test]
 fn an_order_view_reads_its_children_and_strays_by_index() {

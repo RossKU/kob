@@ -1,4 +1,4 @@
-//! Security review 2026-11-19 K-L4: `GET /v1/stats/{token}` (`market::stats`) holds one order's
+//! `GET /v1/stats/{token}` (`market::stats`) holds one order's
 //! levels at a time, not every level of every curve of the book. The M4 bound kept the book views
 //! to their best levels; the statistics read the whole side into one sorted list. Here a book of
 //! long curves at distinct prices is read while a counting allocator records the peak.
@@ -82,7 +82,7 @@ async fn the_stats_of_a_book_of_long_curves_hold_one_curve_at_a_time() {
     assert_eq!(warm.open_asks, CURVES * LEVELS as i64, "every remaining level of every curve is counted");
     // one unit of a level (0.005 KAS) pays the maker less than KIP-9 lets the fill's outputs hold: the smallest fill a taker
     // can make of the cheapest curve is its first 5 levels (2,510,000 sompi; 4 pay 2,006,000), at their mean price, which is
-    // its place in the book (R7C2a-2)
+    // its place in the book (finding R7C2a-2)
     assert_eq!(warm.best_ask.as_deref(), Some("502000000"), "the smallest fill of the cheapest curve");
     let base = LIVE.load(SeqCst);
     PEAK.store(base, SeqCst);

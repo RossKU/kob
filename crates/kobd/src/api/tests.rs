@@ -202,7 +202,7 @@ fn ids(v: &Value) -> Vec<String> {
     v.as_array().unwrap().iter().map(|o| o["covenant_id"].as_str().unwrap().to_string()).collect()
 }
 
-/// R3C2-1: `/v1/health` serves the store counters from memory. With the light lane held by a long read, it still answers
+/// `/v1/health` serves the store counters from memory (finding R3C2-1). With the light lane held by a long read, it still answers
 /// at once, with the counters it read last; it never queues behind the lane.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_answers_while_the_light_lane_is_busy() {
@@ -229,7 +229,7 @@ async fn health_answers_while_the_light_lane_is_busy() {
     assert_eq!(s, StatusCode::OK);
     assert!(t0.elapsed() < std::time::Duration::from_secs(1), "{:?}", t0.elapsed());
     assert_eq!(v["counters"]["orders_total"], 7, "the last counters: {v}");
-    // a read of 3 s is past its wall budget (R7, A): it ends refused
+    // a read of 3 s is past its wall budget: it ends refused
     assert!(matches!(busy.await.unwrap(), Err(crate::indexer::db::DbError::ReadBudget)));
 }
 
@@ -269,7 +269,7 @@ async fn health_and_ready() {
     assert_eq!((s, &v["ready"]), (StatusCode::OK, &Value::Bool(true)));
 
     // The node claims to be 2 hours ahead of a current cursor: its claim is shown (`lag_daa`) and
-    // decides nothing (R7B-M1).
+    // decides nothing (finding R7B-M1).
     e.state.health.update(|h| h.node_daa = Some(990 + 2 * 3600 * 10));
     let (s, v) = get(&app, "/v1/health").await;
     assert_eq!((s, &v["ok"], v["lag_daa"].as_u64()), (StatusCode::OK, &Value::Bool(true), Some(2 * 3600 * 10)));
@@ -290,7 +290,7 @@ async fn health_and_ready() {
     let (s, _) = get(&app, "/v1/health/ready").await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
 
-    // Still "following", but no progress for 11 minutes: a hung follower is not ok (C-M1).
+    // Still "following", but no progress for 11 minutes: a hung follower is not ok (finding C-M1).
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     e.state.health.update(|h| {
         h.node_daa = Some(1000);
@@ -523,7 +523,7 @@ async fn the_kas_book_depth_and_stats_read_resting_orders_at_their_current_quote
     assert_eq!(ids(&v["asks"]), vec![h(0x54), h(0x51), h(0x52)]);
     assert_eq!((v["asks"][0]["price"].as_str(), v["asks"][0]["quote"].as_str()), (Some("320000"), Some("290000")));
     assert_eq!(ids(&v["bids"]), vec![h(0x62), h(0x61)]);
-    // R3T-1: what a taker can fill now. The TWAP ask has 10 000 left and a slice of 3 000, as its
+    // What a taker can fill now (finding R3T-1). The TWAP ask has 10 000 left and a slice of 3 000, as its
     // level counts; a plain order can fill all it has left.
     let row = |i: usize| (v["asks"][i]["amount_left"].as_str(), v["asks"][i]["fillable_now"].as_str());
     assert_eq!(row(2), (Some("10000"), Some("3000")), "{v}");
@@ -1966,7 +1966,7 @@ async fn pair_candles_come_from_the_two_kas_series_and_pair_fills_are_volume_onl
     assert_eq!(items[1]["pair_fills"], 1);
     // Errors and an unknown pair.
     assert_eq!(get(&app, &format!("/v1/pairs/{}/{}/candles?interval=7m", h(BASE), h(QUOTE))).await.0, StatusCode::BAD_REQUEST);
-    // a token the store does not know is a 404 at once, before any read (R7C2b-1)
+    // a token the store does not know is a 404 at once, before any read (finding R7C2b-1)
     let (s, v) = get(&app, &format!("/v1/pairs/{}/{}/candles", h(0x55), h(0x56))).await;
     assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
 
@@ -2446,7 +2446,7 @@ async fn the_daily_total_and_the_trusted_proxy_rule_bound_reports() {
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
 }
 
-/// Security review 2026-11-19 K-L2: a flood of reports from many addresses, or of GitHub issues (one runner address each),
+/// A flood of reports from many addresses, or of GitHub issues (one runner address each),
 /// hides a few logos, never every one. The first report of a token still hides it at once.
 #[tokio::test]
 async fn reports_hide_at_most_max_pending_unreviewed_logos_and_github_shares_one_budget() {
@@ -2726,7 +2726,7 @@ async fn creator_locks_are_listed_by_key() {
     let (s, _) = get(&app, "/v1/creator-locks").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
-    // Security review 2026-11-19 K-L5: the locks are read through an index by key, a page at a time, not by a scan of every
+    // The locks are read through an index by key, a page at a time, not by a scan of every
     // declaration. A second locked token, in a later block.
     let plan = launch(3, Some(lock));
     let (prep, gen) = (&plan.prep.tx, &plan.genesis.tx);
@@ -3091,7 +3091,7 @@ fn hold_heavy_lane(pool: &ReadPool, conns: usize, ms: u64) -> Vec<tokio::task::J
         .collect()
 }
 
-/// R4C2-1: requests that wait for a lane hold every request permit of the server. `/v1/health` (and `/ready`,
+/// Requests that wait for a lane hold every request permit of the server (finding R4C2-1). `/v1/health` (and `/ready`,
 /// `/metrics`) still answer, because they take no permit; another read is refused with `503 overloaded`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn health_answers_while_every_request_permit_is_taken() {
@@ -3127,9 +3127,9 @@ async fn health_answers_while_every_request_permit_is_taken() {
     }
 }
 
-/// R4C2-1: a read that waits for its own client's lane permit, held by that client's other reads, waits at most
+/// A read that waits for its own client's lane permit, held by that client's other reads, waits at most
 /// `CLIENT_WAIT` and is refused with `503 overloaded`, to that client only, instead of holding a request permit of the
-/// server until the request times out. Another client is served.
+/// server until the request times out (finding R4C2-1). Another client is served.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_read_waiting_for_its_own_clients_permit_gives_up_after_the_client_wait() {
     let e = env(|c| {
@@ -3150,7 +3150,7 @@ async fn a_read_waiting_for_its_own_clients_permit_gives_up_after_the_client_wai
     assert_eq!(get_from(&app, "/v1/strays", "198.51.100.7", &[]).await.0, StatusCode::OK);
 }
 
-/// R4C2-3: a client whose own heavy reads hold its permits asks for a hot key first. The computation that everyone of that
+/// A client whose own heavy reads hold its permits asks for a hot key first (finding R4C2-3). The computation that everyone of that
 /// key shares does not wait for that client's queue: another client asking for the same URL right after is answered at
 /// once, and the first one is refused after `CLIENT_WAIT`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3180,9 +3180,9 @@ async fn a_busy_client_does_not_hold_up_a_shared_book_key() {
     drop(held);
 }
 
-/// R4C2-1, R5B-L1: the /64s of one IPv6 /48 site share `CLIENT_SITE_IN_FLIGHT` requests in flight and
+/// The /64s of one IPv6 /48 site share `CLIENT_SITE_IN_FLIGHT` requests in flight and
 /// `CLIENT_SITE_QUEUED` waiting for them, so rotating through the free /64s of one allocation does not multiply what it
-/// may hold. Past both a request is refused at once. Another site is not affected.
+/// may hold (findings R4C2-1, R5B-L1). Past both a request is refused at once. Another site is not affected.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_64s_of_one_ipv6_site_share_its_requests_in_flight() {
     use crate::indexer::db::{CLIENT_SITE_IN_FLIGHT, CLIENT_SITE_QUEUED};
@@ -3223,8 +3223,8 @@ async fn the_64s_of_one_ipv6_site_share_its_requests_in_flight() {
     }
 }
 
-/// R5B-L1, R5C2-7: one honest page's burst, 20 reads at once from one client (14 heavy computations of distinct keys and 6 order
-/// views on its single light permit), while the heavy lane is busy with other work for 300 ms: none is refused.
+/// One honest page's burst, 20 reads at once from one client (14 heavy computations of distinct keys and 6 order
+/// views on its single light permit), while the heavy lane is busy with other work for 300 ms: none is refused (finding R5B-L1).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_honest_pages_burst_is_served_whole() {
     let e = env(|c| {
@@ -3234,7 +3234,7 @@ async fn an_honest_pages_burst_is_served_whole() {
     seed_all(&e.w);
     let app = router(e.state.clone());
     let held = hold_heavy_lane(&e.state.pool, 4, 300);
-    // 10 distinct book and depth computations (one per depth step, aggregate and dust flag; R6C2b-I6), not joiners of one
+    // 10 distinct book and depth computations (one per depth step, aggregate and dust flag), not joiners of one
     let mut uris: Vec<String> = [(1, true), (1, false), (30, true), (30, false), (60, true), (60, false), (150, true), (150, false)]
         .map(|(d, a)| format!("/v1/books/{}?depth={d}&aggregate={a}", h(TOKEN)))
         .to_vec();
@@ -3260,8 +3260,8 @@ async fn an_honest_pages_burst_is_served_whole() {
     }
 }
 
-/// R5B-L1: however many requests one client sends, it holds at most `CLIENT_IN_FLIGHT` of the server's request permits;
-/// `CLIENT_QUEUED` more wait without one, and past them it is refused at once. Another client still gets a permit.
+/// However many requests one client sends, it holds at most `CLIENT_IN_FLIGHT` of the server's request permits;
+/// `CLIENT_QUEUED` more wait without one, and past them it is refused at once (finding R5B-L1). Another client still gets a permit.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_client_holds_at_most_its_in_flight_server_permits() {
     use crate::indexer::db::{CLIENT_IN_FLIGHT, CLIENT_QUEUED};
@@ -3295,7 +3295,7 @@ async fn one_client_holds_at_most_its_in_flight_server_permits() {
     }
 }
 
-/// R5C2-6: a book, depth or pair-book read is computed at a fixed step of `depth` and cut: a request for fewer levels gets
+/// A book, depth or pair-book read is computed at a fixed step of `depth` and cut: a request for fewer levels gets
 /// exactly the first levels of a larger one, and the two share one computation.
 #[tokio::test]
 async fn a_book_of_a_small_depth_is_the_head_of_its_step() {
@@ -3313,7 +3313,7 @@ async fn a_book_of_a_small_depth_is_the_head_of_its_step() {
     }
 }
 
-/// R7 (the node's claim): no public answer depends on a DAA score a node only claimed. The books, depth, statistics, a
+/// No public answer depends on a DAA score a node only claimed. The books, depth, statistics, a
 /// pair book and an order view (its `confirmations` and `settled`, a decaying ask's quote now) are the same with the
 /// node's `virtual_daa_score` 10^6 ahead of the store's cursor and 10^6 behind it; the present runs ahead of the cursor
 /// by the wall clock since the cursor block, at most `PRESENT_AHEAD_MAX_SECS` of it.
@@ -3372,7 +3372,7 @@ async fn a_node_claim_ahead_or_behind_changes_no_public_answer() {
     assert_eq!(present_daa(0, Some(now), 10, now), None);
 }
 
-/// R7 (A): every public read runs under the read budget. On an absurd store (10^6 fills of one token, half of them its
+/// Every public read runs under the read budget. On an absurd store (10^6 fills of one token, half of them its
 /// maker's own takes, 10^6 junk orders, 10^6 strays of one order, 10^6 pair fills and 10^6 token events), every public
 /// route answers within its budget: a bounded answer (200, 404) or `503 read_budget`, never an error or a timeout, in
 /// well under the request timeout. With a budget below any real read, every route that reads the store is refused with
@@ -3435,7 +3435,7 @@ async fn every_public_read_ends_at_the_read_budget() {
         params![n, cid(TOKEN)],
     )
     .unwrap();
-    // R9C2b-5: the honest reads over junk aimed at them. The junk orders are the maker's, of the token, and cancelled, so
+    // The honest reads over junk aimed at them. The junk orders are the maker's, of the token, and cancelled, so
     // a status read of them runs in history order (`orders?maker&token&status=cancelled`); and the registry is open, with
     // 30,000 fake open tokens a strict program names (`/v1/tokens` reads its open list at its caps).
     e.w.execute(
@@ -3494,7 +3494,7 @@ async fn every_public_read_ends_at_the_read_budget() {
     ];
     let app = router(e.state.clone());
     // the reads an honest flow needs (a ticket's book and depth, its own orders of the token, one order, the token list, a
-    // pair's orders) answer whatever the junk aimed at their filters (R8C2b-I5): the 10^6 junk orders are the maker's, of
+    // pair's orders) answer whatever the junk aimed at their filters: the 10^6 junk orders are the maker's, of
     // the token
     let honest = |r: &str| {
         r == "/v1/tokens"
@@ -3547,7 +3547,7 @@ async fn every_public_read_ends_at_the_read_budget() {
     assert!(metrics.contains("kob_api_read_budget_refused_total{route=\"/v1/stats/{id}\"}"), "{metrics}");
 }
 
-/// R9 follow-up: `GET /v1/pairs` stays a bare array; a cut scan says so in `x-kob-truncated: 1`, read from the head of the
+/// `GET /v1/pairs` stays a bare array; a cut scan says so in `x-kob-truncated: 1`, read from the head of the
 /// cached body.
 #[test]
 fn the_pair_list_body_splits_into_its_flag_and_its_array() {

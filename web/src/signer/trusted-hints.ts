@@ -20,7 +20,7 @@ export function trustedHints(hints: readonly TokenHint[], rows: readonly Registr
   return hints.map((h) => {
     const r = listed?.get(h.covenantId);
     const inverted = h.inverted ? { inverted: true } : {};
-    // a token the verified table lists takes its row whatever the hint's source (R9FB2-3): a
+    // a token the verified table lists takes its row whatever the hint's source (finding R9FB2-3): a
     // 'declared' or 'program' hint must not give a listed token other decimals
     if (r) return { covenantId: h.covenantId, ticker: r.ticker, decimals: r.decimals, ...inverted };
     if (h.source) return h;

@@ -150,7 +150,7 @@ describe('stop-market', () => {
     const sell = planOk(env, { type: 'oco', side: 'sell', amount: 4_321n, takeProfit: 300_000_000n, stop: 230_000_000n, tip: 7n });
     expect(sell.recovered[0]!.custody!.state.amount).toBe('4321');
     // an OCO may end by its stop: a seller receives at least ceil(4321 x (worst - 7 sompi) / 1000) at
-    // the stop's worst fill, below the take-profit (R8F4-3)
+    // the stop's worst fill, below the take-profit (finding R8F4-3)
     const worst = sell.plan.disclosure!.worstPrice!;
     expect(worst).toBeLessThan(230_000_000n);
     expect(sell.plan.disclosure!.allInPrice).toBe(worst - 7n);

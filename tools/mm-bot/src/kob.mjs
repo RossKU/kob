@@ -35,11 +35,11 @@ export const gtdArg = (ms) => `${new Date(Math.floor(ms / 1000) * 1000).toISOStr
 // Stderr lines that are progress notes, not errors.
 const NOISE = /^dry run: nothing signed/;
 // The CLI's congestion note (relay-fee KOB transactions may wait): not an error, but it goes to
-// the log (R7T-1), through `onNote`.
+// the log (finding R7T-1), through `onNote`.
 const NOTE = /blocks are contended/;
 
 /**
- * True when the CLI's last error line says nothing was sent (R9T-4): a refusal before signing or
+ * True when the CLI's last error line says nothing was sent: a refusal before signing or
  * submitting, or a failed engine validation. A submit error (`error: submit: <the node's text>`)
  * may have been sent whatever the node's text says, so it never counts, as in kob-mcp.
  */
@@ -50,7 +50,7 @@ export function sentNothing(stderr) {
   return /nothing signed|nothing submitted|nothing sent|engine validation failed/i.test(last);
 }
 
-/** A long stderr cut in the middle: the last line, where the CLI says what failed, stays (T-13). */
+/** A long stderr cut in the middle: the last line, where the CLI says what failed, stays. */
 export const cutMiddle = (s, n) => (s.length <= n ? s : `${s.slice(0, Math.floor(n / 4))} .. ${s.slice(s.length - (n - Math.floor(n / 4) - 4))}`);
 
 export class Kob {
@@ -107,7 +107,7 @@ export class Kob {
       if (plan.code !== 0 || errs.length) {
         return { ok: false, error: `plan refused (exit ${plan.code}): ${errs.map((i) => `${i.code} ${i.message}`).join('; ') || plan.stderr || 'no output'}`, doc: plan.json };
       }
-      // A dry run whose answer does not read is no pass (R8T-3): nothing was signed.
+      // A dry run whose answer does not read is no pass: nothing was signed.
       if (!plan.json) return { ok: false, error: `plan unreadable (exit 0, no JSON document): ${plan.stderr || 'no output'}`, doc: null };
       plannedFee = Number(plan.json?.transaction?.fee ?? plan.json?.fee ?? 0);
       planDoc = plan.json;
@@ -128,7 +128,7 @@ export class Kob {
       const links = doc.links.filter((l) => l.status === 'submitted');
       return { ok: true, txid: links.map((l) => l.txid).join(','), txids: links.map((l) => l.txid), fee: Number(doc.fee ?? 0), newIds: [], doc };
     }
-    // Exit 0 with an answer that does not read may have been sent (R8T-3): it counts as sent, its
+    // Exit 0 with an answer that does not read may have been sent: it counts as sent, its
     // outcome unknown, with the dry run's document (the in-flight rules decide).
     if (!doc) return { ok: false, error: `unreadable answer after --yes (exit 0): ${r.stderr || 'no output'}`, doc: planDoc, sentFee: plannedFee || 1 };
     if (doc?.result?.status !== 'submitted') return { ok: false, error: `not submitted: ${r.stderr || 'no result'}`, doc, sentFee };
@@ -140,7 +140,7 @@ export class Kob {
     const r = await this.exec(['balances']);
     if (r.code !== 0 || !r.json?.kas) throw new Error(`kob balances: exit ${r.code}: ${r.stderr}`);
     const rowOf = (row) => ({ free: Number(row?.free ?? 0), inOrders: Number(row?.in_orders ?? 0), freeUtxos: Number(row?.free_utxos ?? 0), decimals: row?.decimals ?? null, freeVerified: row?.free_verified ?? null,
-      // A list an outsider lengthened is read in part: `free` is then at least that (R9T-1).
+      // A list an outsider lengthened is read in part: `free` is then at least that (finding R9T-1).
       freeComplete: row?.free_complete !== false });
     const row = (r.json.tokens ?? []).find((t) => t.token === tokenId);
     return {
@@ -155,7 +155,7 @@ export class Kob {
   /**
    * A GTD limit order: `gtd` is the expiry as a UTC time (gtdArg), null for a 90-day GTC. It names
    * the config's decimals: the CLI needs them for a token whose decimals only the indexer names,
-   * and refuses them when another source names others (R2-T3). `kob replace` reads the order's own
+   * and refuses them when another source names others. `kob replace` reads the order's own
    * scale and takes no --decimals.
    */
   placeArgs(tokenId, side, amountBase, priceSompi, gtd = null) {
@@ -197,7 +197,7 @@ export class Kob {
   }
 
   /**
-   * `kob recover` over a file of the bot's own order records (R2-T1). Each order is looked up on the
+   * `kob recover` over a file of the bot's own order records (finding R2-T1). Each order is looked up on the
    * node at the script its state makes; a partial fill is found only at an amount named by an
    * `--amount-left` hint (one number or a list per id) or reached by the CLI's bounded search. No
    * indexer is read. `cancel` also cancels every live one (--yes, or --dry-run when dry). Returns { ok, orders (the report's entries), error }.

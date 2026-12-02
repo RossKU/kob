@@ -689,7 +689,7 @@ export function OrderTicket(props: OrderTicketProps) {
   // An order or a slice worth less than DUST_LINE_SOMPI to a taker is not shown in the public KAS
   // book (dust-hint.ts). The help of what sets its size says so, and the "?" flashes once when the
   // order entered turns dust. Pair books have no dust range.
-  // The line is half the indexer's own listing minimum when its health names one (R8B-L4).
+  // The line is half the indexer's own listing minimum when its health names one.
   const dustLine = dustLineOf(minOrderValueOf(indexerStatus.health).sompi);
   const dustHelp = quote ? null : t('ticket.help.dust', { min: formatKas(dustLine) });
   const dustFlash = (dustRef.current = nextDustFlash(dustRef.current, !quote && wouldBeDust(built.intent, ctx.scale, dustLine)));
@@ -757,7 +757,7 @@ export function OrderTicket(props: OrderTicketProps) {
       // count from it, never from the clock of the environment on hand. That is the background
       // clock projected to the click when it is fresh, else a read. A node slower than
       // CLOCK_WAIT_MS gives the clock on hand projected to now (review-check.ts `projectClock`).
-      // the verdict on the chain's time (R9FB3-1) follows the judged clock of the environment
+      // the verdict on the chain's time (finding R9FB3-1) follows the judged clock of the environment
       let clock = followWitness(liveClockAt(liveClock.current, clickAt)
         ?? (await reviewClock(() => readClock(services), base.clock, cached ? cached.clockAt : (snapshot()?.clockAt ?? clickAt), { waitMs: CLOCK_WAIT_MS })).clock, base.clock);
       let refsNow = touches.data ?? noRefs();
@@ -1202,7 +1202,7 @@ export function OrderTicket(props: OrderTicketProps) {
       {/* the panel has the height of its row of the page (market.css) and never changes it: the form scrolls inside .tk-scroll, the reason slot and the button are the
           footer, pinned to the bottom of the panel, so nothing that comes or goes in the form moves the button or anything beside or under the ticket */}
       <div class="tk-scroll" data-testid="order-scroll">
-      {/* no visible title row (founder, 2026-11-11: the rows are for the form): the panel's name is a heading for screen readers, the field help's "?" is at the right end of the Buy | Sell row,
+      {/* no visible title row (the rows are for the form): the panel's name is a heading for screen readers, the field help's "?" is at the right end of the Buy | Sell row,
           and the "Calculating..." indicator is an overlay at the right end of the Order type label row, so neither adds a row. The indicator shows only when a plan takes longer than
           PENDING_SHOW_MS (a background re-plan on a tick is over before that and shows nothing) */}
       <h2 class="sr-only">{t('ticket.title')}</h2>

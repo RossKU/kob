@@ -431,7 +431,7 @@ async fn session(mut socket: WebSocket, app: Arc<App>, _guard: WsGuard) {
                 if subs.contains(&Channel::Health) {
                     let s = app.state.health.snapshot();
                     // The present of the public reads (the verified cursor advanced by the wall clock), never the node's
-                    // claimed DAA (R8C2a-I3).
+                    // claimed DAA.
                     let present = app.ctx().node_daa;
                     let f = frame(&Channel::Health, "health", json!({
                         "state": s.state, "cursor_daa": s.cursor_daa, "node_daa": present,

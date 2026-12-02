@@ -460,7 +460,7 @@ fn is_exact_custody(
     let Some((contract, order_token, ext, template, state)) = row else { return Ok(false) };
     // The borrow setting the order's covenant requires of its custody, as the builders check it
     // (`kob_protocol::build::custody_state_ok`): a zero guard, unless the order's template ignores the
-    // guard (a retired one). A guarded look-alike a taker adds ahead of the real custody is a stray (R10D-1).
+    // guard (a retired one). A guarded look-alike a taker adds ahead of the real custody is a stray (finding R10D-1).
     let tolerant = template
         .as_deref()
         .and_then(|h| <[u8; 32]>::try_from(h).ok())
@@ -1113,7 +1113,7 @@ impl Processor {
         let proven_before = conn
             .prepare_cached("SELECT 1 FROM holding_programs WHERE token_id = ?1 AND program = ?2")?
             .exists(params![token_id, program.name()])?;
-        // The first KCC-20 holding proves the token's extension commitment (C2-H1).
+        // The first KCC-20 holding proves the token's extension commitment (finding C2-H1).
         let ext_first =
             matches!(state, kob_protocol::state::TokenState::Kcc20(_)) && super::reads::proven_extension(conn, &token.0)?.is_none();
         conn.prepare_cached(
@@ -1244,7 +1244,7 @@ impl Processor {
     /// the one its first holding just proved.
     ///
     /// They were listed while nothing proved one. A new order is refused as
-    /// `extension_not_proven`, see [`Processor::listing`] (C2-H1). The rows they had are kept in
+    /// `extension_not_proven`, see [`Processor::listing`] (finding C2-H1). The rows they had are kept in
     /// `order_amends`, stamped with the block, so a reorg gives them back exactly
     /// ([`revert_block`]). An order that names no commitment is left alone, and so is a pair
     /// order, whose `ext_id` may be its other token's: its legs are checked at placement.
@@ -1588,7 +1588,7 @@ impl Processor {
         if let Some((mut ia, mut ib)) = pair_listing(state, daa, carrier) {
             ia.proven_tpls = proven_hashes(conn, ia.token_cov_id)?;
             ib.proven_tpls = proven_hashes(conn, ib.token_cov_id)?;
-            // Only a KCC-20 token has an extension commitment to prove (R2C-M4).
+            // Only a KCC-20 token has an extension commitment to prove (finding R2C-M4).
             if ia.family == Some(kob_protocol::family::Family::Kcc20) {
                 ia.proven_ext = proven_ext(conn, ia.token_cov_id)?;
             }
@@ -1632,7 +1632,7 @@ impl Processor {
                 min_fill: Some(terms.min_fill),
                 // A bid has no amount. Its quantity and value are its escrow, the carrier. An if-done
                 // entry is measured on what one fill can take from the KAS it holds, not on the
-                // amount it states (R5A-1).
+                // amount it states (finding R5A-1).
                 amount: match (state.amount_left(), terms.price) {
                     (Some(a), Some(p)) => {
                         let t = guarded(|| super::takeable::kas_takeable(state, carrier.min(i64::MAX as u64) as i64, p))
@@ -1649,7 +1649,7 @@ impl Processor {
                 carrier,
                 keeper_tip: listing_keeper_tip(state, carrier),
                 proven_tpls: proven_hashes(conn, Some(Hash32(state.token_cov_id())))?,
-                // Only a KCC-20 token has an extension commitment to prove (R2C-M4).
+                // Only a KCC-20 token has an extension commitment to prove (finding R2C-M4).
                 proven_ext: if state.family() == kob_protocol::family::Family::Kcc20 {
                     proven_ext(conn, Some(Hash32(state.token_cov_id())))?
                 } else {
@@ -2035,7 +2035,7 @@ impl Processor {
         }
         // `bought` of a delivering order: a mode-1 fill that continues adds what it delivered to its
         // bought-custody (bid-delivery-spec §4): n for a bid, and for a pair order the T it
-        // received, `tOut` (settle argument 5), which on an ask is not n (R2A-1). Every other spend
+        // received, `tOut` (settle argument 5), which on an ask is not n (finding R2A-1). Every other spend
         // leaves it.
         let mut boughts: Vec<Option<i64>> = vec![before.delivery().map(|d| d.bought)];
         if let (Act::Fill(n), Some(d)) = (s.act, before.delivery()) {
@@ -2624,12 +2624,12 @@ impl Processor {
         };
         // What the inputs held according to the outputs this store recorded (`super::outputs`),
         // known only when every input resolves, else the input values of the node from the record.
-        // No hash covers the node's (C-M2): the chain proofs check only those of signed P2PK
+        // No hash covers the node's (finding C-M2): the chain proofs check only those of signed P2PK
         // inputs.
         let resolved = resolved_in.and_then(|v| u64::try_from(v).ok());
         if let (Some(node), Some(ours)) = (rec.in_value, resolved) {
             if node != ours {
-                // A warning only: a node can lie here, and an assert would end the follower (C2-I2).
+                // A warning only: a node can lie here, and an assert would end the follower.
                 tracing::warn!(txid = %rec.txid.to_hex(), node, ours, "the inputs' values the node reported differ from the recorded outputs'");
             }
         }

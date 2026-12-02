@@ -105,7 +105,7 @@ impl std::fmt::Display for BodiesError {
 pub const MAX_MESSAGE_BYTES: usize = 1 << 30;
 
 /// The largest window answer (`getVirtualChainFromBlockV2`) a request takes when it names no
-/// limit of its own, 256 MiB (R2C-M5).
+/// limit of its own, 256 MiB (finding R2C-M5).
 ///
 /// One chain block accepts at most its merge set: about 250 blocks at 10 BPS, each of at most
 /// 500,000 mass, some 125 KB of transactions. With the spent outputs at full verbosity that is
@@ -396,8 +396,8 @@ pub trait ChainSource: Send + Sync + 'static {
     }
     /// The chain blocks `runs` of the authority's own answer `raw` (from `start`), the ones that
     /// hold a transaction that can matter to KOB, compared in full (signature scripts and spent
-    /// outputs, `verify::body_difference`) with the cross-checking node's copies (C-H1: a same-id
-    /// copy with forged signature scripts in a real block passes the chain proofs).
+    /// outputs, `verify::body_difference`) with the cross-checking node's copies (a same-id
+    /// copy with forged signature scripts in a real block passes the chain proofs; finding C-H1).
     ///
     /// `Ok(true)`: the cross-checking node reports the same. `Ok(false)`: there is no node to ask (a
     /// single node, or the authority goes on alone, `multi::CrossCheckPolicy::single_after`, for
@@ -423,7 +423,7 @@ pub trait ChainSource: Send + Sync + 'static {
     /// The primary's copy of `runs` of a window `raw` from another node (`origin`, from `start`)
     /// differs from it (`why`). The default drops that node ([`ChainSource::report_lie`]). A
     /// source with a third node asks it first when the primary is a public node too
-    /// (`multi::MultiNode`, R4C1-L1).
+    /// (`multi::MultiNode`).
     fn window_contradicted(
         &self,
         origin: Origin,
@@ -1056,7 +1056,7 @@ impl WrpcClient {
     /// A small call: at most [`SMALL_CALL_MAX_BYTES`], within [`SMALL_CALL_TIMEOUT`] (or the request
     /// timeout, if shorter). These are the calls a follower at the tip makes at every step (the
     /// sink, the DAG info, a header, a lane proof): a node must not hold them for the request
-    /// timeout that a large window needs (R6C1-M1), and a timeout counts against it.
+    /// timeout that a large window needs (finding R6C1-M1), and a timeout counts against it.
     async fn call<T: DeserializeOwned>(&self, method: &str, params: serde_json::Value) -> Result<T, RpcError> {
         let raw = self.call_raw_capped(method, params, self.cfg.request_timeout.min(SMALL_CALL_TIMEOUT), SMALL_CALL_MAX_BYTES).await?;
         serde_json::from_str(&raw).map_err(|e| RpcError::Decode(format!("{method}: {e}")))

@@ -598,7 +598,7 @@ pub(crate) fn plan_pair_cond(env: &Env, i: &CondIntent) -> Plan {
         pair,
         log,
         PairSpec {
-            // at the worst of the legs, the stop's band end included (R8F3c-3)
+            // at the worst of the legs, the stop's band end included (finding R8F3c-3)
             all_in_total: b_of(amount, worst),
             order: AnyState::KobCondPair(st.clone()),
             exit: None,

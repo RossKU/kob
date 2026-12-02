@@ -813,7 +813,7 @@ pub fn user_lane(tx: &Tx) -> Option<[u8; 4]> {
 /// Whether `tx` is on the coinbase lane (subnetwork id `[1, 0, ...]`): a block's coinbase.
 ///
 /// KOB never reads one. Its payload is the block's blue score and miner data, chosen by consensus, so it may start
-/// with any bytes, `KOB1` included (blue score 826,429,259, R9C1-M1); it has no inputs and no covenant outputs, so it
+/// with any bytes, `KOB1` included (blue score 826,429,259, finding R9C1-M1); it has no inputs and no covenant outputs, so it
 /// can place, amend or sweep nothing.
 pub fn is_coinbase(tx: &Tx) -> bool {
     tx.subnetwork_id.as_ref().is_some_and(|s| s.0.as_slice() == kaspa_consensus_core::subnets::SUBNETWORK_ID_COINBASE.as_bytes())
@@ -1003,7 +1003,7 @@ fn kcc20_leader_next_states(sigscript: &[u8]) -> Option<(TemplateId, Vec<Kcc20St
 /// Whether the ORDER record `r` can place an order in `tx`: its output carries the script of its
 /// state under its pinned template, with a covenant binding (`payload::placement_target`). One
 /// that cannot is no placement whatever else holds, so it neither forces work nor stays in the log
-/// unbounded (R2C-M2).
+/// unbounded (finding R2C-M2).
 pub fn places_order(tx: &Tx, r: &Record) -> bool {
     let Some((o, spk)) = payload::placement_target(r) else { return false };
     tx.outputs.get(o).is_some_and(|out| {
@@ -1015,7 +1015,7 @@ pub fn places_order(tx: &Tx, r: &Record) -> bool {
 /// The P2PK script spent by the first input of `tx` that is signed by a lone signature.
 ///
 /// That is the submitter's own funds. The input is picked by its signature script, which the
-/// merged block proves, not by the node's spent-output entry, which no hash covers (C-M2). With
+/// merged block proves, not by the node's spent-output entry, which no hash covers (finding C-M2). With
 /// chain proofs on, the entry of such an input was checked against its signature
 /// (`rpc::proof::check_merged_block`), so the key and the amount are the real ones. `None` when no
 /// input is signed that way, or the node reported no P2PK script for it.
@@ -1101,7 +1101,7 @@ impl Extractor<'_> {
     ///
     /// Without it, everything is computed here.
     pub fn extract_with(&self, tx: &Tx, pos: u32, pre: Option<&PreTx>) -> DbResult<Option<TxRecord>> {
-        // A coinbase is never read (R9C1-M1).
+        // A coinbase is never read (finding R9C1-M1).
         if is_coinbase(tx) {
             return Ok(None);
         }
@@ -1155,7 +1155,7 @@ impl Extractor<'_> {
                     for r in p.records {
                         if let Record::Order { template: t, state, .. } = &r {
                             // A record no output of the transaction carries is junk, recorded
-                            // within the bound of undecodable payloads below (R2C-M2).
+                            // within the bound of undecodable payloads below (finding R2C-M2).
                             if places_order(tx, &r) {
                                 relevant = true;
                             } else {
@@ -1307,10 +1307,10 @@ impl Extractor<'_> {
         }
         // A transaction whose only relevance is a KOB1 payload that does not decode costs its fee and
         // would be a record of the permanent log for good. So only [`MAX_UNDECODABLE_IN_WINDOW`] of
-        // them are recorded per reorg window, and the others are counted in a log line (security
-        // review 2026-11-19 K-L6). One relevant for another reason is recorded, and rejected, as before.
+        // them are recorded per reorg window, and the others are counted in a log line.
+        // One relevant for another reason is recorded, and rejected, as before.
         // An ORDER record that no output carries is the same junk: kept only within that bound,
-        // and stored as the stand-in (R2C-M2).
+        // and stored as the stand-in (finding R2C-M2).
         if (undecodable || junk_placement) && !relevant {
             if undecodable_room(self.conn)? {
                 relevant = true;
@@ -1533,8 +1533,8 @@ mod tests {
         assert!(ex.extract(&tx(crate::script::spk_bytes(&look_alike)), 0).unwrap().is_none());
     }
 
-    /// R9C1-M1: a coinbase is never read: its payload may start with `KOB1` (the blue score 826,429,259 little-endian)
-    /// and it writes no row, has no pure work and places nothing; the same payload on another lane is read.
+    /// A coinbase is never read: its payload may start with `KOB1` (the blue score 826,429,259 little-endian)
+    /// and it writes no row, has no pure work and places nothing; the same payload on another lane is read (finding R9C1-M1).
     #[test]
     fn a_coinbase_whose_payload_reads_kob1_is_never_read() {
         use crate::rpc::types::*;

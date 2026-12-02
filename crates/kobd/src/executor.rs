@@ -664,8 +664,8 @@ pub(crate) fn refuse_files_in_data_dir(
 /// directory, the key file and its folder, and the inventory policy file: another account that
 /// can change one of them can replace kobd, plant a program or library it loads, point the
 /// configuration at its own key or node, swap the key, drop a token from the policy, or edit the
-/// journal and budget files (audit 2026-11-23 D-2, R2D-2, R3D-3,
-/// [`crate::matcher::wallet::writable_by_others`]). A data directory that does not exist yet is
+/// journal and budget files ([`crate::matcher::wallet::writable_by_others`]; findings D-2,
+/// R2D-2). A data directory that does not exist yet is
 /// checked through the nearest folder above it, whose rights it is created with.
 ///
 /// On mainnet kobd refuses to start, naming each path and the command that fixes it, also when a
@@ -700,7 +700,7 @@ pub(crate) fn executor_paths(
 }
 
 /// The program, its folder, the key file `HotKey::load` reads and its folder, and the inventory
-/// policy file: the paths of every role that holds the hot key (R3D-4).
+/// policy file: the paths of every role that holds the hot key.
 pub(crate) fn start_paths(key_file: Option<&std::path::Path>, policy: Option<&std::path::Path>) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = vec![];
     if let Ok(exe) = std::env::current_exe() {
@@ -713,7 +713,7 @@ pub(crate) fn start_paths(key_file: Option<&std::path::Path>, policy: Option<&st
         paths.push(k);
     }
     paths.extend(policy.map(|p| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())));
-    // The log file and its folder (R4D-I2): attached before this check, but another account that
+    // The log file and its folder: attached before this check, but another account that
     // can change them can forge or rotate away what the log says.
     if let Some(l) = crate::logging::attached_file() {
         let l = std::path::absolute(&l).unwrap_or(l);
@@ -724,7 +724,7 @@ pub(crate) fn start_paths(key_file: Option<&std::path::Path>, policy: Option<&st
 }
 
 /// Refuses on mainnet (logs on testnet-10) when another account can change one of `paths`, or
-/// when another account can rename or replace a folder above one of them (R4D-2), or when who can
+/// when another account can rename or replace a folder above one of them, or when who can
 /// cannot be read ([`check_writable_by_others`]).
 pub(crate) fn refuse_writable_by_others(network: &str, paths: &[PathBuf]) -> Result<()> {
     use crate::matcher::wallet;
@@ -758,7 +758,7 @@ pub(crate) fn refuse_writable_by_others(network: &str, paths: &[PathBuf]) -> Res
 ///
 /// It is the command that fixes it where there is one. On a file system whose permissions cannot
 /// be set (a Windows drive in WSL, a Docker Desktop bind mount, a share), and for a drive's root,
-/// it says where to move kob instead (R4D-4).
+/// it says where to move kob instead.
 pub(crate) fn start_fix(path: &std::path::Path, who: &str, above: bool) -> String {
     use crate::matcher::wallet;
     if let Some(m) = wallet::foreign_mount(path) {
@@ -790,7 +790,7 @@ pub async fn run(a: RunArgs) -> Result<()> {
         tracing::info!("--no-dust-sell is the default now and does nothing: maintenance only merges unless --dust-sell is given");
     }
     let cfg = build_config(&a.index)?;
-    // First, before anything is read from these paths (R2D-2).
+    // First, before anything is read from these paths (finding R2D-2).
     check_writable_by_others(
         &cfg.network,
         a.index.store.config.as_deref(),
@@ -917,9 +917,9 @@ mod tests {
         assert!(!sell(&[]));
         assert!(sell(&["--dust-sell"]));
         assert!(!sell(&["--no-dust-sell"]));
-        // `KOB_DUST_SELL` takes 1 / 0, true / false, yes / no and on / off (R5F-4), through the flag's
+        // `KOB_DUST_SELL` takes 1 / 0, true / false, yes / no and on / off, through the flag's
         // boolish parser; parsed here without touching the process environment, which the other
-        // tests of this binary read at the same time (R6F-7).
+        // tests of this binary read at the same time.
         use clap::builder::TypedValueParser;
         use clap::CommandFactory;
         let cmd = T::command();
@@ -955,7 +955,7 @@ mod tests {
         assert!(!inside(&data, &data), "the directory itself is not a file inside it");
     }
 
-    /// R3D-3: the start check covers the key file and its folder, the inventory policy, the configuration's folder and,
+    /// The start check covers the key file and its folder, the inventory policy, the configuration's folder and,
     /// before it exists, the folder the data directory is made in.
     #[test]
     fn the_start_check_covers_the_key_the_policy_the_config_folder_and_a_new_data_directory() {
@@ -972,14 +972,14 @@ mod tests {
         assert!(!p.iter().any(|x| x.starts_with(dir.path().join("not-yet"))), "a path that does not exist yet: its folder above");
     }
 
-    /// R3D-3: a path whose rights cannot be read (here a drive's root, which icacls names no file in) is refused on
+    /// A path whose rights cannot be read (here a drive's root, which icacls names no file in) is refused on
     /// mainnet and logged on testnet-10; a folder another account can change is refused with the command that fixes it.
     #[cfg(windows)]
     #[test]
     fn the_start_check_fails_closed_on_mainnet() {
         let root = PathBuf::from(r"C:\");
         let e = refuse_writable_by_others("mainnet", std::slice::from_ref(&root)).unwrap_err().to_string();
-        // R4D-4: the fix says what to do (a folder of your own), not an icacls line that cannot work on a root
+        // The fix says what to do (a folder of your own), not an icacls line that cannot work on a root
         assert!(e.contains("could not be read") && e.contains("drive's") && !e.contains("icacls"), "{e}");
         assert!(refuse_writable_by_others("testnet-10", &[root]).is_ok());
         let dir = tempfile::tempdir().unwrap();
@@ -990,7 +990,7 @@ mod tests {
         assert!(ok.status.success());
         let e = refuse_writable_by_others("mainnet", std::slice::from_ref(&open)).unwrap_err().to_string();
         assert!(e.contains("Everyone") && e.contains("icacls"), "{e}");
-        // R4D-2: a restricted kob folder inside that folder is refused through the folder above
+        // A restricted kob folder inside that folder is refused through the folder above
         let kob = open.join("kob");
         std::fs::create_dir(&kob).unwrap();
         crate::matcher::wallet::restrict_folder(&kob).unwrap();

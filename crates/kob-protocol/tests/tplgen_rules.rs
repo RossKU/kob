@@ -25,7 +25,7 @@ fn a_sell_trail_stops_at_max_stop() {
 }
 
 /// The pair twin takes k from the filler and requires it to be the largest the evidence allows, unless a cap binds:
-/// at `MAX_STOP` the cap binds (R10CA-2), so the honest k just below it stays valid, and no k may pass it.
+/// at `MAX_STOP` the cap binds, so the honest k just below it stays valid, and no k may pass it.
 #[test]
 fn a_pair_sell_trail_stops_at_max_stop() {
     use common::pair::cond_pair_ask;
@@ -58,9 +58,9 @@ fn a_pair_sell_trail_stops_at_max_stop() {
     assert!(st.trail_check(near, k) && !st.trail_check(near, k + 1));
 }
 
-/// R10CC-1, by execution: the state span of a template runs as script (`0x6b ‖ state ‖ 0x6c ‖ code`, the template
+/// By execution: the state span of a template runs as script (`0x6b ‖ state ‖ 0x6c ‖ code`, the template
 /// hash covers only the code), and the stop readers read the evidence order's fields at fixed offsets without
-/// checking that the bytes between them are data pushes. A hand-built evidence `KobAsk` whose `maker` field (state
+/// checking that the bytes between them are data pushes (finding R10CC-1). A hand-built evidence `KobAsk` whose `maker` field (state
 /// bytes 0..33, which no reader reads) is replaced by 33 bytes of code swaps the fill amount `nb` (the first
 /// signature-script push, which the stop reads as `n`) for one whole token before the ask's own code runs. The stop
 /// sees `n = 1000` whole tokens (its `minTouch`); the ask sells one.
@@ -153,7 +153,7 @@ fn hidden_code_in_an_evidence_state_span() {
     let s = finalize(&built, &sign_locally(&built, &keys()).unwrap(), FinalizeOptions::default()).unwrap();
     let v = validate_signed(&s);
     // The templates before TPLGEN accepted it: the stop armed on a one-token print it read as 1000 tokens (run on
-    // 2c8cf8468). The stop's reader proves the evidence span canonical (R12-1), so it refuses the hidden code.
+    // 2c8cf8468). The stop's reader proves the evidence span canonical (finding R12-1), so it refuses the hidden code.
     let e = v.expect_err("the hidden-code evidence must be refused").to_string();
     assert!(e.contains(&format!("input {st}")), "the stop refuses it: {e}");
 }
@@ -191,12 +191,12 @@ fn signed_with_fill_push(b: &kob_protocol::tx::BuiltTx, k: usize, n: i64) -> kob
     s
 }
 
-/// R11T-1, by execution: the state span runs before the entry dispatch, so a rigged evidence `KobAsk` spent through
+/// By execution: the state span runs before the entry dispatch, so a rigged evidence `KobAsk` spent through
 /// its `cancel` (which reads only the maker) can carry a signature script that STARTS with the 8-byte push every stop
-/// reader takes as a fill: `08 <n> | sig | cancel tag`. Code hidden in its `tokenTplHash` field (no reader and no cancel
+/// reader takes as a fill: `08 <n> | sig | cancel tag` (finding R11T-1). Code hidden in its `tokenTplHash` field (no reader and no cancel
 /// reads it) drops `n` from the stack before the cancel runs. The stop next to it reads `n` = its `minTouch` (1000
 /// whole tokens) as a print at its price and arms; the attacker only moved its own one-unit custody. The templates
-/// before R11 accepted it (run on c95ab8c70); the cancel now refuses a signature script that starts with 0x08.
+/// before the fix accepted it (run on c95ab8c70); the cancel now refuses a signature script that starts with 0x08.
 #[test]
 fn hidden_code_evidence_through_cancel() {
     use kob_protocol::build::{build, Action};
@@ -254,7 +254,7 @@ fn hidden_code_evidence_through_cancel() {
     assert!(err.contains(&format!("input {e}")), "the evidence input fails: {err}");
 }
 
-/// R12-1, by execution: a span-final push skips the evidence order's whole code. The rigged `KobAsk` F keeps the
+/// By execution: a span-final push skips the evidence order's whole code (finding R12-1). The rigged `KobAsk` F keeps the
 /// template prefix `6b` and the canonical code, but its span starts `51 00 63 4d <len - 8>`: OP_1, then a false OP_IF
 /// whose OP_PUSHDATA2 swallows the rest of the span and the code up to the code's own last OP_ENDIF, which closes the
 /// IF. Nothing of the code runs (no dispatch, no pin, no span check, no cancel rule); the stack ends `[1]`. Its
@@ -313,8 +313,8 @@ fn a_span_final_push_skips_the_evidence_code() {
 }
 
 /// The two rigged shapes of an evidence order input `k` (a fill whose first argument is its 8-byte amount), in place.
-/// `swallow` (R12-1): the span starts `51 00 63 4d <len - 8>`, so its code never runs, and its signature script becomes
-/// `08 <n>` and the redeem push (after signing, see [`rigged_signed`]). Otherwise (R10CC-1): the last 8-byte field is
+/// `swallow` (finding R12-1): the span starts `51 00 63 4d <len - 8>`, so its code never runs, and its signature script becomes
+/// `08 <n>` and the redeem push (after signing, see [`rigged_signed`]). Otherwise (finding R10CC-1): the last 8-byte field is
 /// code (`OP_1 OP_SHA256` and padding) and its code runs on the rest.
 fn rig_evidence(b: &mut kob_protocol::tx::BuiltTx, k: usize, swallow: bool) {
     use kob_protocol::tx::{spk_to_string, SigPlan};
@@ -348,10 +348,10 @@ fn rigged_signed(b: &kob_protocol::tx::BuiltTx, swallowed: &[usize]) -> kob_prot
     s
 }
 
-/// R10CC-1 and R12-1 against every reader, one evidence input at a time (R13-1). In each scenario transaction where a
+/// Both rigged shapes against every reader, one evidence input at a time. In each scenario transaction where a
 /// stop reads evidence (the conditional, if-done and pair kinds of both families and the KRON D0 builds), each evidence
-/// fill input (KobAsk, KobBid, KobPair, the KRON twins and their D0 builds) is rigged alone, in place (R10CC-1: code in
-/// its last 8-byte field) and with the span-final push (R12-1). Every input's outcome is taken from the engine:
+/// fill input (KobAsk, KobBid, KobPair, the KRON twins and their D0 builds) is rigged alone, in place (code in
+/// its last 8-byte field; finding R10CC-1) and with the span-final push (finding R12-1). Every input's outcome is taken from the engine:
 ///
 /// * the honest transaction passes (the control of each (reader, evidence) pair);
 /// * a reader input that reads the rigged evidence fails, and it fails for both shapes (one span check refuses both):
@@ -580,7 +580,7 @@ fn pushes(span: &[u8]) -> Vec<(usize, usize, usize)> {
     out
 }
 
-/// R10CC-1 on every order template the scenarios spend: the order's state span with its LAST 8-byte field
+/// The rigged state span (finding R10CC-1) on every order template the scenarios spend: the order's state span with its LAST 8-byte field
 /// replaced by code (`OP_1 OP_SHA256`, a 32-byte value, then `OP_NOP` padding: same length, the template hash
 /// unchanged). The maker's cancel (which reads only the maker) still ends it, so a rigged order never locks its funds.
 /// Any other entry that runs with the rigged values affects only that order's own maker; a stop never takes it as
@@ -643,7 +643,7 @@ fn a_rigged_state_span_is_still_cancelled_by_its_maker() {
     println!("{seen:#?}");
 }
 
-/// R11T-1 on every cancel and refund of the five evidence kinds (KobAsk, KobBid, KobPair, KobAskKron, KobBidKron and
+/// The rigged span (finding R11T-1) on every cancel and refund of the five evidence kinds (KobAsk, KobBid, KobPair, KobAskKron, KobBidKron and
 /// the KRON D0 builds) the scenarios spend: the order's span carries code in an 8-byte field (each in turn) that drops the
 /// fill-shaped push `0x08 <n>` put in front of the honest signature script (the pushes above it are counted, so the
 /// code works whatever the entry reads). Every such spend is refused at the order's input: a signature script a stop
@@ -788,7 +788,7 @@ fn every_order_entry_refuses_a_user_lane() {
     assert!(kinds.len() >= 16 && seen.iter().any(|k| k.ends_with("cancel")), "{seen:?}");
 }
 
-/// Row 3 (R8F1a-1): a hand-made zero-amount ask or conditional ask with a 0-unit custody cannot be refunded (its refund
+/// Row 3: a hand-made zero-amount ask or conditional ask with a 0-unit custody cannot be refunded (its refund
 /// pinned no maker output); an honest one of 1 base unit still is.
 #[test]
 fn a_zero_amount_ask_is_not_refunded() {
@@ -862,7 +862,7 @@ fn a_zero_amount_ask_is_not_refunded() {
     }
 }
 
-/// Row 4 in the engine (`KobCondAsk.update`, R9FA2-2): a sell trail stops at MAX_STOP. From one step below, a print far
+/// Row 4 in the engine (`KobCondAsk.update`): a sell trail stops at MAX_STOP. From one step below, a print far
 /// above moves the stop exactly onto MAX_STOP; from MAX_STOP, or above it (a hand-made state), no trail is accepted.
 #[test]
 fn a_sell_trail_stops_at_max_stop_in_the_engine() {
@@ -925,7 +925,7 @@ fn a_sell_trail_stops_at_max_stop_in_the_engine() {
     }
 }
 
-/// Row 4 in the engine for the pair twin (`KobCondPair`, R10CA-2): the filler names k, and the covenant takes it only as
+/// Row 4 in the engine for the pair twin (`KobCondPair`): the filler names k, and the covenant takes it only as
 /// the largest step the evidence allows unless a cap binds. Near MAX_STOP the cap binds: from one step below, k = 1 (onto
 /// MAX_STOP) is accepted though the print would justify more; from two steps below, k = 2 is the largest and k = 1 is
 /// refused (no cap binds there); a k that passes MAX_STOP is refused.

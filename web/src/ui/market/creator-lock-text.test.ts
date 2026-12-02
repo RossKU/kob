@@ -1,4 +1,4 @@
-// The token page's creator-lock line (R9B-L5, R9FA2-3): a lock of another class is not this market's
+// The token page's creator-lock line: a lock of another class is not this market's
 // lock, and a lock whose date has passed locks nothing.
 import { describe, expect, it } from 'vitest';
 import { creatorLockText } from './TokenHeader';

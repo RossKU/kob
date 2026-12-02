@@ -112,7 +112,7 @@ impl CurveAskState {
 
     /// The units sold so far.
     pub fn sold(&self) -> i64 {
-        // saturating: a hostile state reads as a bound `walk` refuses, never a wrap (R8F1c-3)
+        // saturating: a hostile state reads as a bound `walk` refuses, never a wrap
         self.total.saturating_sub(self.amount_left)
     }
 
@@ -201,7 +201,7 @@ impl CurveAskState {
             v.push(0x20);
             v.extend_from_slice(b);
         };
-        // 8-byte script numbers, sign-magnitude as the covenant reads them (R8F1a-2)
+        // 8-byte script numbers, sign-magnitude as the covenant reads them
         let n = |i: i64| super::int8_bytes(i).ok_or_else(|| err("a curve number has no 8-byte script number (i64::MIN)"));
         let int = |v: &mut Vec<u8>, i: i64| -> Result<(), StateError> {
             v.push(0x08);

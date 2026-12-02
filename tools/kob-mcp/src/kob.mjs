@@ -33,7 +33,7 @@ export function parseJsonStream(text) {
 // Stderr lines that are progress notes, not errors.
 const NOISE = /blocks are contended|^dry run: nothing signed/;
 
-/** A long stderr cut in the middle: the last error line decides whether anything was sent (T-13). */
+/** A long stderr cut in the middle: the last error line decides whether anything was sent. */
 export const cutMiddle = (s, n) => (s.length <= n ? s : `${s.slice(0, Math.floor(n / 4))} .. ${s.slice(s.length - (n - Math.floor(n / 4) - 4))}`);
 
 export class Kob {

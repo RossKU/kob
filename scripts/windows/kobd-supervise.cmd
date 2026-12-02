@@ -23,7 +23,7 @@ rem Each restart is noted in kobd-supervise.log next to this file; why kobd stop
 setlocal EnableExtensions DisableDelayedExpansion
 rem Windows programs by their full path, and no search of the current folder for a bare name: another account that can
 rem create a file next to this script must not get a planted powershell.exe, ping.exe or timeout.exe run as the operator
-rem (audit 2026-11-23 R2D-2). No `cd` into this folder either: kobd changes to its configuration's folder itself.
+rem (finding R2D-2). No `cd` into this folder either: kobd changes to its configuration's folder itself.
 set "NoDefaultCurrentDirectoryInExePath=1"
 set "SYS=%SystemRoot%\System32"
 if not defined SystemRoot set "SYS=C:\Windows\System32"

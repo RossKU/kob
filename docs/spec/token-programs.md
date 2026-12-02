@@ -180,7 +180,7 @@ notes:
 |---|---|---|
 | Kasseal | `kcc20-ref-public-mint` (no new program) | Nothing new: its launches use the reference's published public-mint build. Curve and pool are their own covenants, outside the token's genesis group; the SEAL launch genesis verifies as a fixed supply |
 | Reference issuers `27f8403` | `kcc20-ref-public-mint` (no new program) | Data and a second pinned build of the genesis companions: the `PublicMint` / `TokenSeed` issuers gained `rebalance_value`, the holder program did not change; reviewed against section 5 item 5 (no supply or mint-authority power) in `docs/spec/kcc-conformance.md` 4.3 |
-| KaspaCom 0.2.5 | `kcc20-kaspacom-0-2-5` | Data: profile with `carrier_floor` 0.5 KAS (measured), `router_intents: false`, `minters: unknown` (minter lanes behind the extension commitment). Stays `pending-review` (finding K-1) |
+| KaspaCom 0.2.5 | `kcc20-kaspacom-0-2-5` | Data: profile with `carrier_floor` 0.5 KAS (measured), `router_intents: false`, `minters: unknown` (minter lanes behind the extension commitment). Stays `pending-review` |
 | KRON launchpad | `kron-2433`, `kron-2732` | The KRON codec family (orders and builders, reviewed B2); both programs are data on it |
 | KForge (testnet-10, legacy) | `KForgeToken1785` | Code: the delivery id_type 0 builds of the KRON order kinds and id_type 0 holder spends (a token-level signature in the signature column). Data: profile with holder 0, slots 1 / 3, `networks: [testnet-10]`, `pending-review`; see below |
 | KaspaRocket | `KaspaRocketToken11458` | Data plus a profile field: the published public-mint `KCC20` actor at 10 / 10 slots (a derived source, since 2026-10-14 also the publisher's, and its build), profile with slots 10 / 10, `minters: genesis-only`, `default_decimals` 3 (the KaspaRocket convention, `networks: [mainnet, testnet-10]`), reviewed 2026-10-27; see below |
@@ -225,7 +225,7 @@ observed on testnet-10; `observed-transfer.json`, a real transfer).
 
 `crates/kob-tests/tests/programs/program_kasparockettoken11458.rs`, fixtures in `contracts/third-party/kasparocket/` (`observed.json`, a real
 testnet-10 launch: genesis, the supply's move into the launch's pool, the pool's genesis, the first buy; `UPSTREAM.md`). Reviewed
-(internal review only, maintainer decision 2026-10-27): tradable on mainnet.
+(internal review only, 2026-10-27): tradable on mainnet.
 
 * **Provenance.** The launchpad's token UTXOs carry the `KCC20` actor of the published `KCC20PublicMint` app built with 9
   delegates and 10 token outputs. `KCC20.public-mint.10x10.sil` (seven lines apart from the vendored fixture, the seventh being
@@ -304,8 +304,8 @@ review only, 2026-11-05): tradable on mainnet.
   custody (owner scheme 4) and can move only those; a holder (scheme 0) moves only with its key's signature (or on the reference's borrow
   path, which can only add tokens to it, when its borrow scheme allows it; KOB's custodies have it disabled).
 * **Decimals.** KForge declares none (no genesis payload, none in the `KFORGE6` launch payload or the API). A launch mints 1,000,000,000
-  base units and KForge shows them as whole tokens, so the profile's `default_decimals` is 0, source "KForge convention" (maintainer
-  decision 2026-11-05): what the CLI and the web app use for a token without a KCC-23 declaration or a list's decimals.
+  base units and KForge shows them as whole tokens, so the profile's `default_decimals` is 0, source "KForge convention":
+  what the CLI and the web app use for a token without a KCC-23 declaration or a list's decimals.
 * **Markets beside KOB.** While a token is on KForge's curve or in its pool, most of its supply sits and trades there. KOB offers its own
   book only and does not route to them; the app recognises the token by its program, nothing else changes.
 * **Builders, engine and order suites.** KOB's builder reproduces the observed token inputs (the curve's delegating custody byte for

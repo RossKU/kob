@@ -228,7 +228,7 @@ longer fill the order and anyone may refund it to the maker, but no covenant can
 | `collected` | 1 | the order keeps what it buys; you get one UTXO when it ends or you claim; one delivery carrier funds all fills |
 | `one-utxo` | 2 | a filler may add to your receive UTXO and keeps `--topup-tip KAS` (default `min(carrier, ceil(1.25 x the program's extra fee))`) |
 
-Default: `each` for every buy, pair order and exit (founder decision 2026-11-17); `collected` and `one-utxo` are opt-in. IOC, FOK, market,
+Default: `each` for every buy, pair order and exit; `collected` and `one-utxo` are opt-in. IOC, FOK, market,
 KRON and a repeating entry's exits always deliver `each` (another choice is ignored with a warning). `one-utxo` is never offered on
 pair orders. Its receive threshold is `T = max(1, ceil(5 KAS x scale / price))`, kept in `receive-thresholds.json` of the state
 directory per key, token and extension commitment after the first submitted order; the order uses `min(T, minFill - 1)` (none:

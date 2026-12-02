@@ -608,9 +608,9 @@ fn an_if_done_pair_cycle_buys_books_its_exit_and_re_arms() {
     assert_eq!(f.amount, n);
 }
 
-/// R9FD2-1: a Collected (mode 1) pair sell that a fill leaves with a rest takes no surplus: the builder cannot add one to its
+/// A Collected (mode 1) pair sell that a fill leaves with a rest takes no surplus: the builder cannot add one to its
 /// receipt (the continuation's `bought` is fixed before the surplus), so it would go to the operator as a token output and
-/// the batch would be refused (or leave the operator tokens) every tick. The planner now plans the receipt of a mode-1 ask
+/// the batch would be refused (or leave the operator tokens) every tick (finding R9FD2-1). The planner now plans the receipt of a mode-1 ask
 /// exact: a better pair bid against it is not netted into a surplus, nothing is left to the operator (`check_pair`), and no
 /// batch is refused as unprofitable. A mode-0 ask in the same place still nets.
 #[test]

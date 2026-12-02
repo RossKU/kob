@@ -147,7 +147,7 @@ impl BatchWindow {
         } else {
             // The smallest window that can hold the next block timed out before. Give it more time.
             // With no timeout learnt, the window is at its maximum already and stays there: an
-            // unbounded request would follow from repeated empty answers (R3C2-6).
+            // unbounded request would follow from repeated empty answers.
             self.cur = self.timeout_at.min(self.max);
             self.escalate();
         }
@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(w.plan(6_000, 5_000, None).min_confirmations, None);
     }
 
-    /// R3C2-6: empty answers at the largest window, with no timeout learnt, keep the window at its maximum: the
+    /// Empty answers at the largest window, with no timeout learnt, keep the window at its maximum: the
     /// request stays bounded, however often a node answers nothing.
     #[test]
     fn empty_answers_never_make_the_window_unbounded() {

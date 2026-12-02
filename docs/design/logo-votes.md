@@ -1,6 +1,6 @@
 # Token-logo votes
 
-Status: built on branch `logo-votes` (2026-11-20), on `ci/kobd-left`. The design is the founder's (2026-11-20). Code:
+Status: implemented. Code:
 `crates/kobd/src/logo_votes.rs` (with `logo_votes.sql`), the routes in `crates/kobd/src/api/rest.rs`, the web side in
 `web/src/data/logo-votes.ts`, `web/src/ui/market/LogoReport.tsx` and `use-token-logo.ts`. Routes: `docs/api-reference.md` 3.19b.
 
@@ -57,15 +57,15 @@ direction is not in the hash: the work buys one vote of this address on this tok
 ## 4. The history rule
 
 The read API never asks the node (`api/mod.rs`: public load must not reach it), so the rule reads the store. The voting address's
-key must have **KOB history at least `min_history_secs` old** (default 7 days) **and older than the token** (founder decision
-2026-11-23, audit C-M3): an order it placed (`orders.maker_id`) or a token output it held (`token_holdings.owner_id`). Its age is
+key must have **KOB history at least `min_history_secs` old** (default 7 days) **and older than the token** (finding C-M3):
+an order it placed (`orders.maker_id`) or a token output it held (`token_holdings.owner_id`). Its age is
 the newest block's DAA score (`blocks`) minus the first such row's DAA score, divided by `daa_per_second`. The token's creation is
 its KCC-23 genesis DAA, else the first of its token outputs or of the orders that trade it the store holds; the first history must
-come before it. A key made for the vote, or one first funded after the token appeared (the cheap sybil of C-M3), cannot vote on
+come before it. A key made for the vote, or one first funded after the token appeared (the cheap sybil, finding C-M3), cannot vote on
 it. Index seeks only (`orders_maker_genesis`, `token_holdings_owner_page`, `token_holdings_token_page`, `orders_token_genesis`,
 `orders_quote_genesis`). A pruned row only makes the history, or the token, look younger.
 
-**Or a holder of the token** (founder decision 2026-11-23, audit R2C-M3): the key may also vote on a token's logo when it has held
+**Or a holder of the token** (finding R2C-M3): the key may also vote on a token's logo when it has held
 that token without a break for at least `min_history_secs`. Its holdings of the token (`token_holdings` by `owner_id`, the newest
 512 rows) form lines: a holding spent by a transaction that creates another holding of the same owner and token (a merge, a send
 to itself, a partial sale that leaves the rest) continues its line; one that arrived any other way starts a new one. The line of
@@ -77,7 +77,7 @@ addresses, or keys with KOB history from before the token.
 
 What remains (residual): a token younger than 7 days can only be voted on by addresses whose history is older than it and at
 least 7 days old, so in its first week only such addresses decide its logo, and a stockpile of keys prepared 7 days ahead can
-still hide the logo of any token created after it (R2C-M3) until its holders have held it for a week and vote it back.
+still hide the logo of any token created after it (finding R2C-M3) until its holders have held it for a week and vote it back.
 
 What it costs a sybil: each fake address needs an order or a token output on chain (a transaction and its storage mass) and must
 then wait 7 days. A wallet that only ever held KAS and never touched KOB cannot vote (an open question below).
@@ -94,7 +94,7 @@ then wait 7 days. A wallet that only ever held KAS and never touched KOB cannot 
 | media type, body | `application/json`, at most 1 KiB, unknown fields refused | |
 | rate-limit weight | `heavy_route_cost` (default 5) for the POST | the guard, before the handler; the GET costs 1 |
 
-"One vote per wallet per 24 hours" (the founder: "the interval is 24 hours") is read as one vote per wallet across all logos per 24 hours, not
+"One vote per wallet per 24 hours" is read as one vote per wallet across all logos per 24 hours, not
 per logo. A vote can be changed after the interval: a new vote on the same logo replaces the old one in the totals. The checks run
 cheapest first: the day, the work, the signature, then the store (the token is indexed, the history, the interval) and the limits.
 Only an accepted vote counts against the limits.
@@ -103,7 +103,7 @@ Only an accepted vote counts against the limits.
 
 `crates/kobd/src/logo_votes.sql`, in the indexer's database next to the report tables:
 
-* `logo_votes`: every accepted vote for good (the founder: keep everything): covenant id, voter key, +1 or -1, the day and nonce, the
+* `logo_votes`: every accepted vote for good: covenant id, voter key, +1 or -1, the day and nonce, the
   64-byte signature (so each row can be verified again), the time and `counted` or `changed`. Indexes `(voter, created_ms)` for the
   interval and `(covenant_id, voter, id)` for the voter's current vote.
 * `logo_vote_totals`: up and down per token, each voter's newest vote counted once, kept in the vote's transaction.
@@ -128,7 +128,7 @@ recounts the totals.
 * The Logo card shows the two counts on the thumbs up and down buttons. A vote needs a connected KasWare or Kaspire wallet on the app's
   network.
 
-## 8. Open questions for the founder
+## 8. Open questions
 
 1. Wallets with only KAS and no KOB history cannot vote. Widening it means asking the node (`getUtxosByAddresses`, an aged balance),
    which the read API does not do today.

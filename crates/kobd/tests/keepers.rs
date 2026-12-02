@@ -700,7 +700,7 @@ fn a_mode1_bid_refund_needs_the_exact_bought_custody() {
     }
 }
 
-/// R8FX2-1: the operator's own-order sweep (`--sweep-own-strays`) is held to the fee bound of every job. Strays whose KAS
+/// The operator's own-order sweep (`--sweep-own-strays`) is held to the fee bound of every job (finding R8FX2-1). Strays whose KAS
 /// carriers are tuned so that the sweep only fits a block without its change make the fee pass leave the change out, and
 /// the operator's funding coin would go to the fee. Such a sweep is not signed (and is counted); one whose change fits is.
 /// Before, the sweep had no profit check and, at the floor rate, no fee cap: it was signed with the coin as its fee.
@@ -755,7 +755,7 @@ fn an_own_order_sweep_whose_change_does_not_fit_is_not_signed() {
     assert!(folded_seen, "the window where only the change does not fit was found (below {hi})");
 }
 
-/// R8FX2-5: a twin of an order's custody (a unit with exactly the custody's state at another outpoint) is never swept: the
+/// A twin of an order's custody (a unit with exactly the custody's state at another outpoint) is never swept: the
 /// builder refuses a sweep that takes it. The keeper leaves it where it is and sweeps the other strays. Before, it put
 /// the twin in, the builder refused the whole sweep, and every other stray of the token stayed for ever.
 #[test]

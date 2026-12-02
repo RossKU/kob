@@ -1,4 +1,4 @@
-//! What one fill can take now from an order of a book, and what the taker pays for it (R5A-1, R6C2a-2).
+//! What one fill can take now from an order of a book, and what the taker pays for it (findings R5A-1, R6C2a-2).
 //!
 //! A book shows an order a taker cannot fill now nowhere, and an amount only as far as a taker can
 //! really get it. The writer decides both with the matcher's own rules, never a copy of them:
@@ -76,15 +76,15 @@ pub(crate) struct Offer {
     pub amount: i64,
     /// The sompi the taker pays (an ask) or gets (a bid) for them, at their quotes, rounded down.
     pub value: i128,
-    /// The smallest fill a taker can make (a curve: its minimum fill as KIP-9 raises it, R7C2a-2); 0 when none.
+    /// The smallest fill a taker can make (a curve: its minimum fill as KIP-9 raises it, finding R7C2a-2); 0 when none.
     pub take_min: i64,
 }
 
 /// The [`Offer`] of a listed order of a KAS book at DAA `t`, by the matcher's own candidate rules
-/// (`matcher::candidate::candidates_of`, R6C2a-2): every fill condition of the order's covenant
+/// (`matcher::candidate::candidates_of`, finding R6C2a-2): every fill condition of the order's covenant
 /// (the minimum and maximum fill against the amount left, the tip against the quote, a curve's
 /// levels and its walk of at most `CURVE_MAX_CROSS` levels, the escrow, prefund and carriers of a
-/// bid or an if-done entry) and the KIP-9 minimum of every output the fill builds (R6C2a-I1). An
+/// bid or an if-done entry) and the KIP-9 minimum of every output the fill builds. An
 /// order no fill can take has an amount of 0. The day-order deadline is the window's, not this.
 pub(crate) fn kas_offer(o: &crate::matcher::book::ListedOrder, t: i64) -> Offer {
     use crate::matcher::candidate::{candidates_of, CandCtx};
@@ -94,7 +94,7 @@ pub(crate) fn kas_offer(o: &crate::matcher::book::ListedOrder, t: i64) -> Offer 
     let mut out = Offer::default();
     for c in candidates_of(&[o], &cx) {
         if out.take_min == 0 {
-            // a curve's smallest valid fill is the smallest `n` its `CurveLeg::fill_ok` accepts (R8C2a-1): its minimum
+            // a curve's smallest valid fill is the smallest `n` its `CurveLeg::fill_ok` accepts (finding R8C2a-1): its minimum
             // fill when KIP-9 leaves a partial fill of that size, else the whole rest
             out.take_min = c.curve.as_ref().map_or(c.min_fill, |l| smallest_fill(&l.rules)).max(1);
         }

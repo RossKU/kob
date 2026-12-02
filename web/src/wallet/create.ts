@@ -368,7 +368,7 @@ export async function finishCreation(a: FinishArgs): Promise<string> {
   const plan = checkSavedCreation(a.kob, rec, a.maker, a.feePolicy);
   if (genesisSigned(rec)) {
     // The stored signed transactions are sent only when they are the ones this re-plan just checked
-    // (a txid leaves the signatures out), so a planted record cannot send another genesis (R8F2-I3).
+    // (a txid leaves the signatures out), so a planted record cannot send another genesis.
     if (rec.genesis!.id !== plan.built.tx.id || rec.prep.id !== plan.prep.tx.id || rec.genesisTxid !== plan.built.tx.id) {
       throw new SignFlowError('submitting', null, 'The saved creation does not match its checked plan: nothing was sent.', 'other');
     }

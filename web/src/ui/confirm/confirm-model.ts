@@ -104,7 +104,7 @@ export interface ConfirmModel {
 
 const GROUP = { group: ',' };
 const kas = (v: bigint): string => `${formatKas(v, GROUP)} KAS`;
-/** An id on the signing screens: whole, never shortened in the middle (founder 2026-11-12). */
+/** An id on the signing screens: whole, never shortened in the middle. */
 const short = (h: string): string => h;
 const DAA_PER_SECOND = 10;
 /**
@@ -153,7 +153,7 @@ export function openTokenIdentity(summary: SigningSummary, registry: TokenRegist
   // yet. It is shown with its decimals.
   for (const info of tokens) {
     if (info && info.openList === true && info.openScale === 'orders') {
-      // the unit is the indexer's market scale (R9FB3-2): said next to the amounts
+      // the unit is the indexer's market scale: said next to the amounts
       rows.push(row('scale-' + info.covenantId, tr('confirm.openScale.label', { token: short(info.covenantId) }), tr('confirm.openScale.indexer', { decimals: info.decimals }), 'warn', tr('confirm.openScale.indexerDetail')));
       continue;
     }
@@ -211,7 +211,7 @@ export function tokenLabel(ref: TokenRef, tr: Translate = t, registry?: TokenReg
  * The unit a token's amounts and prices are printed in: its ticker, with 8 + 8 hex of its id where
  * the ticker reads as KAS (`tickerUnit`), else its id.
  */
-// a unit never carries an id: the token is named in full above its lines (founder 2026-11-12)
+// a unit never carries an id: the token is named in full above its lines
 const unitOf = (ref: TokenRef): string => (ref.ticker == null || tickerNeedsId(ref.ticker) ? t('signer.token.unit') : ref.ticker);
 
 /**
@@ -326,7 +326,7 @@ function priceText(price: bigint, d: OrderDescription, f: Fmt): { value: string;
 }
 
 /**
- * A signed DAA as a date, with the DAA the chain sees next to it (R9FB3-1). The date is from the
+ * A signed DAA as a date, with the DAA the chain sees next to it (finding R9FB3-1). The date is from the
  * agreed present; without a second witness it is marked "chain time unverified".
  */
 const approxTime = (daa: bigint, f: Fmt): string | null => {
@@ -506,7 +506,7 @@ export function orderRows(d: OrderDescription, extra: OrderExtra, f0: Fmt): Row[
     const decays = !!d.auction && d.auction.slope > 0n; // priceEnd 0 decays to 0: the worst price IS 0
     // An order with a take-profit AND a stop (OCO, trailing with a take-profit) may end by its stop,
     // so what it receives at least (pays at most) is at the worse of the take-profit and the stop's
-    // worst fill, never at the take-profit alone (R8F4-3).
+    // worst fill, never at the take-profit alone (finding R8F4-3).
     const stopWorst = isCond && d.trigger!.stopPrice > 0n ? stopWorstPrice(sell ? 'sell' : 'buy', d.trigger!.stopPrice, d.trigger!.slipBps) : null;
     const bound = decays ? d.auction!.priceEnd : stopWorst === null ? d.price : sell ? (stopWorst < d.price ? stopWorst : d.price) : stopWorst > d.price ? stopWorst : d.price;
     const allIn = sell ? (bound > tip ? bound - tip : 0n) : bound + tip;

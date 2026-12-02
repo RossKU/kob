@@ -404,7 +404,7 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
         // For a creation, the preparation is signed first, then the genesis spending it. Each is
         // checked by finalize and the script engine. The genesis spends the preparation's output 0
         // by the id the request names: that id must be the one of the preparation signed here, or
-        // the genesis would spend another coin and the declaration shown attach to nothing (R9FB2-5).
+        // the genesis would spend another coin and the declaration shown attach to nothing.
         if (req.prep) {
           const p = signWithId(req.prep);
           if (p.txid.toLowerCase() !== req.prep.tx.id.toLowerCase()) throw new Error('preparation id');
@@ -412,7 +412,7 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
         }
         const g = signWithId(req.built);
         sigs = g.sigs;
-        // the id of what was signed, never the request's echo (R9FB2-9)
+        // the id of what was signed, never the request's echo
         txid = g.txid;
       } catch {
         post(toApp({ type: 'rejected', id, reason: 'invalid' }));

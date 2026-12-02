@@ -1,5 +1,5 @@
 // The JSON documents the real kob CLI prints for the commands mm-bot parses, field for field
-// (R8T-2): the stand-in CLI (fake-kob.mjs) builds its answers with these, and cli-shapes.test.mjs
+// (finding R8T-2): the stand-in CLI (fake-kob.mjs) builds its answers with these, and cli-shapes.test.mjs
 // pins each against the Rust source. The values are made up; the fields are not.
 
 const hex = (b) => b.repeat(32);
@@ -53,8 +53,8 @@ export function replacePlan(order, inPlace, current, replacement, value) {
 }
 
 /**
- * `kob balances` (crates/kob-cli/src/trade/views.rs:825-852): a row read only in part (R9T-1: a holdings list an
- * outsider lengthened) says `free_complete: false` and why; the document says `incomplete`.
+ * `kob balances` (crates/kob-cli/src/trade/views.rs:825-852): a row read only in part (a holdings list an
+ * outsider lengthened; finding R9T-1) says `free_complete: false` and why; the document says `incomplete`.
  */
 export function balancesDoc({ maker, kasFree, token, decimals = 6, free, freeUtxos, cut = null }) {
   return {

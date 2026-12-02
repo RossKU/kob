@@ -188,7 +188,7 @@ export function useActivity(o: {
   }, [sa?.version]);
 
   // The chain's DAA score from the feed's health frames: the indexer's verified cursor, never the
-  // node's `node_daa` claim, which could mark every row settled (R8B-L2). The rows' own
+  // node's `node_daa` claim, which could mark every row settled. The rows' own
   // `confirmations` from REST, which kobd counts from its verified present, move it too.
   useEffect(() => {
     const feed = standalone ? null : services.feed;

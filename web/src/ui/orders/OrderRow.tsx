@@ -611,7 +611,7 @@ export function OrderRow(props: OrderRowProps) {
         <p class="small muted" style="margin-top:8px" data-testid={`order-old-template-why-${row.id}`}>{t('orders.oldTemplate.noCancel')}</p>
       ) : row.live || row.status === 'unknown' ? (
         <div class="order-actions" style="margin-top:8px">
-          {/* in the details, not the line: the line's action cell keeps its width (founder rule, the Portfolio layout) */}
+          {/* in the details, not the line: the line's action cell keeps its width (the Portfolio layout) */}
           {row.canClaim && actions.onClaim ? (
             <Button small variant="primary" disabled={!canSign || props.busy} title={disabledReason ?? claimHint} onClick={() => actions.onClaim!(row)} data-testid={`order-claim-${row.id}`}>
               {t('orders.claim')}

@@ -299,12 +299,12 @@ pub struct InvoiceRuntime {
     /// Most refused payments (duplicate or late) kept as evidence per invoice. Further ones are
     /// rejected without being recorded. Anyone may submit them, so this bounds the record, its
     /// rewrites and the reconcile watch list. The payments released and still watched (`released`)
-    /// have the same bound of their own (audit 2026-11-23 X-1).
+    /// have the same bound of their own.
     pub max_extra_payments: usize,
 }
 
 impl InvoiceRuntime {
-    /// Whether invoice `id` keeps as many `released` payments as it may (X-1). Each costs its payer
+    /// Whether invoice `id` keeps as many `released` payments as it may. Each costs its payer
     /// two small fees, and each rewrote the record and joined the reconcile watch list without
     /// limit: past the bound, a payment the payer spends elsewhere is no longer released early (it
     /// waits for the grace periods), and a release is not watched.
@@ -318,7 +318,7 @@ fn released_count(extra: &[ExtraRecord]) -> usize {
     extra.iter().filter(|e| e.kind == "released").count()
 }
 
-/// Adds the `released` record `x` unless `extra` has it or already `max` released ones (X-1). True
+/// Adds the `released` record `x` unless `extra` has it or already `max` released ones. True
 /// when it was added.
 fn keep_released(extra: &mut Vec<ExtraRecord>, x: ExtraRecord, max: usize) -> bool {
     if extra.iter().any(|y| y.txid == x.txid) || released_count(extra) >= max {
@@ -687,7 +687,7 @@ impl Facilitator {
             let Some(_g) = self.locks.try_lock(txid) else { continue };
             // re-read under the lock
             let Some(e) = self.ledger.get(&e.txid).filter(|x| x.state == e.state) else { continue };
-            // An invoice that kept its bound of released payments waits for the grace periods (X-1).
+            // An invoice that kept its bound of released payments waits for the grace periods.
             if !e.is_intent() && e.invoice.as_deref().zip(self.invoices.as_ref()).is_some_and(|(id, rt)| rt.released_full(id)) {
                 continue;
             }
@@ -735,7 +735,7 @@ impl Facilitator {
         // Its inputs are gone. That alone does not show another transaction spent them: the
         // payment itself may have been accepted (after a restart the tracker does not know it)
         // with no change and its merchant output spent since. Releasing it then would let the
-        // payer be charged twice (E-L1). So it is failed only on evidence of another spender.
+        // payer be charged twice. So it is failed only on evidence of another spender.
         for op in &consumed {
             match self.chain.spent_by(op) {
                 SpentBy::Spent { txid: by, .. } if by == txid => return Ok(false),
@@ -862,7 +862,7 @@ mod released_tests {
         }
     }
 
-    /// X-1: pay, spend the payment back, pay again: each cycle released one payment and grew the record without limit.
+    /// Pay, spend the payment back, pay again: each cycle released one payment and grew the record without limit.
     /// The released ones have a bound of their own, and the refused evidence's bound is unchanged.
     #[test]
     fn released_payments_of_an_invoice_are_bounded() {

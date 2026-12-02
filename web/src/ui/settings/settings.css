@@ -30,7 +30,7 @@
 .settings-fold:not(.is-open) .settings-fold-body { display: none; }
 .settings-fold-toggle { font-weight: 600; }
 
-/* a touch screen (review M-11): every control is at least 32 px high and the main ones 44 px; a checkbox is a 20 px box inside a 44 px hit area */
+/* a touch screen: every control is at least 32 px high and the main ones 44 px; a checkbox is a 20 px box inside a 44 px hit area */
 @media (pointer: coarse) {
   .settings-view .checkbox-row { min-height: 44px; align-items: center; }
   .settings-view .checkbox-row label { padding: 8px 0; }

@@ -111,7 +111,7 @@ async fn nothing_known_or_no_retention_root_is_a_gap_and_halts() {
 }
 
 /// A node that says it is on another network is the node's word: unavailable and asked again (another node may serve),
-/// never a gap that only a restart leaves (R8C1-M1).
+/// never a gap that only a restart leaves (finding R8C1-M1).
 #[tokio::test]
 async fn wrong_network_at_start_is_node_unavailable_not_a_gap() {
     let node = MockNode::new("mainnet");
@@ -756,8 +756,8 @@ async fn a_single_chain_block_larger_than_the_link_gets_a_longer_timeout_not_the
     assert_no_repeated_failure(&c.hs.node);
 }
 
-/// The gate the matcher reads (`caught_up`) follows the cursor block's verified age, never the node's sink claim
-/// (R9C1-L2): while the follower pages through a backlog, it stays closed on every cursor older than the tolerance
+/// The gate the matcher reads (`caught_up`) follows the cursor block's verified age, never the node's sink claim:
+/// while the follower pages through a backlog, it stays closed on every cursor older than the tolerance
 /// (`caught_up_daa`, 100 DAA = 10 s), and opens at the tip. Before, it stayed closed on any window cut short of the
 /// claimed sink, a fresh cursor too.
 #[tokio::test]
@@ -1115,7 +1115,7 @@ async fn a_follower_that_caught_up_leaves_parallel_fetch_instead_of_trailing_the
     let node = c.hs.node.clone();
     // The chain grows until the follower has followed it for a while: at least 10 s, and until 8 steps after it first
     // came within a round trip (at most 60 s). On a loaded runner the catch-up alone can take most of 10 s, and a fixed
-    // window then judged steps that were still catching up (R9 CI, under full parallelism).
+    // window then judged steps that were still catching up (in CI, under full parallelism).
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopped = stop.clone();
     let grow = tokio::spawn(async move {
@@ -1437,8 +1437,8 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
 }
 
-/// R2C-M1, R4C1-M1, R5C1-M1: from a cursor whose chain block is long past by the local clock, idle polls ("nothing new",
-/// the node says the cursor is at its sink) are progress only for the first period; then the authority is `failing`:
+/// From a cursor whose chain block is long past by the local clock, idle polls ("nothing new",
+/// the node says the cursor is at its sink) are progress only for the first period; then the authority is `failing` (findings R2C-M1, R4C1-M1, R5C1-M1):
 /// `/v1/health` is not ok and not caught up, nothing more is progress, so it turns `stale` 10 minutes on, and
 /// `lag_seconds` is at least the cursor block's age all along. The node's word plays no part.
 #[tokio::test]
@@ -1465,10 +1465,10 @@ async fn idle_polls_from_an_old_cursor_turn_the_authority_failing_after_one_peri
     assert_eq!(s.lag_daa(), Some(0), "the node says the cursor is at its sink");
 }
 
-/// R4C1-M1, R5C1-M2: from an old cursor, batches are progress only while the lag falls by half a period in each period,
+/// From an old cursor, batches are progress only while the lag falls by half a period in each period,
 /// in either state: one chain block (100 ms of chain) every 300 ms is a catch-up slower than real time, at the sink
 /// (`following`) and while `catching_up` (the window, not the sink, ended it), and the authority is `failing` after a
-/// period. Whole windows gain hours on real time: the next period ends with the gain, and the batches are progress
+/// period (findings R4C1-M1, R5C1-M2). Whole windows gain hours on real time: the next period ends with the gain, and the batches are progress
 /// again, so an honest catch-up after a restart is not stale.
 #[tokio::test]
 async fn batches_from_an_old_cursor_are_progress_only_while_they_gain_on_real_time() {

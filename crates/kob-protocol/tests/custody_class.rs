@@ -1,5 +1,5 @@
 //! An order's custody is known by the whole state its order pins: token, owner, amount and class
-//! (R8F3c-1).
+//! (finding R8F3c-1).
 //!
 //! A unit of the token's covenant id with another extension commitment, owned by the order and of
 //! the same amount, is a decoy: a cancel that spent it as the custody would end the covenant and
@@ -224,7 +224,7 @@ fn sweep_of(o: OrderUtxo<AnyState>, strays: Vec<TokenUtxo>) -> SweepOrder {
     }
 }
 
-/// R8FX-1, R8FX2-2: a spend that keeps the order alive never takes a unit of exactly a custody's state, with no exception.
+/// A spend that keeps the order alive never takes a unit of exactly a custody's state, with no exception (findings R8FX-1, R8FX2-2).
 /// The real custody handed in as a stray (an indexer that left it out of the view) is refused, and so is a twin (the same
 /// state at another outpoint), whatever a caller says it keeps: which of the two is "the custody" cannot be told from the
 /// caller's word. A twin stays with the order, and the cancel takes it along with the custody. An amend spends no token.
@@ -241,7 +241,7 @@ fn a_spend_that_keeps_the_order_never_takes_its_custody() {
             let e = build_sweep_order(&sweep_of(o.clone(), strays), &kob_protocol::budget::lookup).expect_err(&label).to_string();
             assert!(e.contains("never moves a unit of exactly the state the order pins"), "{label}: {e}");
         }
-        // the hostile-node shape of R8FX2-2: an invented twin named as the custody and the real one listed as a stray
+        // the hostile-node shape of finding R8FX2-2: an invented twin named as the custody and the real one listed as a stray
         let request =
             serde_json::json!({"order": o, "strays": [good[0]], "kept": [twin], "funding": [key_utxo(3, MAKER_A, 10 * KAS)]});
         let r: Result<SweepOrder, _> = serde_json::from_value(request);
@@ -277,7 +277,7 @@ fn a_spend_that_keeps_the_order_never_takes_its_custody() {
     assert!(built.tx.inputs.iter().all(|i| i.utxo.covenant_id.is_none_or(|c| c == O)), "an amend spends no token input");
 }
 
-/// The unit `c` with a non-zero borrow guard and borrowing disabled: for the order covenants the same custody (R9FA-1).
+/// The unit `c` with a non-zero borrow guard and borrowing disabled: for the order covenants the same custody.
 fn guarded(c: &TokenUtxo, tag: u8) -> TokenUtxo {
     let mut d = c.clone();
     d.utxo.transaction_id = [tag; 32];
@@ -287,7 +287,7 @@ fn guarded(c: &TokenUtxo, tag: u8) -> TokenUtxo {
     d
 }
 
-/// R9FA-1: the order covenants compare a sell custody without its borrow guard, so the tools use that comparison where
+/// The order covenants compare a sell custody without its borrow guard, so the tools use that comparison where
 /// it keeps value safe. A sweep never takes a unit that differs from the custody in its guard alone (the covenant would
 /// take it as the custody). A cancel releases such a unit: as a stray next to the custody, or as the custody itself when it
 /// is the only one left (an order a hand-built fill left with a guarded custody can still be cancelled). A fill by KOB's
@@ -314,7 +314,7 @@ fn a_custody_is_what_the_covenant_accepts_whatever_its_guard() {
         let e = build_cancel_order(&cancel(o.clone(), &only, vec![]), &kob_protocol::budget::lookup).expect_err(&label).to_string();
         assert!(e.contains("not exactly the one its order pins"), "{label}: {e}");
         let only = good.clone();
-        // R9FA2-1: everything comes back to the maker. The order's KAS (an if-done ask's prefund with it) is in no
+        // Everything comes back to the maker (finding R9FA2-1). The order's KAS (an if-done ask's prefund with it) is in no
         // covenant output, and every token unit, the guarded one included, leaves as a plain unit of the maker.
         let maker = kob_protocol::tx::spk_to_string(&kob_protocol::script::p2pk_spk(&pk(MAKER_A)));
         assert!(built.tx.outputs.iter().all(|x| x.covenant.as_ref().is_none_or(|c| c.covenant_id != O)), "{label}: the order ends");
@@ -368,9 +368,9 @@ fn a_custody_is_what_the_covenant_accepts_whatever_its_guard() {
     assert!(check_releases_held(&s, O, &[guarded(&bc, 0x5f)]).is_err());
 }
 
-/// R9FA-1 / R9FA2-1, by execution: a hand-made partial fill of a `KobAsk` whose custody input is a unit that differs
+/// By execution: a hand-made partial fill of a `KobAsk` whose custody input is a unit that differs
 /// from the honest custody ONLY in its borrow guard (borrowing disabled), with the rest output carrying that guard, as
-/// the contract copies it. KOB's fill builders refuse such a custody, so the transaction is the builder's honest fill
+/// the contract copies it (finding R9FA2-1). KOB's fill builders refuse such a custody, so the transaction is the builder's honest fill
 /// with the custody input's state, its script and the rest output's state and script replaced, then re-signed.
 /// The engine runs the real order and token scripts on it.
 #[test]
@@ -439,7 +439,7 @@ fn the_engine_takes_a_guarded_unit_as_the_custody_of_a_fill() {
     // `a_custody_is_what_the_covenant_accepts_whatever_its_guard`
 }
 
-/// The same surgery on a sell-first if-done entry's partial fill (`KobIfdAsk`, R9FA2-1): the engine takes the guarded
+/// The same surgery on a sell-first if-done entry's partial fill (`KobIfdAsk`, finding R9FA2-1): the engine takes the guarded
 /// unit as the entry's custody, so the state whose cancel and refund the tools must handle is one the chain reaches.
 #[test]
 fn the_engine_takes_a_guarded_unit_as_the_custody_of_an_if_done_entry_fill() {
@@ -496,7 +496,7 @@ fn a_retired_orders_cancel_still_takes_a_guarded_custody() {
     req.retired = Some(r.hash);
     let built = build_cancel_order(&req, &kob_protocol::budget::lookup).unwrap_or_else(|e| panic!("retired: {e}"));
     engine(&built, "retired KobAsk, guarded custody");
-    // R11T-2: the position cancel takes it alike
+    // The position cancel takes it alike
     let pos = |retired: Option<[u8; 32]>| kob_protocol::build::CancelPosition {
         orders: vec![kob_protocol::build::CancelItem {
             order: o.clone(),

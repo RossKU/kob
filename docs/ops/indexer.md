@@ -103,7 +103,7 @@ node (wRPC JSON)  ->  follower  ->  extract  ->  ingest (one atomic SQLite commi
 A pair order trades a base token A (the order's `token`) against a quote token B (`quote_cov_id`), each of either family, at a
 price in **B base units per whole A** (`scale(A)` base units); its tips, keeper tips and carriers are KAS. One template per kind
 serves both sides: `side` 1 (ASK) sells A for B, 2 (BID) buys A with B; a buy-first `KobIfdPair` is a BID, a sell-first one an
-ASK. Option (2) of the founder rules: a pair order enforces only its own guarantees, so a filler may route it through the KAS books,
+ASK. A pair order enforces only its own guarantees, so a filler may route it through the KAS books,
 net it against opposite pair orders of the same pair, or fill it from inventory (Part C, `executor.md`).
 
 * **Discovery**: the placement record (payload v4 kinds `0x08` / `0x09` / `0x0a`), validated by `recover_orders` like any
@@ -137,7 +137,7 @@ net it against opposite pair orders of the same pair, or fill it from inventory 
   `inventory` otherwise. The arms, trails and triggered fills of pair conditionals carry `detail.evidence`: `mode` 0 (two KAS-book
   fills: `inputs` [A, B], `orders`, the quotes `a` and `b`) or 1 (a resting `KobPair` of the pair: `inputs` [k], `orders`, its
   `price`).
-* **Price rule (founder)**: trades, candles, last prices and statistics are per token in KAS and come ONLY from KAS-book fills.
+* **Price rule**: trades, candles, last prices and statistics are per token in KAS and come ONLY from KAS-book fills.
   Each pair fill is a `pair_fills` row (volume of the pair (A, B) in base units of both, the order's quote, the counterparty,
   `price_source` none; reverted with its block) and never a price. The pair charts are derived from the two KAS series (5.4).
 * **Change feed**: a change of a pair order notifies `order:<id>`, `book:<A>` and `book:<B>` (clients refetch the pair views).
@@ -1083,7 +1083,7 @@ custodies, active, not due for a refund), optionally only pairs naming `token` a
 entries; `conditionals`: live `KobCondPair` orders.)
 
 `GET /v1/pairs/{base}/{quote}/candles?interval=&from=&to=&limit=` (`interval` 1m, 5m, 1h, 1d; `limit` default 500, at most 1 500):
-pair candles **derived from the two KAS series** (the founder price rule: a pair fill never makes a price). For every bucket in
+pair candles **derived from the two KAS series** (the price rule: a pair fill never makes a price). For every bucket in
 which A or B traded in KAS (5.3 candles, prices per each token's `price_basis`): `o` = open(A) / open(B), `c` = close(A) /
 close(B), `h` = high(A) / low(B) and `l` = low(A) / high(B) (the bounds of the implied rate the two series allow in the bucket,
 not observed trades). A side without a KAS trade in the bucket carries its last close forward (also from before the window;
@@ -1275,7 +1275,7 @@ candles 0.61 s for all (16 distinct ones: 4.2 s), stats 71 ms, tokens 51 ms, boo
 (the request timeout, a disconnect) stops costing its connection: a read not started yet is not run, a running statement
 is interrupted (`sqlite3_interrupt`) and the connection goes back to the pool at once (before, it ran to its end, or to the
 20 s watchdog).
-**Per client** (R3C2-1, while the per-client rate limit is on): one client (a rate-limit key: an IPv4 address or an IPv6
+**Per client** (while the per-client rate limit is on; finding R3C2-1): one client (a rate-limit key: an IPv4 address or an IPv6
 prefix) has at most 1 read on the light lane and 2 on the heavy lane at once, waiting or running, and at most 32 requests in
 flight (`503 overloaded` past it), so its extra reads wait on its own permits, never in a lane's queue, and a few clients
 cannot hold the 256 request permits. `/v1/health` serves the store counters from memory: one light read refreshes them at
@@ -1304,7 +1304,7 @@ indexes and triggers cost the write path nothing measurable: the KOB-only capaci
 chain) ran at 2,778 tx/s at the tip and 3,460 catching up, against 2,773 and 3,135 for the earlier build on the same PC
 under the same load.
 
-**Upgrade (audit 2026-10-30 I9).** This build adds the indexes the per-order and per-request scans of a large store needed
+**Upgrade (AUDIT-2026-10, section 15).** This build adds the indexes the per-order and per-request scans of a large store needed
 (`token_holdings_token_program`, `token_holdings_token_page`, `token_holdings_owner_page`, `token_utxos_custody_live`, `orders_token_tpl`,
 `token_events_token_tpl`) and drops `token_holdings_token`, which no read used. They are built at the first start, before the API
 answers: **10 s on a synthetic store of 1.1 million holdings of one token with 750,000 orders (1.2 GB; the file grew by 0.25 GB)**;
@@ -1403,21 +1403,21 @@ stall or drain any executor:
   `whoami`) and the privileged principals (SYSTEM, Administrators, the built-in Administrator, TrustedInstaller, the owner placeholders: they can read any file anyway) may. An ACL that cannot be read (no `icacls`) or an account
   whose SID `whoami` cannot tell is refused too. `KOB_KEY_ACL_STRICT=0` turns each refusal into a warning (not recommended).
   `icacls` and `whoami` run from `%SystemRoot%\System32` by their full path, never by bare name (Windows would look next to
-  kobd.exe first; audit 2026-11-23 D2-1). At each start kobd also logs an error for its program, its folder, the
+  kobd.exe first; finding D2-1). At each start kobd also logs an error for its program, its folder, the
   configuration file and its folder, the data directory (before it exists: the folder it is made in), the key file and its
   folder and the `--inventory-policy` file when another account can change them (write, add a file, delete, change the
   ACL, own it; Unix: owned by another account than this one or root, or group- or world-writable, a sticky folder excepted;
-  audit D-2, R3D-3, R3D-6), or when their permissions or owner cannot be read (refused on mainnet: nobody can tell who may
-  change them). The log file and its folder are checked too (R4D-I2). So is every folder above these paths, up to the
+  finding D-2), or when their permissions or owner cannot be read (refused on mainnet: nobody can tell who may
+  change them). The log file and its folder are checked too. So is every folder above these paths, up to the
   drive's or file system's root, on the path as given and on its real path (links and junctions resolved; a link others
   can retarget counts): a folder counts when another account can rename it or what is in it (Windows: DELETE on it,
   delete-child, or the right to grant them, an inherit-only entry not counting; Unix: owned by another account than this
   one or root, or group- or world-writable without the sticky bit), since it could then put a whole kob folder of its own
-  in place of yours (R4D-2). The quickstart folders pass (`%LOCALAPPDATA%\kob`, `C:\ProgramData\kob` after `kobd setup`,
+  in place of yours. The quickstart folders pass (`%LOCALAPPDATA%\kob`, `C:\ProgramData\kob` after `kobd setup`,
   `/opt/kob`, `/var/lib/...` under systemd, the Docker image's `/data`). A folder made by hand directly under a drive's root
   (`C:\tools`, holding `C:\tools\kob`) gets Authenticated Users Modify by inheritance and is refused: restrict it as `kobd
   setup` restricts the kob folder (the printed `icacls` line) or move kob into the profile. Where permissions cannot be
-  set the refusal says so instead of printing a command that cannot work (R4D-4): a Windows drive in WSL (`/mnt/c`, every
+  set the refusal says so instead of printing a command that cannot work: a Windows drive in WSL (`/mnt/c`, every
   file mode 777: move kob to the Linux file system, e.g. `~/kob`), a Windows folder bind-mounted into Docker Desktop as
   `/data` (use a named volume), a network share, and a drive's root (`D:\kobd.exe`: use a folder). `kobd match`, `kobd
   keep` and `kobd withdraw` check the same. On mainnet it refuses to start; on testnet-10 it warns and goes on, since a folder at
@@ -1502,7 +1502,7 @@ Cross-check against a second node/instance: compare `cursor_hash` and the order 
   `newer_release_seen: {version, first_seen_daa}` (`null` otherwise), `kob_newer_release_seen` is 1, `kob watch health` prints
   it, and one INFO line is logged per release. It is kept across restarts and clears when the executor runs that release.
   It never changes what the executor does.
-* **The founder's posts on X**, which announce each release (notes, hashes, any migration window).
+* **The maintainer's posts on X**, which announce each release (notes, hashes, any migration window).
 
 Before installing, check the release against its tag, `SHA256SUMS` and its provenance (`docs/ops/release.md`, sections 6
 and 7a): the chain notice says only that someone places with a newer build.

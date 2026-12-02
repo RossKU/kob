@@ -542,7 +542,7 @@ fn a_chromatic_table_rises_at_every_level_or_is_refused() {
 const VECTOR_REALISED: i64 = 999_999_998_632;
 const VECTOR: [i64; 13] = [27_634, 29_278, 31_018, 32_863, 34_817, 36_888, 39_081, 41_405, 43_867, 46_475, 49_239, 52_167, 55_268];
 
-/// P-L4: a curve state with no level, or more levels than one push holds, is an error wherever it
+/// A curve state with no level, or more levels than one push holds, is an error wherever it
 /// comes in (an indexer's JSON, a builder request), never a panic of the cancel builder or of the
 /// address computation (a trap in kob-wasm).
 #[test]

@@ -192,7 +192,7 @@ small, .small { font-size: 0.85em; }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
-/* one visible keyboard ring for every control (review L-14): buttons, links, inputs, selects, summaries, range sliders and anything with a tabindex, so a class
+/* one visible keyboard ring for every control: buttons, links, inputs, selects, summaries, range sliders and anything with a tabindex, so a class
    that has no rule of its own (the ticket's .tk-available and .tk-slider-range) still shows where the focus is. A control that draws its own ring (an input's
    inset one, the table's sort button) overrides it with a more specific rule, so nothing is ringed twice; a pointer press does not show it (:focus-visible).
    The ring follows the control's own corners: no border-radius here, or a pill would turn square while focused. */
@@ -278,7 +278,7 @@ small, .small { font-size: 0.85em; }
 .header-tools { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; margin-left: auto; min-width: 0; }
 .header-wallet { display: flex; align-items: center; min-width: 0; }
 /* the connected wallet: ONE chip that is the button of its menu (WalletButton.tsx): the wallet icon, the address, a network badge only when it differs from the
-   app's, a chevron. Copy, the explorer and Disconnect are in the menu under it, not beside the address (review M-14) */
+   app's, a chevron. Copy, the explorer and Disconnect are in the menu under it, not beside the address */
 .header .hp-trigger.wallet-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--ctl-h); padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; }
 .header .hp-trigger.wallet-chip:hover:not(:disabled), .header .hp-trigger.wallet-chip[aria-expanded='true'] { background: var(--surface-3); }
 .wallet-address { white-space: nowrap; font-weight: 600; }
@@ -361,7 +361,7 @@ small, .small { font-size: 0.85em; }
 .footer .ff-disc { margin-top: 16px; max-width: 72em; }
 .ff-disc strong { color: var(--warn); }
 .footer .ff-meta { margin-top: 10px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 0; }
-/* an app page: ONE compact line (FooterView, review L-04): the brand, the version, the open review lead, the links, the attribution; it wraps only where the
+/* an app page: ONE compact line (FooterView): the brand, the version, the open review lead, the links, the attribution; it wraps only where the
    window is too narrow for it */
 .footer-compact { padding: 8px 0; font-size: 12px; line-height: 1.4; }
 .ff-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; }
@@ -611,8 +611,7 @@ small, .small { font-size: 0.85em; }
 body.modal-open { overflow: hidden; }
 
 /* ONE place for every notification on a desktop and a tablet: the top right, just under the sticky header (--toast-top, kit/Toast.tsx), near the bell
-   (founder 2026-11-14: all toasts and the flow card at the top right under the header, so none covers the order ticket's button; it was bottom right,
-   e43d81105 / review L-02). Never over the header or its wallet chip. The card of the task running (an order's send, a flow) is on top, the toasts
+   (all toasts and the flow card at the top right under the header, so none covers the order ticket's button). Never over the header or its wallet chip. The card of the task running (an order's send, a flow) is on top, the toasts
    stack under it, the newest lowest. A phone: below */
 .toast-host { position: fixed; right: 16px; top: calc(var(--toast-top, 56px) + 8px); z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 32px); width: 360px; pointer-events: none; }
 .toast-host > * { pointer-events: auto; }
@@ -665,7 +664,7 @@ body.modal-open { overflow: hidden; }
 
 .amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amount-unit { color: var(--muted); margin-left: 4px; font-size: 0.88em; }
-/* the "per TOKEN" part of a price unit (kit/UnitText.tsx): two steps smaller than the quote beside it (one on phones), never below 11px (founder 2026-11-12) */
+/* the "per TOKEN" part of a price unit (kit/UnitText.tsx): two steps smaller than the quote beside it (one on phones), never below 11px */
 .unit-per { font-size: max(11px, 0.8em); }
 @media (max-width: 639px) { .unit-per { font-size: max(11px, 0.9em); } }
 .copy { display: inline-flex; align-items: center; gap: 4px; }
@@ -760,7 +759,7 @@ body.modal-open { overflow: hidden; }
 /* the one-line note of a dead node (NodeDownNote.tsx): a line in the warn colour, no box */
 .node-down-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 0.85rem; line-height: 1.4; color: var(--warn); }
 .node-down-note .btn { min-height: 24px; padding: 0 8px; color: var(--text); }
-/* the identity tile of a token (Fingerprint.tsx) sits on the surface in either theme (review L-13): a white tile is a hole in a dark page. The dots keep their colours, they are the identity */
+/* the identity tile of a token (Fingerprint.tsx) sits on the surface in either theme: a white tile is a hole in a dark page. The dots keep their colours, they are the identity */
 svg.fp > rect:first-of-type { fill: var(--surface-2); stroke: var(--border); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .raw-details { margin-top: 2px; }
 .raw-details summary { cursor: pointer; }
@@ -837,7 +836,7 @@ a.explorer-link:hover { color: var(--primary); border-bottom-color: var(--primar
 .fiat-note { margin: 4px 0 8px; line-height: 1.35; }
 .pf-fiat-note { margin: -4px 0 10px; }
 
-/* ------------------------------------------------------------------ touch: tap targets (review M-11) */
+/* ------------------------------------------------------------------ touch: tap targets */
 
 /* the browsers' own checkbox, in the app's colour at every pointer; 13 px is too small to hit with a finger */
 input[type='checkbox'], input[type='radio'] { accent-color: var(--primary); }

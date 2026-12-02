@@ -14,7 +14,7 @@ use serde_json::Value;
 
 /// How many times the reference fee a plan may pay without `--allow-high-fee`.
 pub const FACTOR: u64 = 4;
-/// The most any transaction may pay in fees, whatever a node's estimate says (R9FC-2): 0.5 KAS, the web's
+/// The most any transaction may pay in fees, whatever a node's estimate says: 0.5 KAS, the web's
 /// `FEE_ABSOLUTE_MAX`. Only `--max-fee` changes it; `--allow-high-fee` lifts the relative ceiling, not this one.
 pub const FEE_ABSOLUTE_MAX: u64 = 50_000_000;
 /// The issue code of a plan above the absolute ceiling.
@@ -147,7 +147,7 @@ mod tests {
         assert!(c.violation(FEE_ABSOLUTE_MAX, 1).is_none());
         // And asks no node.
         assert!(Ceiling::read("ws://127.0.0.1:1", true).violation(FEE_ABSOLUTE_MAX, 1).is_none());
-        // It never lifts the absolute ceiling (R9FC-2): only --max-fee moves that.
+        // It never lifts the absolute ceiling: only --max-fee moves that.
         let e = c.violation(FEE_ABSOLUTE_MAX + 1, 1).unwrap();
         assert!(e.contains("--max-fee") && e.contains(CODE_ABSOLUTE), "{e}");
         set_max_fee(2 * FEE_ABSOLUTE_MAX);

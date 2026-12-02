@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Generates the evidence-span check of the stop readers (TPLGEN, audits R10CC-1 and R12-1).
+// Generates the evidence-span check of the stop readers (findings R10CC-1, R12-1).
 //
 // A template's bytes are `0x6b ‖ state ‖ 0x6c ‖ code`: the state span runs as script, and the template hash covers
-// only the code around it. A hand-built order can therefore put opcodes where a field should be (R10CC-1), or end its
-// span with a push that swallows its whole code, which then never runs (R12-1). A stop reader that takes such an order
+// only the code around it. A hand-built order can therefore put opcodes where a field should be (finding R10CC-1), or end its
+// span with a push that swallows its whole code, which then never runs (finding R12-1). A stop reader that takes such an order
 // as evidence of a fill would read a fill that never happened. So every reader proves, right after it takes the
 // evidence order's span, that each field's push header sits at its canonical offset with its canonical bytes: the
 // span then parses push, data, push, data, ..., ends exactly at the span end, and the order's code runs as compiled.
@@ -52,7 +52,7 @@ const SOURCES = {
   'orders/kron/KobIfdAskKron.sil': { book: ['spanAskKron'], pair: [] },
   'orders/kron/KobIfdBidKron.sil': { book: ['spanBidKron'], pair: [] },
 };
-// The sources whose evidence fill entry carried the earlier own-span check (R10CC-1): it must be gone.
+// The sources whose evidence fill entry carried the earlier own-span check (finding R10CC-1): it must be gone.
 const FORMER = ['orders/KobAsk.sil', 'orders/KobBid.sil', 'orders/KobPair.sil', 'orders/kron/KobAskKron.sil', 'orders/kron/KobBidKron.sil'];
 
 /** The headers of a canonical state span: [offset, header bytes] per field. */
@@ -175,7 +175,7 @@ for (const src of FORMER) {
     bad++;
   }
 }
-// R13-2: the generated functions are pinned above; their call sites are pinned here. In every reader source, each
+// The generated functions are pinned above; their call sites are pinned here. In every reader source, each
 // `tplState(` call (its definition aside) is classified by its input argument:
 //   ev   an evidence order (touch evidence): the next line is `spanX(o);` on the span it took, with X the layout of
 //        the template it read (`ASK_TPL` / `BID_TPL`: the source's ask or bid layout; a template picked at run time:

@@ -1,7 +1,7 @@
 /*
  * kHeavyHash OpenCL kernel for Kaspa mining (tn10-miner `--backend gpu`).
  *
- * Provenance: the founder's own earlier code, `kheavyhash.cl` from his TN12 GPU miner (gpu_miner_remnants_2026-04-17.zip: this kernel,
+ * Provenance: the maintainer's own earlier code, `kheavyhash.cl` from a TN12 GPU miner (gpu_miner_remnants_2026-04-17.zip: this kernel,
  * a C host lib and the Python driver tn12_miner.py), which mined verified TN12 blocks on an Adreno 750 at ~260 KH/s. Kept here with
  * these changes (2026-10-02): the per-nonce hash is factored out of `mine_nonces` into `kheavyhash()` so that the test kernel
  * `hash_nonces` runs exactly the same code; `mine_nonces` collects up to MAX_RESULTS winners through an atomic counter instead of one

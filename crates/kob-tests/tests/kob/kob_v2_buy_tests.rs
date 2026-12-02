@@ -425,7 +425,7 @@ impl Net {
             int(p.price_end),
             int(p.decay_step),
         ]);
-        // KobBid with the delivery block (WP-C1): the evidence bid delivers in mode 0 (mode, recvThreshold, topupTip, bought)
+        // KobBid with the delivery block: the evidence bid delivers in mode 0 (mode, recvThreshold, topupTip, bought)
         let code = src("KobBid");
         if code.contains("init_bought") {
             a.extend([int(0), int(0), int(0), int(0)]);

@@ -1,8 +1,9 @@
-# Bid delivery modes: frozen specification (work package S0)
+# Bid delivery modes: frozen specification
 
-Status: frozen 2026-11-16 on branch `delivery`. This is the contract between the work packages C1 to D1. Background,
-measurements and the reasons are in [`borrow-topup.md`](borrow-topup.md) (sections 13, 16, 17); the reference prototypes are
-`contracts/prototypes/borrow/` and their engine experiments `crates/kob-tests/tests/design/borrow_topup_experiments.rs`.
+Status: implemented. This is the contract that the order templates, the builders, the indexer, the matcher and the apps follow. Background,
+measurements and the reasons are in [`borrow-topup.md`](borrow-topup.md) (sections 13, 16, 17); the reference prototypes
+`contracts/prototypes/borrow/` and their engine experiments `crates/kob-tests/tests/design/borrow_topup_experiments.rs` are in
+the git history only.
 
 **Change control.** A package that finds a rule here impossible or unsafe stops and reports; it does not improvise. Only the
 integrator edits this file. Labels: **[engine]** = shown by the reference experiments; **[spec]** = decided here, to be built
@@ -213,7 +214,7 @@ Frozen router shape [spec, C4]:
   pair orders, the exits of non-repeating entries), IOC / FOK / market orders, KRON deliveries and repeating entries. 1 and 2
   only when the user picks them in the advanced settings (or as the wallet default in Settings). IOC / FOK / market orders,
   KRON deliveries and repeating entries ignore the pick and deliver each fill. A top-up default that the order cannot have falls
-  back to 0. Decision 2026-11-17 (founder): the default returns to mode 0; it had been 1 for resting orders. The contracts do not change.
+  back to 0. The contracts do not change.
 - **Pair tip.** The raise of the default pair tip for the custody input of later fills (`ceil(1.25 × extra)` per later fill) applies
   only when the user picks mode 1; at the mode-0 default the pair tip is the plain default.
 - **Tip.** `topupTip = min(deliveryCarrier, ceil(1.25 × topup_extra[program]))`. The user may raise it up to `deliveryCarrier`,
@@ -261,7 +262,7 @@ The prototypes and `tests/design/` are reference only: no package edits them, an
 
 ## 12. Known limitations
 
-- **The contracts accept any `topupTip <= deliveryCarrier`; the gate caps it (audit S4).** A form-2 fill takes any receive
+- **The contracts accept any `topupTip <= deliveryCarrier`; the gate caps it.** A form-2 fill takes any receive
   UTXO of the maker's key, also one its filler made with 0 units. Per fill the filler then gains
   `topupTip - v - f_make - f_extra`: `v` the KAS of that UTXO, which rides on `D` to the maker and is at least
   `COVENANT_OUTPUT_MIN` (0.08 KAS, KIP-9; less only with the credit of inputs as small, which cost as much to make); `f_make` its share of the fee of the transaction that made it (many can share one);

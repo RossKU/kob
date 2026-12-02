@@ -328,7 +328,7 @@ test.describe('token page', () => {
     await expect(appPage.getByTestId('ticket-container')).toBeVisible();
     await expect(appPage.getByTestId('first-order')).toHaveCount(0);
     await expect(appPage.getByTestId('first-order-entered')).toHaveCount(0);
-    // the scale is the indexer's market scale, said as its word (R9FB3-2)
+    // the scale is the indexer's market scale, said as its word
     await expect(appPage.getByTestId('badge-family')).toHaveAttribute('title', /the price scale the indexer reports for its market/);
   });
 
@@ -344,7 +344,7 @@ test.describe('wallet', () => {
   test('connecting the wallet shows its address and network; disconnect returns to the connect button', async ({ appPage }) => {
     const connect = appPage.getByTestId('wallet-connect');
     await expect(connect).toBeVisible();
-    await connect.click(); // the pick: the installed extension and the private key (founder 2026-11-11)
+    await connect.click(); // the pick: the installed extension and the private key
     await expect(appPage.getByTestId('wallet-choose').getByRole('button')).toHaveText(['Connect KasWare', 'Private key']);
     await expect(appPage.getByTestId(TESTID.walletConnectKaspire)).toHaveCount(0); // only the installed wallet is offered
     await appPage.getByTestId(TESTID.walletConnectKasware).click();

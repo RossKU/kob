@@ -37,7 +37,7 @@ struct Flaky {
     /// Serves its VSPC answers from this node instead (another view of the chain), while every other call answers from
     /// `node`.
     vspc_from: Mutex<Option<Arc<MockNode>>>,
-    /// Drips the chain (R4C1-M1): every VSPC answer is at most this many chain blocks, whatever the window asked
+    /// Drips the chain (finding R4C1-M1): every VSPC answer is at most this many chain blocks, whatever the window asked
     /// (`minConfirmationCount` ignored), after this delay.
     drip: Mutex<Option<(usize, Duration)>>,
     /// Claims a sink and a virtual DAA score this far past its real ones.
@@ -531,10 +531,10 @@ fn paced(c: &mut FollowerConfig) {
     c.authority_stall = Duration::from_millis(300);
 }
 
-/// R4C1-M1: a chain authority that gives the chain slower than real time from an old cursor is handed over, whatever it
+/// A chain authority that gives the chain slower than real time from an old cursor is handed over, whatever it
 /// says of its own position: one chain block a poll with its sink claimed just past the cursor (an unbounded request;
-/// `catching_up` all the same, R8C1-L4), exactly 100 a poll the same way, and one a poll with a sink and a virtual DAA claimed far ahead
-/// (`catching_up`, bounded windows). Each answer applies, but none is progress, so after the stall (3 minutes in
+/// `catching_up` all the same), exactly 100 a poll the same way, and one a poll with a sink and a virtual DAA claimed far ahead
+/// (`catching_up`, bounded windows) (finding R4C1-M1). Each answer applies, but none is progress, so after the stall (3 minutes in
 /// production, 300 ms here) the other node leads and catches up to the tip. `/v1/health` reports the lag by the cursor
 /// block's age, whatever the authority claims.
 #[tokio::test]
@@ -567,8 +567,8 @@ async fn an_authority_that_gives_the_chain_slower_than_real_time_is_handed_over(
         .await;
         let took = t0.elapsed();
         let states = states.into_inner().unwrap();
-        // Whatever it claims of its position, the follower is `catching_up`: the cursor block's verified age decides
-        // (R8C1-L4). Before, a sink claimed just past the cursor kept it `following`.
+        // Whatever it claims of its position, the follower is `catching_up`: the cursor block's verified age decides.
+        // Before, a sink claimed just past the cursor kept it `following`.
         assert!(states.contains(&FollowerState::CatchingUp) && !states.contains(&FollowerState::Following), "case {k}: {states:?}");
         assert!(took < Duration::from_secs(10), "case {k}: {took:?}");
         let h = r.health.snapshot();
@@ -580,7 +580,7 @@ async fn an_authority_that_gives_the_chain_slower_than_real_time_is_handed_over(
     }
 }
 
-/// R4C1-M1 with no other node: the dripping authority stays, its answers apply, but one period after its first answer it
+/// With no other node (finding R4C1-M1): the dripping authority stays, its answers apply, but one period after its first answer it
 /// is `failing` (`/v1/health` not ok), its answers are no progress, so the health turns `stale` ten minutes after the
 /// last progress, and `lag_seconds` shows the cursor block's age meanwhile.
 #[tokio::test]
@@ -614,8 +614,8 @@ async fn a_lone_authority_that_drips_the_chain_turns_the_health_failing_then_sta
 ///   health shows the real lag until it is fresh;
 /// - a deep reorg, from a fresh cursor and from an old one;
 /// - an answer that pauses (here 300 ms) in a catch-up from an old cursor;
-/// - at the tip, a node that claims a sink far ahead in every other answer (R4C1-I3): a cursor within the tolerance is
-///   progress, and the state follows the cursor's verified age, so it stays `following` (R9C1-L2; before, the claim
+/// - at the tip, a node that claims a sink far ahead in every other answer: a cursor within the tolerance is
+///   progress, and the state follows the cursor's verified age, so it stays `following` (before, the claim
 ///   flipped it to `catching_up`).
 #[tokio::test]
 async fn honest_nodes_are_never_failing_by_the_pace_rule() {

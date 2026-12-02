@@ -188,7 +188,7 @@ const RowCells = memo(
           {r.moreMarkets > 0 ? <span class="act-more" title={t(r.moreMarkets === 1 ? 'activity.moreMarketsTitle.one' : 'activity.moreMarketsTitle.other', { n: r.moreMarkets })}>{t('activity.moreMarkets', { n: r.moreMarkets })}</span> : null}
           <span class="act-txm" title={r.txid}>{r.txid}</span>
         </span>
-        {/* the whole id: as much of it as the column has room for, then an ellipsis at its end (founder 2026-11-12: no middle ellipsis); the link and the title have it whole */}
+        {/* the whole id: as much of it as the column has room for, then an ellipsis at its end (no middle ellipsis); the link and the title have it whole */}
         <span class="act-c-tx" role="cell" title={r.txid}>{r.txid}</span>
         <span class="act-c-who" role="cell" title={addrs.length ? t(addrs.length === 1 ? 'activity.wallet.title.one' : 'activity.wallet.title.other', { list: addrs.join(', ') }) : undefined} data-testid="activity-wallet">
           {addrs.length ? (

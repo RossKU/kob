@@ -33,7 +33,7 @@ export function tokenMarketOf(s: Pick<Services, 'kob' | 'registry'>, token: Toke
 }
 
 /**
- * The clock the planners sign times from (R9FB3-1): the node's DAA judged against the indexer's
+ * The clock the planners sign times from (finding R9FB3-1): the node's DAA judged against the indexer's
  * verified present (its cursor's verified header time advanced by the wall clock, never the node DAA
  * it relays) and, when given, the highest `blockDaaScore` the plan read. Added load: none on the node
  * (the same one call as `readClock`); one `/v1/health` read of the indexer, at plan time only.
@@ -224,7 +224,7 @@ export interface HoldingsPart {
  * ticket shows its node banner and plans nothing. An unreadable book is reported in
  * `bookUnavailable`, and so is a side whose touch could not be checked because an order read of
  * the indexer failed (`VerifiedBook.unread`): planned as empty, a take shown as "Fill now" would
- * become a resting limit at the click, without the marketable warning (R6B-L1).
+ * become a resting limit at the click, without the marketable warning.
  */
 export async function readMarketPart(s: Pick<Services, 'indexer' | 'kob' | 'node' | 'sdk' | 'config'>, market: TokenMarket, o: Pick<BuildEnvOptions, 'offline' | 'depth'> = {}): Promise<MarketPart> {
   // The indexer in use now serves the book and the order reads behind it alike. With failover,
@@ -297,14 +297,14 @@ export async function readHoldingsPart(
         })
       : Promise.resolve([]);
   const [tokenUtxos, orders] = await Promise.all([s.tracker.tokenUtxosFor(wallet.pubkey, { covenantId: token.covenantId, program: token.program }), mine]);
-  // more own orders than the app reads: said as such, it does not clear by waiting (R9B-L4)
+  // more own orders than the app reads: said as such, it does not clear by waiting
   if (orders === 'too-many') return { tokenUtxos, ownOrders: null, ownOrdersTooMany: true };
   return { tokenUtxos, ownOrders: orders ? ownOrderRefs(market, orders) : null };
 }
 
 /**
  * Pages of 200 of the wallet's own active orders of one token the ticket reads for self-trade
- * prevention: 10,000 orders. A list cut there is not read (R8B-L3). Only orders that name the wallet
+ * prevention: 10,000 orders. A list cut there is not read. Only orders that name the wallet
  * as maker make it long, and a maker with more live orders of one token than that is refused until
  * some end.
  */
@@ -320,12 +320,12 @@ export const PAIR_LIST_PAGES = 20;
  * A/B. When both are cut (more than 4,000 active orders of each token), what was read is used only
  * if it holds, on each side, at least as many A/B pair orders as the indexer's own pair book counts
  * in its direct and entry levels; otherwise the book is unavailable. Many orders of one token can
- * no longer shut the pair ticket (R8B-M2); only flooding both tokens while the pair's own orders are
- * old can, and then the order waits, it is never planned against a book that may miss them
- * (R7B-L3). The indexer's pair book names no covenant ids, so its orders cannot be read one by one.
+ * no longer shut the pair ticket (finding R8B-M2); only flooding both tokens while the pair's own orders are
+ * old can, and then the order waits, it is never planned against a book that may miss them.
+ * The indexer's pair book names no covenant ids, so its orders cannot be read one by one.
  */
 async function pairOrdersOf(indexer: NonNullable<Services['indexer']>, a: Hex, b: Hex, pv: PairBookView): Promise<OrderView[] | 'too-many' | null> {
-  // The pair's own live orders, both directions (kobd's pair route, R9B-L4): what other orders
+  // The pair's own live orders, both directions (kobd's pair route): what other orders
   // either token has does not matter. A pair with more than this reads is "too many" (it does not
   // clear by waiting). An older indexer without the route falls back to the two tokens' lists.
   if (typeof indexer.allPairOrders === 'function') {
@@ -572,7 +572,7 @@ export async function buildPairPlanEnv(services: Services, wallet: Pick<WalletIn
           routeLevels(ma.book, mb.book, a.scale, b.scale),
         );
         book = checked.book;
-        // A side of direct orders that could not be read is unknown, not empty (R7B-L2).
+        // A side of direct orders that could not be read is unknown, not empty.
         if (checked.unread.length) guardsUnavailable.push('book');
         if (checked.dropped.length) console.info(`pair book check: ${checked.dropped.length} order(s) of the indexer's pair book left out (${[...new Set(checked.dropped.map((d) => d.reason))].join(', ')})`);
         if (checked.beyond) console.info(`pair book check: ${checked.beyond} order(s) behind the verified depth are not part of the book`);

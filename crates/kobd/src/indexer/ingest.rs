@@ -565,7 +565,7 @@ impl Ingest {
     /// That happens after a start at the sink or at a block, and after a rebase past unread chain.
     /// The marker only ever moves forward. It returns the value now stored.
     ///
-    /// It is a logged operation (`LogOp::HistoryFrom`), so `kobd db replay` keeps it (R3C2-4).
+    /// It is a logged operation (`LogOp::HistoryFrom`), so `kobd db replay` keeps it.
     pub fn mark_history_from(&mut self, daa: u64) -> Result<u64, IngestError> {
         self.apply_ops(vec![LogOp::HistoryFrom { daa }], None)?;
         Ok(history_from_daa(&self.conn)?.unwrap_or(daa))
@@ -718,10 +718,10 @@ impl Ingest {
         }
         // The candle aggregates follow the fills this transaction wrote or reverted.
         super::candles::refresh(&tx, &self.proc.tokens)?;
-        // The pair volume of the minutes whose pair fills this transaction wrote or reverted (R5C2-6).
+        // The pair volume of the minutes whose pair fills this transaction wrote or reverted.
         super::pair_volume::refresh(&tx)?;
         // The fillable windows of the live books follow the orders this transaction wrote and the new
-        // DAA score (R4C2-2), under this writer's listing minimum (the dust class, R5C2-1).
+        // DAA score (finding R4C2-2), under this writer's listing minimum (the dust class, finding R5C2-1).
         super::db::ensure_book_rules(&tx, self.proc.rules.min_order_value_sompi)?;
         super::db::maintain_live_books(&tx, super::processor::sql_int(cursor.daa), Some((now_ms() / 1000) as i64))?;
         set_cursor(&tx, &cursor)?;

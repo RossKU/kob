@@ -109,13 +109,13 @@ test('both tokens unregistered, no token in the registry: the pair opens, an ord
   await waitReviewable(page);
   await clickPlaceOnly(page);
   const rows = await identityRows(page);
-  // the identity rows of both tokens (a scale row per token whose unit is the indexer's, R9FB3-2)
+  // the identity rows of both tokens (a scale row per token whose unit is the indexer's)
   expect(Object.keys(rows).filter((k) => k.startsWith('ext-')).sort()).toEqual([`ext-${base}`, `ext-${QUOTE}`].sort());
-  expect(rows[`ext-${QUOTE}`]!.text).toContain(QUOTE); // the whole id (founder 2026-11-12)
+  expect(rows[`ext-${QUOTE}`]!.text).toContain(QUOTE); // the whole id
   const receipt = await readReceipt(page);
   // The amounts read as the ticket read them: 8 and 6 decimals, the scales of the two markets. A
   // token without a ticker is named by its id, also as the quote.
-  // with no tickers the units are "token A" / "token B"; both whole ids are named above (founder 2026-11-12)
+  // with no tickers the units are "token A" / "token B"; both whole ids are named above
   expect(receipt.orders[0]!.rows).toMatchObject({
     Pair: 'sells token A for token B (prices in token B per token A)',
     'Base tokens locked in the order': '2 token A',
@@ -362,7 +362,7 @@ test.describe('the private-key signer', () => {
     await expect(page.getByTestId('signer-overlay')).toBeVisible();
     const receipt = await readReceipt(page);
     expect(receipt.from).toBe('signer');
-    // the lines say "token A" / "token B"; both ids are named in full above them (founder 2026-11-12)
+    // the lines say "token A" / "token B"; both ids are named in full above them
     expect(receipt.orders[0]!.rows).toMatchObject({
       Pair: 'sells token A for token B (prices in token B per token A)',
       'Base tokens locked in the order': '2 token A',

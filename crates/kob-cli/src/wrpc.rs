@@ -141,7 +141,7 @@ pub fn parse_reply(text: &str, id: u64) -> Result<Reply, WrpcError> {
         return Ok(Reply::Other);
     }
     if let Some(err) = v.get("error").filter(|e| !e.is_null()) {
-        // the node's words: through the one sanitiser, bounded (R8F3c-2)
+        // the node's words: through the one sanitiser, bounded (finding R8F3c-2)
         let msg = crate::text::clean_long(
             &err.get("message").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| err.to_string()),
             400,
@@ -273,7 +273,7 @@ impl Conn {
 /// One-shot call: connect, send one request, return the response `params`.
 /// [`call`] asked of each node behind `url`: both nodes of the default pair, else the one node the
 /// user named (who is then trusted for it).
-/// One warning line per run when a node is reached over plain `ws://` on a host that is not this computer (R9FC-6):
+/// One warning line per run when a node is reached over plain `ws://` on a host that is not this computer:
 /// what it says (and any credential in the URL) is readable and changeable on the way.
 fn warn_plain(host: &str) {
     static ONCE: std::sync::Once = std::sync::Once::new();

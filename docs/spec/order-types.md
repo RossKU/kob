@@ -207,8 +207,8 @@ each pair template is one template for both families of each of its tokens (its 
 Every entry refuses a transaction on a KIP-21 user lane (`OpTxSubnetId` must be native). Every stop reader proves the
 state span of the evidence order it reads canonical (each field's push header at its offset, with its bytes), so a
 hand-built order whose span hides code, or swallows its code in a final push, is never evidence (2026-11-25
-generation; audits R10CC-1, R12-1). The evidence kinds' cancels and the bids' refunds refuse a signature script that
-starts with the fill's 8-byte push `0x08`, so only the fill entry runs one (R11T-1).
+generation; findings R10CC-1, R12-1). The evidence kinds' cancels and the bids' refunds refuse a signature script that
+starts with the fill's 8-byte push `0x08`, so only the fill entry runs one (finding R11T-1).
 Known limit: `KobBid`'s refund slot (`refundTo`) accepts any input without a covenant id, including another program's
 script; no KOB script combines with a bid that way today (2026-11-25 contract review).
 
@@ -216,7 +216,7 @@ script; no KOB script combines with a bid that way today (2026-11-25 contract re
 
 Every order type below exists on a pair too (*Pair orders*); the table names the KAS-quoted covenants.
 
-On chain, every `tif` other than 0 (GTC) and 2 (FOK) behaves as IOC (decision D7). KOB's software (`kobd::sanity::check`) does not list, fill or refund an order with `tif` outside {0, 1, 2}; its maker can still cancel it, and anyone can still fill or refund it on chain.
+On chain, every `tif` other than 0 (GTC) and 2 (FOK) behaves as IOC. KOB's software (`kobd::sanity::check`) does not list, fill or refund an order with `tif` outside {0, 1, 2}; its maker can still cancel it, and anyone can still fill or refund it on chain.
 
 | Order type | Side | Covenant and key fields | Execution | What the user sees |
 |---|---|---|---|---|
@@ -277,7 +277,7 @@ costs the entry.
 
 The pair entries (`KobIfdPair`) repeat the same way in the quote token B (*Pair if-done entries*).
 
-**Known limit: a repeating sell-first `KobIfdPair` can stall on its prefund's rounding** (audit 2026-11-23 R2A-2). Each fill of
+**Known limit: a repeating sell-first `KobIfdPair` can stall on its prefund's rounding**. Each fill of
 n moves `⌈n·prefund / scale(A)⌉` of the B prefund to its exit, and each merge of m returns `⌈m·prefund / scale(A)⌉`; the
 ceilings of a split cost up to one base unit of B more than the ceiling of the whole, and a merge may give one back or not.
 The builder adds one base unit per possible fill but the last (`IfdPairState::b_custody_needed`), which covers every split
@@ -338,7 +338,7 @@ at most its price in B), the exact amounts of the tokens it holds, the stray gua
 token owned by its covenant id other than its own custodies) and its positional outputs. It does not check where the
 counterparty side comes from: a matcher may route it through the KAS books of A and B, net it against any number of
 opposite pair orders, or fill it from its own tokens (`matcher.md` §3.5). Prices are recorded only from KAS-book order
-fills: a pair fill against a pair order or inventory is volume only (`matcher.md` §3.5). *Decision 2026-10-05.*
+fills: a pair fill against a pair order or inventory is volume only (`matcher.md` §3.5).
 
 ### Plain pair orders (`KobPair`)
 
@@ -452,7 +452,7 @@ exactly as it books it (the committed `exitState` outside the mutable window, `p
 checks the other's leading 8-byte push); a merge into an armed, not yet filled entry fixes the auction origin, a merge
 into an entry with nothing left resets `armed` to 0.
 
-Token slots (audit 2026-10, AUD-33): a sell-first repeating exit's PARTIAL take-profit that re-arms moves four B outputs in
+Token slots (AUDIT-2026-10, section 5): a sell-first repeating exit's PARTIAL take-profit that re-arms moves four B outputs in
 one transaction (the exit's custody rest, the maker's profit, the entry's prefund custody and the filler's B). A program
 with 3 token outputs per transaction (the KCC-20 reference 3/3 and the public-mint build) cannot carry that shape when it is
 B, so while its entry is live such an exit takes profit (and re-arms) only by a fill that sells it out; a partial
@@ -501,7 +501,7 @@ extension commitment with the order's own (a KAS-book ask: its custody's commitm
 `extensionCommitment`; a `KobPair`: its custody's commitment and its `tExt`; the order's `extensionCommitment`, the
 committed exit's commitment of a `KobIfdAsk`, a pair order's `sExt` / `tExt` or `aExt` / `bExt`). Units of a covenant id
 with another commitment (a second commitment its genesis minted) are another token and never arm or trail a stop. The
-order templates before this check (audit 2026-10, finding AUD-EXT) compared only the covenant id and scale; orders placed
+order templates before this check (AUDIT-2026-10, section 5) compared only the covenant id and scale; orders placed
 under them are unknown to this build (`template-retirement.md`). What the covenant cannot see is a contaminated genesis
 that mints more units of the same commitment outside the token's program: such units cost their holder nothing, so their
 quotes can arm or trail a stop at a price nobody else can take. The registry's genesis check (`genesis_verified`) rules

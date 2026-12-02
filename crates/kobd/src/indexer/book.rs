@@ -287,7 +287,7 @@ pub(crate) fn live_orders_sql() -> &'static str {
 /// order UTXO, decoded state, custodies, bought-custody and strays. `None` when it is not one (not
 /// listed, not live, not proven, a state the numeric gate refuses, an inexact custody set).
 ///
-/// The book reads decide with it what one fill can take now (`indexer::takeable`, R6C2a-2), by the
+/// The book reads decide with it what one fill can take now (`indexer::takeable`, finding R6C2a-2), by the
 /// matcher's own candidate rules, so a book and an executor never disagree on what is fillable.
 pub(crate) fn listed_order_of(conn: &Connection, order_id: i64) -> DbResult<Option<ListedOrder>> {
     Ok(live_orders_with(conn, true, Some(order_id))?.into_iter().next())

@@ -303,7 +303,7 @@ The creators' own `https://` images are plain `<img>` loads governed by `img-src
 address* above); the blocklist and the report use the indexer's origin, already in `connect-src`.
 
 **Privacy.** The visitor's browser asks the source for the list (it sees the visitor's IP and that the market list was opened) and for the
-pictures of the rows in view (kascov.io for the checked copies; for a token without one, the creator's own host or an IPFS gateway, see above). The founder accepted this
+pictures of the rows in view (kascov.io for the checked copies; for a token without one, the creator's own host or an IPFS gateway, see above). KOB does this
 as other trading front ends do; there is no proxy through the host. The visitor can switch pictures off in Settings ("Load token icons", on by default): letters only, and no image host
 is contacted; "Load token logos from creator sites" switches off only the creators' addresses. The host sees nothing of this.
 
@@ -391,7 +391,7 @@ To test the full mainnet app before that, without opening it to anyone, use the 
 
 ### 4c. The internal mainnet app (a protected preview)
 
-The founder needs the full mainnet app to test with, while the public site stays on testnet-10. With `KOB_PAGES_MAINNET_INTERNAL=1` the workflow adds a
+The maintainer needs the full mainnet app to test with, while the public site stays on testnet-10. With `KOB_PAGES_MAINNET_INTERNAL=1` the workflow adds a
 second site, `mainnet-internal`: the normal app, network `mainnet`, the mainnet indexer (`KOB_PAGES_MAINNET_INDEXER_URL`, e.g.
 `https://kob-api.kaspa.ag`, and the other `KOB_PAGES_MAINNET_*` values), uploaded to **its own Pages project** (`KOB_PAGES_MAINNET_PROJECT`, never the public one) as a **preview**
 deployment on the branch `internal` (`--branch=internal`; the project's production branch, `KOB_PAGES_BRANCH`, must not be `internal`, and the run fails if the

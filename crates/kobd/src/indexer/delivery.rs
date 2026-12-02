@@ -188,7 +188,7 @@ pub fn fill_delivery(before: &AnyState, r: &Reveal) -> Option<FillDelivery> {
 /// state after the transaction requires (bid-delivery-spec §1, §5).
 ///
 /// It is the order's own bought token on its pinned program, owned by the order id (scheme `0x04`),
-/// with borrowing disabled and a zero borrow guard (every generation pins it exactly, R10D-1), the
+/// with borrowing disabled and a zero borrow guard (every generation pins it exactly, finding R10D-1), the
 /// order's extension commitment, and exactly `bought` base units. A
 /// look-alike of any other amount, token, program or commitment is a stray.
 pub fn is_bought_custody(after: &AnyState, cov: &Hash32, token: &Hash32, amount: i64, held: Option<&HeldOut>) -> bool {

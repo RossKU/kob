@@ -621,7 +621,7 @@ fn evidence_ev0(r: &Run, pa: TemplateId, pb: TemplateId) {
         });
         r.bad(&e, i);
         // NC2V the B evidence UTXO one DAA old with interval -10^12 in its state: a negative interval must not cancel the
-        // UTXO's age (audit 2026-10-29 F1)
+        // UTXO's age (AUDIT-2026-10, section 12)
         let (mut e, i) = ev0_ed(ask, pa, pb, &format!("NC2V{side} B evidence interval -10^12, its UTXO one DAA old"));
         let bi = e.input_of_cov(cov(0x94));
         e.set_input_daa(bi, NOW - 1);
@@ -723,7 +723,7 @@ fn evidence_ev1(r: &Run, pa: TemplateId, pb: TemplateId) {
         e.set_input_daa(vi, NOW - 10);
         r.bad(&e, i);
         // NC3V the pair evidence UTXO one DAA old with interval -10^12 in its state: a negative interval must not cancel the
-        // UTXO's age (audit 2026-10-29 F1)
+        // UTXO's age (AUDIT-2026-10, section 12)
         let (mut e, i) = ev1_ed(&format!("NC3V{side} pair evidence interval -10^12, its UTXO one DAA old"));
         let vi = e.input_of_cov(cov(0x93));
         e.set_input_daa(vi, NOW - 1);
@@ -769,7 +769,7 @@ fn evidence_exposure(r: &Run, pa: TemplateId, pb: TemplateId) {
     });
     r.bad(&e, i);
     // NC5V the A evidence UTXO one DAA old with interval -10^12 in its state: a negative interval must not cancel the UTXO's
-    // age (audit 2026-10-29 F1)
+    // age (AUDIT-2026-10, section 12)
     let (mut e, i) = honest("NC5V A evidence interval -10^12, its UTXO one DAA old");
     let ai = e.input_of_cov(cov(0x93));
     e.set_input_daa(ai, NOW - 1);

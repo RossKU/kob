@@ -28,7 +28,7 @@ pub const DAA_PER_SEC: i64 = 10;
 
 /// The skew, in seconds, two honest nodes' virtual DAA scores may show when asked one after the
 /// other: block propagation and the two round trips. Their DAA may differ by
-/// [`CLOCK_MARGIN_DAA`] = `DAA_PER_SEC * CLOCK_SKEW_SECS` = 100 (R9FC-1).
+/// [`CLOCK_MARGIN_DAA`] = `DAA_PER_SEC * CLOCK_SKEW_SECS` = 100 (finding R9FC-1).
 pub const CLOCK_SKEW_SECS: i64 = 10;
 /// See [`CLOCK_SKEW_SECS`].
 pub const CLOCK_MARGIN_DAA: i64 = DAA_PER_SEC * CLOCK_SKEW_SECS;
@@ -48,7 +48,7 @@ fn daa_of(node: &str, p: &Value) -> Result<i64, String> {
     .ok_or_else(|| format!("node {}: no virtualDaaScore in getBlockDagInfo", crate::wrpc::shown(node)))
 }
 
-/// The chain's present (virtual DAA score) and the local UTC clock (R9FC-1).
+/// The chain's present (virtual DAA score) and the local UTC clock (finding R9FC-1).
 ///
 /// The default pair: both nodes are asked (one `getBlockDagInfo` each: no subscription, no
 /// streaming) and must agree within [`CLOCK_MARGIN_DAA`], else "the two nodes disagree about the
@@ -99,7 +99,7 @@ pub fn verified_present(cursor_daa: i64, cursor_time_ms: Option<i64>, now_ms: i6
     Some(cursor_daa.saturating_add(ahead.min(PRESENT_AHEAD_MAX_SECS * DAA_PER_SEC)))
 }
 
-/// The indexer as a third witness of the chain's time (R9FC-1): its VERIFIED present
+/// The indexer as a third witness of the chain's time (finding R9FC-1): its VERIFIED present
 /// ([`verified_present`] of `/v1/health` `cursor_daa` and `cursor_time_unix_ms`), never its
 /// node's claim (`node_daa`, `lag_daa`). A present further than [`INDEXER_CLOCK_MARGIN_DAA`] from
 /// it marks the clock `disputed`: a timed order is refused, a cancel never is. No answer, no cursor
@@ -258,7 +258,7 @@ const OWNER_TOKEN_PAGES: usize = 50;
 
 // The holdings lists that were cut in this run: (token, why). An outsider can lengthen a list by
 // sending dust, so a cut list degrades (what was read is used, every unit confirmed on the node)
-// and is said once, never an error (R9T-1). `flow::finish` turns them into a warning.
+// and is said once, never an error (finding R9T-1). `flow::finish` turns them into a warning.
 thread_local! {
     static CUT_LISTS: std::cell::RefCell<Vec<([u8; 32], String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -271,7 +271,7 @@ pub fn take_cut_lists() -> Vec<([u8; 32], String)> {
 /// The indexer's token UTXOs of `owner` and the token `cov`, following `next_cursor` to its end.
 ///
 /// A page may be short or empty and still carry a cursor: the indexer reads a bounded number of
-/// the owner's rows of every token per page (R5C2-2). A list that has not ended after
+/// the owner's rows of every token per page. A list that has not ended after
 /// [`OWNER_TOKEN_PAGES`] pages, or whose cursor is malformed or repeats, is cut: what was read is
 /// returned with the reason (the indexer lists oldest first, so the units read are the oldest).
 fn owner_token_items(indexer: &str, owner: &[u8; 32], cov: &[u8; 32]) -> Result<(Vec<Value>, Option<String>), String> {
@@ -287,7 +287,7 @@ fn owner_token_items(indexer: &str, owner: &[u8; 32], cov: &[u8; 32]) -> Result<
         items.extend(page.get("items").and_then(Value::as_array).cloned().unwrap_or_default());
         match page.get("next_cursor").and_then(Value::as_str) {
             // A holdings cursor is `<block>:<txid hex>:<index>`; anything else would put the indexer's
-            // text into the request (R6C2b-I5).
+            // text into the request.
             Some(c) if !holding_cursor_ok(c) => return Ok((items, Some("the indexer sent a malformed cursor".into()))),
             Some(c) if Some(c) != cursor.as_deref() => cursor = Some(c.to_string()),
             Some(_) => return Ok((items, Some("the indexer's list does not advance".into()))),
@@ -402,7 +402,7 @@ pub fn book_from_indexer(scale: i64, v: &Value) -> Book {
         if rows.iter().all(|r| r.get("covenant_id").is_some()) && !rows.is_empty() {
             let mut orders = vec![];
             for r in rows.iter().filter(|r| same(r)) {
-                // the price now (`quote`) of an auction, not its start (R9FC2-2)
+                // the price now (`quote`) of an auction, not its start
                 let Some(price) = i64_of(r.get("quote")).or_else(|| i64_of(r.get("price"))) else { continue };
                 orders.push(BookOrder {
                     price,
@@ -455,7 +455,7 @@ pub(crate) fn order_cursor_ok(c: &str) -> bool {
 
 /// The live orders (`status=active`) of `maker` under `token`, following the cursor to the end: a page may stop short
 /// of `limit` and still carry a cursor (a status read in history order is bounded per call). It ends with the whole
-/// list or an error, never a cut list taken as whole (R7DF-2): past [`ACTIVE_PAGES_MAX`] pages, on a malformed or
+/// list or an error, never a cut list taken as whole: past [`ACTIVE_PAGES_MAX`] pages, on a malformed or
 /// repeated cursor, it says the list is incomplete, and the caller raises its own-orders guard.
 fn active_orders(indexer: &str, maker: &[u8; 32], token: &[u8; 32]) -> Result<Vec<Value>, String> {
     let mut out = vec![];
@@ -642,7 +642,7 @@ pub struct Live {
     ///
     /// They are left where they are, and only `kob cancel` returns them.
     pub foreign: usize,
-    /// Strays the indexer counts but did not list (`strays_total`, R9FC-5).
+    /// Strays the indexer counts but did not list (`strays_total`).
     pub unlisted: usize,
     /// The deadline of a day order, from the placement record as the indexer reports it.
     pub deadline: Option<u64>,
@@ -732,7 +732,7 @@ pub fn live_order(indexer: &str, node: &str, network: &str, cov: &[u8; 32]) -> R
     let mut stray_cands = vec![];
     let mut foreign = 0;
     // The view's custody entries are candidates like its strays: the custody is what the order's
-    // state pins, found at its script on the node (R8F3c-1), and anything else the order owns is a stray.
+    // state pins, found at its script on the node (finding R8F3c-1), and anything else the order owns is a stray.
     let mut seen_views: Vec<([u8; 32], u32)> = vec![];
     let named_views = view.strays.iter().chain(view.custody.iter()).chain(view.custody_b.iter()).chain(view.bought.iter());
     for s in named_views.filter(|s| !s.spent) {
@@ -831,8 +831,8 @@ mod tests {
         assert_eq!(verified_present(0, Some(1), 15_000), None);
     }
 
-    /// R5C2-2, R9T-1: the owner's list of one token follows `next_cursor` through short and empty pages to its end; a list
-    /// that does not advance is cut: what was read is kept, with the reason (never "nothing held", never an error).
+    /// The owner's list of one token follows `next_cursor` through short and empty pages to its end; a list
+    /// that does not advance is cut: what was read is kept, with the reason (never "nothing held", never an error) (finding R9T-1).
     #[test]
     fn the_owners_token_list_follows_the_cursor() {
         let (owner, cov) = ([0x11u8; 32], [0x22u8; 32]);
@@ -847,12 +847,12 @@ mod tests {
         routes.insert(base.clone(), json!({"items": [], "next_cursor": past}));
         routes.insert(format!("{base}&cursor={past}"), json!({"items": [], "next_cursor": past}));
         let (url, _) = http::mock::start(routes);
-        // a list that does not advance is cut, not an error (R9T-1): what was read is kept, with the reason
+        // a list that does not advance is cut, not an error (finding R9T-1): what was read is kept, with the reason
         let (items, cut) = owner_token_items(&url, &owner, &cov).unwrap();
         assert!(items.is_empty() && cut.is_some_and(|w| w.contains("does not advance")));
     }
 
-    /// R7DF-2: the live-order list follows the cursor through short and empty pages to its end; a cursor that repeats or
+    /// The live-order list follows the cursor through short and empty pages to its end; a cursor that repeats or
     /// is malformed makes it incomplete (an error, so the own-orders guard is raised), never a cut list taken as whole.
     #[test]
     fn the_live_order_list_is_whole_or_an_error() {

@@ -331,7 +331,7 @@ Every key the handler returns:
 | `cross_checked`, `cross_check_reason` | Whether a second node (a resolver pair) vouched for the last answer of the chain authority that was applied. `false` with the reason for a single node, and while no cross-checking node answers (the answers wait for one, then go on alone with the chain proofs). |
 | `cross_check_alone` | bool: a cross-checking node is configured, but none answered for `cross_check.single_node_after_secs`, so the chain authority goes on alone, with the chain proofs only. Also `true` (with `cross_checked: true` and the reason) while the cross-checking node vouches for the ids but gave no copies of KOB transactions for that long: those copies apply on the chain proofs alone. It is also a node alarm. |
 | `cross_check_alone_secs_total` | number | Seconds the chain authority went on alone (`cross_check_alone`) since the start (`kob_indexer_cross_check_alone_seconds_total`). |
-| `chain_proof` | The chain proofs of every batch (`[chain_proof]`, docs/ops/executor.md Part C, *Node*): `enabled`, `blocks_total` (chain blocks that passed), `lane_proofs_total`, `merged_blocks_total` (fetched for signature scripts), `refused_total` and the last reason (`last_refusal`, omitted while none), `cpu_us_per_block` (the CPU time of the local checks per chain block, mean since the start), and `floor_headers` (the headers the difficulty floor's median is taken over now; 0 means the fixed network minimum only). Lane load (R9C1-H1, R9-K; executor.md, *Lane load*): `lane_proofs_answered` and `lane_proof_failures` (lane-proof calls answered, and failed or timed out), `lane_budget` (the lanes one piece of a window takes now, from the measured call time, 64 to 4,096), `lanes_pending` (lane proofs still to fetch for the piece in progress; 0 when none), `user_lanes_proven_total` (user lanes proven because the window spent a tracked output on them; others are not proven, `docs/spec/indexer-lanes.md`). Absent when off. |
+| `chain_proof` | The chain proofs of every batch (`[chain_proof]`, docs/ops/executor.md Part C, *Node*): `enabled`, `blocks_total` (chain blocks that passed), `lane_proofs_total`, `merged_blocks_total` (fetched for signature scripts), `refused_total` and the last reason (`last_refusal`, omitted while none), `cpu_us_per_block` (the CPU time of the local checks per chain block, mean since the start), and `floor_headers` (the headers the difficulty floor's median is taken over now; 0 means the fixed network minimum only). Lane load (finding R9C1-H1; executor.md, *Lane load*): `lane_proofs_answered` and `lane_proof_failures` (lane-proof calls answered, and failed or timed out), `lane_budget` (the lanes one piece of a window takes now, from the measured call time, 64 to 4,096), `lanes_pending` (lane proofs still to fetch for the piece in progress; 0 when none), `user_lanes_proven_total` (user lanes proven because the window spent a tracked output on them; others are not proven, `docs/spec/indexer-lanes.md`). Absent when off. |
 | `lean`, `lean_orders_pruned_total`, `lean_rows_pruned_total` | Lean storage: whether it is on, and the closed orders / rows it deleted since the start. |
 | `lean_over_cap`, `lean_prune_failures_total` | Whether a lean store was above its size cap (`lean_max_db_mb`) at the last pruning, and the lean pruning failures since the start. |
 | `deep_reorgs_total` | Reorgs that removed chain blocks the store no longer holds (deeper than its reorg window), so their rows were not reverted. |
@@ -491,7 +491,7 @@ visible in `/v1/orders`. `/v1/depth` and the touch, depth and order counts of `/
 | `aggregate` | `true`/`1`/`false`/`0` | `true` | `true`: price levels; `false`: individual orders. Anything else: `400` "aggregate must be true or false". |
 | `include_dust` | `true`/`1`/`false`/`0` | `false` | `true`: the dust orders too, each order or all-dust level marked `"dust": true`. |
 
-**Dust (R6B-L2).** An order is dust when one fill can take less than half the listing minimum (`min_order_value_sompi` / 2,
+**Dust.** An order is dust when one fill can take less than half the listing minimum (`min_order_value_sompi` / 2,
 0.5 KAS by default) of real value from it now: what the matcher's own fill rules let one transaction take, at the order's
 least favourable quote in its window (a decaying ask at its floor). Dust stays listed and fillable, but the book leaves it out
 unless `include_dust=true`, so no client needs a dust rule of its own; `dust_orders` (number, omitted when 0, at most 1,400 a
@@ -534,7 +534,7 @@ amount counts once: an aggregated level counts it as one of its `orders`; with `
 with its `covenant_id` and `curve_level` (the table index, omitted for other orders), `price` and `quote` the level's price and
 `amount_left` and `fillable_now` the level's size. A curve is never idle (it has no refund).
 
-**Cap (R4C2-2).** A side is read only from its orders a taker can fill now, best first by price per base unit (a curve by its
+**Cap (finding R4C2-2).** A side is read only from its orders a taker can fill now, best first by price per base unit (a curve by its
 current level's price): at most 1,000 with a fixed quote (`BOOK_ORDERS_MAX`), and apart at most 200 auctions (a decaying ask, a
 rising bid, an armed entry: their limit is not their quote, so they are ranked apart and cannot take the places of the others) and
 at most 200 orders that became fillable after the indexer's last commit (`BOOK_MOVING_MAX`). An order that cannot be filled now
@@ -577,7 +577,7 @@ The direct and entry levels come from the oldest 2,000 pair orders that rest at 
 the oldest pair orders of the pair a taker can fill now, then at most 200 that became fillable after the indexer's last commit
 (the read takes 20,001 of the first kind only to know whether more are there). An order not active yet, expired, past its
 deadline, between TWAP slices, an unarmed entry, without its exact custody, with nothing left or unable to fund one fill from its
-custody and KAS takes no place (R4C2-2, R5A-1, R5A-2). A level's amount is at most what one fill can take from the order now.
+custody and KAS takes no place (findings R4C2-2, R5A-1). A level's amount is at most what one fill can take from the order now.
 `orders_truncated` (bool) is true when a bound cut them, so newer resting orders may be missing. `route_truncated` (bool, sent
 only when true) says that a KAS leg of the route was read in part (its book holds more fillable orders than one read takes), so
 a better route level may be missing.
@@ -660,7 +660,7 @@ order), so its cost grows with the page asked for, not with the store ([ops/inde
 combinations that read more than a page are `maker` + `token`, and a `status` that many orders have combined with a `maker` or
 `token` that has none of them (the read walks that maker's or token's orders to find the page); a status few orders have
 (`active`, `open`, `partial`) is read from the live set instead. A status read in history order reads at most 10,000 orders of the
-history per call (R6C2b-2): a page that reaches that budget may hold fewer than `limit` items (even none) and still carries a
+history per call: a page that reaches that budget may hold fewer than `limit` items (even none) and still carries a
 `next_cursor`; keep following it until it is absent. Prefer `status=active` plus a `maker` or `token` for "my live
 orders". Any route answers `504 timeout` when a read outlasts `request_timeout_ms`.
 
@@ -931,7 +931,7 @@ OHLCV candles in KAS, **ascending**, empty buckets omitted (carry the close forw
 
 Without `to`, the window ends with the bucket of the token's newest KAS trade; without `from`, it starts `limit` intervals before
 its end. The window is widened to whole buckets of the interval (`from` down, `to` up to a bucket start), so a candle is always
-a whole bucket and the newest one is whole up to now (R6C2b-1). A store that keeps no candle aggregates (a lean store) reads
+a whole bucket and the newest one is whole up to now (finding R6C2b-1). A store that keeps no candle aggregates (a lean store) reads
 at most the newest 30,000 fills of the window and then says `"truncated": true` (older candles may be missing, the oldest
 partial).
 
@@ -1108,7 +1108,7 @@ The nonce must give `SHA-256("KOB logo vote pow/1
 <nonce>")` at least `pow_bits` leading
 zero bits (the GET says how many). The address must have KOB history in the store at least `min_history_secs` old (an order it
 placed or a token output it held; default 7 days), and that first history must be older than the token voted on (its KCC-23
-genesis, else the first of its token outputs or orders in the store; founder decision 2026-11-23). Or the address has held the
+genesis, else the first of its token outputs or orders in the store). Or the address has held the
 token voted on without a break for at least `min_history_secs` (its holdings of it in the store; a merge or a partial sale that
 leaves it some does not restart the clock, receiving it anew does; design note section 4). Else `no_history`. One vote per wallet across all
 logos per `interval_secs` (default 24 hours);
@@ -1449,7 +1449,7 @@ too; WebSocket messages after the upgrade do not, they have their own cap).
 
 * `max_concurrent_requests` (default 256) requests may be in flight; the next one is answered `503 overloaded` immediately.
   `/v1/health`, `/v1/health/ready` and `/v1/metrics` answer from memory and take no place in it, so they answer while it is
-  full (R4C2-1).
+  full (finding R4C2-1).
 * With the per-client rate limit on, one client (its rate-limit key: an IPv4 address or an IPv6 `/64`) may have 8 requests in
   flight, and the `/64`s of one IPv6 `/48` site 32 together. A request past them waits for one, at most 2 s, holding no place
   in the 256 while it waits; at most 24 requests of a client (96 of a site) wait, and one more, or one whose wait runs out, is
@@ -1504,7 +1504,7 @@ depend on the clock (books, pairs, pair books, stats, depth), the node's DAA sco
 byte for byte what the request would have computed. The books, the depth and the pair books are computed at a `depth` (`levels`) of 20, 50, 100 or 200, the first at or above the one asked (at most `max_page_size`), and the answer is cut to the levels asked: the same levels as a direct read for the book (the reads are exact by price), at least as complete for the depth and the pair book (a larger read merges more rows into a per-basis level and walks more route orders).
 Concurrent requests of one key wait for one read; a failed read is not kept. The read is started by the first request (which
 needs a heavy read of its own client free within 2 s, section 5.3) and then runs on its own: a request that goes away does not
-stop it, and the others do not wait for the first client's other reads (R4C2-3). At most 1,024 bodies and 32 MiB per generation are
+stop it, and the others do not wait for the first client's other reads (finding R4C2-3). At most 1,024 bodies and 32 MiB per generation are
 held; a new key past either bound evicts the least recently used bodies. This is invisible to clients except as lower latency: it adds no header and no staleness beyond the store's own.
 
 ### 5.7 Cache-Control

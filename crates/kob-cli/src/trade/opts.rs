@@ -139,7 +139,7 @@ pub struct Common {
     pub out_dir: Option<PathBuf>,
     /// The registry file.
     pub registry: Option<PathBuf>,
-    /// `--ack-registry-file`: on mainnet, sign with token facts from a registry file (R9FC2-3).
+    /// `--ack-registry-file`: on mainnet, sign with token facts from a registry file.
     pub ack_registry_file: bool,
     key_file: Option<PathBuf>,
     key_env: String,

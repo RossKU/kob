@@ -1,11 +1,11 @@
-// The private-key frame signs only a closed list of transaction shapes (R9FB-1, R9FB2-1, R9FB2-2).
+// The private-key frame signs only a closed list of transaction shapes (findings R9FB-1, R9FB2-1, R9FB2-2).
 //
 // The frame has no node facts and no planner claims, so a general decoder cannot be made sound
 // against a hostile app by adding conditions to it. Each shape here names exactly which inputs may
 // be present (by what the wallet's signature binds), which outputs, and what each output must be. A
 // transaction that matches no shape, or one shape plus anything extra, is refused with one sentence.
 //
-// What a shape may rest on (R9-FB2's BOUND table): every output in full (value, script, covenant
+// What a shape may rest on: every output in full (value, script, covenant
 // binding); every outpoint; the payload; the wallet-signed inputs' scripts and amounts, so their plan
 // states (the decoder checks each script against its plan); a genesis id recomputed from an outpoint
 // and its outputs (kob/covenant-id.ts). Never `roles`, `expected`, a hint, or a claimed covenant id.
@@ -127,7 +127,7 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
     if (staysKas > 0n) lines.push({ label: t('signer.shape.stays'), value: `${formatKas(staysKas)} KAS`, dir: null });
     for (const [tok, v] of staysTokens) lines.push({ label: t('signer.shape.staysTokens'), value: fmt(tok, v), dir: null });
     // the fills' amount is the app's word (claimed arguments): it must be what the bound outputs give
-    // the wallet (R9FB2-6), and the price line is the wallet's bound net, fee included
+    // the wallet, and the price line is the wallet's bound net, fee included
     if (s.take) {
       const tok = s.net.tokens.find((x) => x.ref.covenantId === s.take!.ref.covenantId);
       const got = tok ? (tok.walletDelta < 0n ? -tok.walletDelta : tok.walletDelta) : 0n;

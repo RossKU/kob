@@ -105,10 +105,10 @@ struct Node {
     swing: Mutex<Option<(u64, u64, u64)>>,
     /// Every VSPC answer takes this long (ms): a link.
     call_ms: AtomicU64,
-    /// Claims every window asked with a size limit is larger than the limit (R6C1-L3).
+    /// Claims every window asked with a size limit is larger than the limit.
     oversize: AtomicBool,
     /// Answers three of every four sink calls with an error whose text reads like kobd's own database failure
-    /// (R7C1-M1); the count of those calls.
+    /// (finding R7C1-M1); the count of those calls.
     db_text: AtomicBool,
     sink_calls: AtomicU64,
 }
@@ -358,7 +358,7 @@ async fn an_honest_node_at_the_tip_with_ordinary_jitter_is_never_blamed_in_an_ho
     assert!(min >= 1 && (20..=32).contains(&max), "the lag wandered between {min} and {max} s");
 }
 
-/// R5C1-L1: the follower itself stops for 15 minutes (no step: a stopped process, a host asleep), then its honest
+/// The follower itself stops for 15 minutes (no step: a stopped process, a host asleep), then its honest
 /// authority catches up at five times real time. Before, the time of the pause counted against the authority, which was
 /// deposed at once. Now a gap longer than `PAUSE_CAP` starts the period again from the lag at that moment: never blamed.
 #[tokio::test(start_paused = true)]
@@ -419,8 +419,8 @@ async fn a_drip_at_100_s_is_handed_over_and_one_at_60_s_is_not() {
     }
 }
 
-/// R7C1-M1: the drip at 100 s, and three of every four sink calls answered with an error whose text reads like kobd's
-/// own database failure (`…: database: …`), so that a batch is applied only every few steps. Before, the text made the
+/// The drip at 100 s, and three of every four sink calls answered with an error whose text reads like kobd's
+/// own database failure (`…: database: …`), so that a batch is applied only every few steps (finding R7C1-M1). Before, the text made the
 /// backoff after each such error kobd's own time: the authority's period ran only for its few answers and it held the
 /// index for many periods. Every answer of an authority call is its own now, whatever its text: it is handed over
 /// within one ordinary period of the lag passing the tolerance, as the plain drip is.
@@ -633,7 +633,7 @@ async fn an_own_node_deposed_for_holding_back_chain_is_probed_back_as_usual() {
     assert!(back - deposed <= 3 * 30 + 60, "probed back {} s after its deposal", back - deposed);
 }
 
-/// R6C1-L1: the data disk is full for 10 minutes at the tip, then space is freed. Every commit fails meanwhile and the
+/// The data disk is full for 10 minutes at the tip, then space is freed. Every commit fails meanwhile and the
 /// lag grows to 10 minutes, but that is kobd's own time (its database, the backoffs after its storage errors), not the
 /// authority's: the honest authority is never deposed, and so never struck.
 #[tokio::test(start_paused = true)]
@@ -664,7 +664,7 @@ async fn a_disk_full_for_ten_minutes_neither_deposes_nor_strikes_an_honest_autho
     assert!(lag_secs(&health, &clock).is_some_and(|l| l <= 5), "caught up: {:?}", lag_secs(&health, &clock));
 }
 
-/// R6C1-L3: during a catch-up the cross-checking node claims that every window asked of it with a size limit is larger
+/// During a catch-up the cross-checking node claims that every window asked of it with a size limit is larger
 /// than the limit. Taken as the window's size, that shrank every later window to one chain block and slowed the
 /// catch-up below real time, which failed the honest authority's period. Now the window goes to the next node (the authority
 /// last) and the claiming node backs off; only the authority's own answer splits a window, and the catch-up goes on.

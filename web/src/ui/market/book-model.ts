@@ -114,7 +114,7 @@ export function levelsFromView(rows: readonly (LevelView | BookOrderView)[], sca
       // One row per remaining level of a curve order (`curve_level`). All its rows count as one
       // order.
       if (typeof r.curve_level === 'number') curve = [r.curve_level];
-      // What a taker can fill from it now (`fillable_now`, R6B-I4), never more than it has left.
+      // What a taker can fill from it now (`fillable_now`), never more than it has left.
       const all = parseBig(r.amount_left);
       const now = r.fillable_now == null ? null : parseBig(r.fillable_now);
       const left = all !== null && now !== null && now < all ? now : all;

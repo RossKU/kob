@@ -314,7 +314,7 @@ impl Indexer {
             self.spawn(crate::index_cli::node_client(&self.cfg))?
         };
         // A follower task that ends on its own (a panic) leaves a book that no longer moves. Exit
-        // non-zero then, so that the supervisor restarts the process (C-M1).
+        // non-zero then, so that the supervisor restarts the process (finding C-M1).
         tokio::pin!(shutdown);
         let died = tokio::select! {
             _ = &mut shutdown => None,
@@ -325,8 +325,7 @@ impl Indexer {
         }
         // The same failure at the same cursor as the run before is no chance event: a restart
         // would only repeat it, and the supervisor's start limit would then take the API down too.
-        // So the second time the API stays up, its health `stopped`, until the operator acts
-        // (R2C-L4).
+        // So the second time the API stays up, its health `stopped`, until the operator acts.
         if failed_as_before(&self.cfg.data_dir, self.health.snapshot().cursor_hash, died.as_deref()) {
             tracing::error!(reason = %died.as_deref().unwrap_or_default(), "the follower failed the same way at the same cursor as the run before: the API stays up with state `stopped` until kobd is stopped (no restart loop); see the reason in /v1/health");
             shutdown.await;
@@ -888,7 +887,7 @@ mod tests {
     }
 
     /// A follower task that panics turns the health `stopped`, with the panic in `halt_reason`,
-    /// so `halted()` ends `kobd --executor` and `Running::ended` ends `kobd --indexer` (C-M1). A
+    /// so `halted()` ends `kobd --executor` and `Running::ended` ends `kobd --indexer` (finding C-M1). A
     /// requested stop is no failure.
     #[tokio::test]
     async fn a_follower_that_panics_turns_the_health_stopped() {
@@ -915,7 +914,7 @@ mod tests {
         assert_eq!(health.snapshot().state, status::FollowerState::Following);
     }
 
-    /// R2C-L4: the first failure exits for the supervisor to restart; the same failure at the same
+    /// The first failure exits for the supervisor to restart; the same failure at the same
     /// cursor right after keeps the API up instead of a restart loop. Another reason or cursor, or
     /// a clean stop in between, starts over.
     #[test]

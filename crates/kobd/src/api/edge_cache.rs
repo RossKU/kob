@@ -140,7 +140,7 @@ pub fn policy(method: &Method, path: &str, query: &str, now_ms: i64) -> Policy {
             let closed = !has_repeated(query, "to")
                 && query_value(query, "to")
                     .and_then(|v| v.parse::<i64>().ok())
-                    // judged on the window the answer runs to: `to` widened up to its bucket end (R7C2b-5); without a
+                    // judged on the window the answer runs to: `to` widened up to its bucket end; without a
                     // readable interval, the widest (1 d)
                     .map(|to| {
                         let iv = query_value(query, "interval").and_then(|i| crate::indexer::market::interval_ms(&i)).unwrap_or(86_400_000);
@@ -160,7 +160,7 @@ pub fn policy(method: &Method, path: &str, query: &str, now_ms: i64) -> Policy {
 ///
 /// A success gets the policy of its route. Anything else gets `no-store`. A closed candle window
 /// gets the TTL of an open one unless `current()` says the store is caught up: a store that is
-/// catching up or halted may not hold every fill of the window yet (C2-L5).
+/// catching up or halted may not hold every fill of the window yet.
 pub fn apply<B>(resp: &mut Response<B>, method: &Method, path: &str, query: &str, now_ms: i64, current: impl FnOnce() -> bool) {
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS || resp.headers().contains_key(header::CACHE_CONTROL) {
         return;
@@ -226,7 +226,7 @@ mod tests {
             assert_eq!(get(p, &format!("interval=1m&to={}", NOW + 60_000)), open);
             assert_eq!(get(p, &format!("interval=1m&from=5&to={}", NOW - 3_660_000)), closed);
             assert_eq!(get(p, &format!("to={}&interval=1d", NOW - 86_400_000)), closed);
-            // R7C2b-5: `to` an hour old inside the current day: the answer runs to the end of the open day
+            // `to` an hour old inside the current day: the answer runs to the end of the open day
             assert_eq!(get(p, &format!("interval=1d&to={}", NOW - 3_660_000)), open, "the snapped window reaches now");
             assert_eq!(get(p, "to=soon"), open, "a `to` that is not a number is the server's 400, never cached long");
             let (old, now) = (NOW - 86_400_000, NOW);
@@ -274,7 +274,7 @@ mod tests {
         assert!(ws.headers().get(header::CACHE_CONTROL).is_none());
     }
 
-    /// C2-L5: a closed candle window is kept for an hour only while the store is caught up.
+    /// A closed candle window is kept for an hour only while the store is caught up.
     #[test]
     fn closed_candles_are_short_lived_while_the_store_is_behind() {
         let q = format!("interval=1m&to={}", NOW - 2 * CLOSED_AFTER_MS);

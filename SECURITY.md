@@ -3,7 +3,7 @@
 ## Status
 
 KOB is in **open review**: the code is public, the specification is not final and reports are
-welcome. There is **no external security audit** (a maintainer decision, 2026-10-12). What
+welcome. There is **no external security audit**. What
 exists: internal review passes by the author, the engine test suites in `crates/kob-tests` (the
 contracts run in the real rusty-kaspa script engine), the ablation (mutation) suites that show
 which check rejects which attack (`tools/ablation/README.md`) and fuzz/soak tests. None of that

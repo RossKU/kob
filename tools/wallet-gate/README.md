@@ -129,7 +129,7 @@ Moving a pin always needs that gate run: nothing in CI proves a wallet signs a K
 ### Nightly real-extension run (documented, NOT implemented)
 
 A nightly job could run the `web/e2e-real` scenarios `issue`, `limit`, a 2-level ladder and `amend` against both the pinned build and
-`--ext latest` on a GitHub-hosted runner (headed Chromium under xvfb). It needs a funded THROWAWAY testnet-10 key (never the founder's dev key,
+`--ext latest` on a GitHub-hosted runner (headed Chromium under xvfb). It needs a funded THROWAWAY testnet-10 key (never the maintainer's dev key,
 testnet coins only) stored as a repository secret (for example `KOB_TN10_CI_KEY`) and a reachable TN10 node. It would report by issue and never block a
 push (public testnet infrastructure is flaky). Until that secret exists the real-extension run stays a manual run on a maintainer's machine.
 

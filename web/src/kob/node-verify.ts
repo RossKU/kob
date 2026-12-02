@@ -142,7 +142,7 @@ function tokenSpk(kob: KobWasm, tplHash: Hex, state: TokenState): string | null 
  * is the one the ORDER's state implies: the amount it holds, owned by the order's covenant id,
  * under the class (extension commitment) the state pins. The custody UTXO a view or a record names
  * is used only if it is that one, so a decoy of another class owned by the order is never spent as
- * the custody (R8F4-1). A pair order has custodies
+ * the custody (finding R8F4-1). A pair order has custodies
  * of A and B, and a sell-first entry also has a prefund. A stray the node does not hold in that
  * form is dropped, because it is spent or invented and spending it would invalidate the
  * transaction. A pair order's strays may be of either of its tokens.
@@ -241,7 +241,7 @@ export function snapshotCheck(kob: KobWasm, snap0: OrderSnapshot): SnapshotCheck
   const custodyToken = cs[0]?.token ?? own[0]!.covenantId;
   const prefundToken = cs[1]?.token ?? null;
   // The state each custody must have: what the order's state holds of that token, owned by the order,
-  // under the class the state pins. Never the state a view or a record claims for it (R8F4-1).
+  // under the class the state pins. Never the state a view or a record claims for it (finding R8F4-1).
   const expectedCustody = (k: number): TokenState => {
     const c = cs[k];
     const t = own.find((x) => x.covenantId === c?.token) ?? (k === 0 ? own[0] : undefined);

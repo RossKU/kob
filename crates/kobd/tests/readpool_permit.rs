@@ -109,9 +109,9 @@ async fn a_light_read_does_not_queue_behind_heavy_ones() {
     }
 }
 
-/// R3C2-1: a client's reads wait on its own permits (`ClientLanes`), not in the lane's queue, so a client that sends many
-/// reads at once holds one place in it, and another client's read is served next, not after all of them. A read of a that
-/// waits for a's own permit longer than `CLIENT_WAIT` is refused (`Overloaded`, R4C2-1); b's never is.
+/// A client's reads wait on its own permits (`ClientLanes`), not in the lane's queue, so a client that sends many
+/// reads at once holds one place in it, and another client's read is served next, not after all of them (finding R3C2-1). A read of a that
+/// waits for a's own permit longer than `CLIENT_WAIT` is refused (`Overloaded`, finding R4C2-1); b's never is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_client_holds_one_place_in_the_light_lane_queue() {
     use kobd::indexer::db::{ClientLanes, CLIENT_LANES};

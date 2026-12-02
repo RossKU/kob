@@ -81,7 +81,7 @@ pub fn finish(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hin
         r.issues.push(super::plan::error(crate::feecap::CODE, m));
     }
     // Token facts from a registry file replace the build's (its review status, decimals, class, genesis check): said on
-    // every signing screen, and on mainnet signed only with --ack-registry-file (R9FC2-3).
+    // every signing screen, and on mainnet signed only with --ack-registry-file.
     if let Some(f) = &c.registry {
         let name = crate::text::clean_long(&f.display().to_string(), 200);
         if c.network == "mainnet" && !c.ack_registry_file {
@@ -97,7 +97,7 @@ pub fn finish(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hin
             ));
         }
     }
-    // A holdings list cut by its length (an outsider can lengthen it with dust): the plan used what was read, and says so (R9T-1).
+    // A holdings list cut by its length (an outsider can lengthen it with dust): the plan used what was read, and says so (finding R9T-1).
     for (cov, why) in super::data::take_cut_lists() {
         r.issues.push(super::plan::issue(
             "TOKEN_LIST_INCOMPLETE",
@@ -108,7 +108,7 @@ pub fn finish(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hin
             ),
         ));
     }
-    // The custody rules, checked on the transaction itself, independent of the builder (R8FX2-6).
+    // The custody rules, checked on the transaction itself, independent of the builder.
     for m in show::custody_issues(&r.built) {
         r.issues.push(super::plan::error("CUSTODY_RULE", m));
     }

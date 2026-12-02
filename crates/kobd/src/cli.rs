@@ -706,7 +706,7 @@ fn setup_then_launch(
     roles: Option<AppRole>,
 ) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
-    // No other account may plant a program, a library or a key file here (R2D-2).
+    // No other account may plant a program, a library or a key file here (finding R2D-2).
     crate::matcher::wallet::restrict_folder(&dir).map_err(anyhow::Error::msg)?;
     // Keep the dialogue clean. The log lines of the node checks go to the log file only, the one
     // that a run appends to. The console shows the log again for what follows.

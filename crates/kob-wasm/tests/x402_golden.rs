@@ -505,7 +505,7 @@ fn x402_golden_vectors_are_current() {
     assert_eq!(committed, fresh, "x402 golden vectors drifted: review, then regenerate with KOB_REGEN=1");
 }
 
-/// A1-3: the payer cap of a native payment is required (no default to the offer amount, as
+/// The payer cap of a native payment is required (no default to the offer amount, as
 /// `PayOptions::new`), and an offer above it is refused.
 #[test]
 fn pay_native_requires_the_payer_cap() {

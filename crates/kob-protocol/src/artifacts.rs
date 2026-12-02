@@ -469,7 +469,7 @@ impl TemplateId {
     ///
     /// It is the profile `carrier_floor`, and `None` for a template that is not a token program. It
     /// is measured in the script engine for every program (`kob-tests` `c6_diff`,
-    /// `c6_7_token_output_floors_are_measured`). KaspaCom's KCC20 0.2.5 refuses a token output
+    /// `token_output_floors_are_measured`). KaspaCom's KCC20 0.2.5 refuses a token output
     /// below 0.5 KAS, and the reference programs, P2 and the KRON programs take any value.
     ///
     /// Every builder refuses a token output below it, and [`crate::build::check_new_order`] refuses

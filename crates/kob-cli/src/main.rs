@@ -9,7 +9,7 @@
 //!   `cancel` and `sweep` take saved indexer order views with `--view FILE`.
 //! - The views `kob book`, `orders` and `balances` ([`trade`]), and `kob watch` and `kob tokens`.
 
-// Every print of the crate goes through the one sanitiser (`text::clean_out`, R8F3c-2): these
+// Every print of the crate goes through the one sanitiser (`text::clean_out`, finding R8F3c-2): these
 // shadow the standard macros in every module declared below, so text from outside (an indexer's
 // ticker, a server's error, a file) can never move the cursor or rewrite the signing screen.
 macro_rules! println {
@@ -126,7 +126,7 @@ GLOBAL OPTIONS (`kob <command> --help` lists the ones a command takes)
 
 /// Every library loaded from here on comes from System32 (or a full path), never from the folder of
 /// kob.exe or the working directory, where another account might have planted one: this process
-/// reads signing keys (R3D-4, as kobd). The imports loaded before `main` are restricted by the
+/// reads signing keys (as kobd). The imports loaded before `main` are restricted by the
 /// linker flag of `build.rs`.
 #[cfg(windows)]
 fn system32_dlls_only() {
@@ -288,7 +288,7 @@ fn dispatch(args: &[String]) -> i32 {
 }
 
 /// Whatever kob creates (a key file, a plan, a log) is never writable by the group or others,
-/// whatever the umask it was started with (audit 2026-11-24 R6D-1). Before any file is created.
+/// whatever the umask it was started with. Before any file is created.
 #[cfg(unix)]
 fn no_group_write_umask() {
     // SAFETY: umask has no preconditions and cannot fail; it is read and set again at once,

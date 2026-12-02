@@ -1,6 +1,6 @@
-//! C2-H1: a KCC-20 bid that names an extension commitment no holder of the token carries can never
+//! A KCC-20 bid that names an extension commitment no holder of the token carries can never
 //! be delivered to, so it must not be listed (a free fake best bid), and a placement that names one
-//! must not erase the commitment the token's holdings prove.
+//! must not erase the commitment the token's holdings prove (finding C2-H1).
 
 mod common;
 

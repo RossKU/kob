@@ -38,7 +38,7 @@ fn a_valid_payload_full_of_padding_records_keeps_no_padding() {
     assert!(ex.extract(&tx, 0).unwrap().is_none(), "nothing of it is KOB's: no record, nothing stored");
 }
 
-/// Security review 2026-11-19 K-L6: transactions whose only relevance is a KOB1 payload that does not decode are
+/// Transactions whose only relevance is a KOB1 payload that does not decode are
 /// recorded (as `payload:undecodable` rejects, and in the permanent record log) only up to a bound per reorg window.
 #[tokio::test]
 async fn junk_kob1_payloads_are_recorded_within_a_bound_per_reorg_window() {

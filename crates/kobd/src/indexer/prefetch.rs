@@ -260,7 +260,7 @@ impl Prefetch {
 
     /// Halves the windows to come: the cross-checking node gave no copy of the head window's KOB
     /// transactions, so the plan is dropped, and windows as large would only fail their copies
-    /// again (R4C1-L2). So each such failure halves what the next plan fetches and drops, instead
+    /// again. So each such failure halves what the next plan fetches and drops, instead
     /// of dropping as much every time. Fast windows grow it again.
     pub fn shrink(&mut self) {
         self.k = (self.k / 2).max(1);

@@ -1,4 +1,4 @@
-// Standalone chain time (R9FB3-1, refined): the last verified present as a witness, a node the user
+// Standalone chain time (finding R9FB3-1, refined): the last verified present as a witness, a node the user
 // named, and takes of fixed-price orders, which sign no time that moves money.
 import { afterEach, describe, expect, it } from 'vitest';
 import { ANCHOR_MAX_AGE_MS, anchorTolerance, clearAnchor, currentAnchor, judgePresent, recordAnchor, DAA_PER_SECOND } from './chain-present';

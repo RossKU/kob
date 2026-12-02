@@ -181,7 +181,7 @@ test.describe('standalone mode', () => {
 
     // A market buy is planned from that book after the node check (the best ask the indexer listed,
     // which the node confirms), signed by the wallet and sent to the node. Its chain time is checked
-    // against the last verified time this browser saw before the outage (R9FB3-1), and its dates say so.
+    // against the last verified time this browser saw before the outage (finding R9FB3-1), and its dates say so.
     await pickType(page, 'market', 'buy');
     await fillFields(page, { amount: '2' });
     await clickPlace(page);

@@ -1,4 +1,4 @@
-// The chain's present, as the web signs times from it (R9FB3-1). Every signed time (expiries,
+// The chain's present, as the web signs times from it (finding R9FB3-1). Every signed time (expiries,
 // activations, auction origins, take and refund lock times, GTC renewals) is computed from one DAA.
 // That DAA came from one node's `virtualDaaScore`, checked against nothing. Here no single party
 // decides it:

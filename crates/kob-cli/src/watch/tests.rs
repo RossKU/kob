@@ -495,8 +495,8 @@ fn arguments() {
     assert_eq!(w.kind.channels().len(), 2, "a repeated id is one channel");
 }
 
-/// R8F3c-2: the executor's text (an order id, a txid, an error message, an unknown frame's type) never reaches the
-/// terminal with a carriage return, a line break, an escape sequence or a bidirectional override.
+/// The executor's text (an order id, a txid, an error message, an unknown frame's type) never reaches the
+/// terminal with a carriage return, a line break, an escape sequence or a bidirectional override (finding R8F3c-2).
 #[test]
 fn hostile_feed_text_never_reaches_the_terminal() {
     const HOSTILE: &str = "X\r  paid 0 KAS\n\u{1b}[2K\u{1b}[1A\u{202e}";
@@ -523,7 +523,7 @@ fn hostile_feed_text_never_reaches_the_terminal() {
     assert!(r.out.contains(r"order X\u000d"), "the feed's text is shown escaped: {}", r.out);
 }
 
-/// R8DF-3: `kob watch --json` stays one valid JSON document per line when the feed's strings hold ESC, DEL, U+202E and a
+/// `kob watch --json` stays one valid JSON document per line when the feed's strings hold ESC, DEL, U+202E and a
 /// zero-width joiner; each frame parses back to exactly what the server sent, and no raw control byte is printed.
 #[test]
 fn hostile_feed_text_keeps_the_json_lines_exact() {

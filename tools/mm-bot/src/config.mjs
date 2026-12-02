@@ -17,7 +17,7 @@ export const DEFAULTS = {
     decimals: null, // checked against what the CLI reports
     label: null, // a name for logs and messages only
     usdSource: 'kraken:USDCUSD', // what one token is worth in USD: 'kraken:<PAIR>' or 'fixed'
-    usdFallback: null, // a rate to use when the live one is missing or stale; null: IDLE (quotes pulled) until it is live again, so the peg band is always checked (L25)
+    usdFallback: null, // a rate to use when the live one is missing or stale; null: IDLE (quotes pulled) until it is live again, so the peg band is always checked
     pegUsd: 1.0, // the token's peg
     pegBand: 0.005, // IDLE when the live USD rate is further than this from the peg (a fraction)
   },
@@ -117,7 +117,7 @@ export function validate(cfg) {
   if (!['mainnet', 'testnet-10'].includes(cfg.network)) p.push('network must be "mainnet" or "testnet-10"');
   if (cfg.node != null && !/^wss?:\/\//.test(cfg.node)) p.push('node must be a ws:// or wss:// URL, or null');
   if (cfg.indexer != null && !/^https?:\/\//.test(cfg.indexer)) p.push('indexer must be an http:// or https:// URL, or null');
-  // The indexer says where to look: on mainnet it is read over TLS only (R8T-I1).
+  // The indexer says where to look: on mainnet it is read over TLS only.
   else if (cfg.network === 'mainnet' && cfg.indexer != null && !/^https:\/\//.test(cfg.indexer)) p.push('indexer must be an https:// URL on mainnet');
   if (!cfg.kobCli) p.push('kobCli is required');
   if (cfg.keyFile != null && typeof cfg.keyFile !== 'string') p.push('keyFile must be a path or null');
@@ -173,7 +173,7 @@ export function validate(cfg) {
   if (half + ((q.levels - 1) * q.levelStepPct) / 100 >= 1) p.push('quotes: the outermost bid would be at or below zero');
   if (r.pairAgreement == null ? r.minVenues < 3 : r.pairAgreement >= half) p.push('reference.pairAgreement must be below half of quotes.spreadPct (as a fraction), or two venues can move the fair value past the best quote');
   if (r.usdtAgreement >= half) p.push('reference.usdtAgreement must be below half of quotes.spreadPct (as a fraction), or one USDT/USD source can move the fair value past the best quote');
-  // A wrong token USD rate inside the band moves fair by up to the band (R4T-6): at half the spread
+  // A wrong token USD rate inside the band moves fair by up to the band: at half the spread
   // the best quotes can reach the true fair value, never cross it.
   if (t.pegBand > half) p.push('token.pegBand must be at most half of quotes.spreadPct (as a fraction), or a wrong token USD rate inside the band can move the best quote past the fair value');
   if (q.repriceThreshold >= half) p.push('quotes.repriceThreshold must be below half of quotes.spreadPct (as a fraction), or a quote can drift through the fair value');
@@ -190,8 +190,8 @@ export function validate(cfg) {
   if (s.cancelReserveKas >= s.maxFeesKasPerDay) p.push('safety.cancelReserveKas must be below safety.maxFeesKasPerDay');
   num(s.placeGapSec, 'safety.placeGapSec', { min: 0, max: 600 });
   num(s.maxActionsPerCycle, 'safety.maxActionsPerCycle', { min: 1, max: 200, int: true });
-  // Checked like the rest (R7T-I2). The visible timeout only schedules checks, retries and alerts;
-  // no order ends because it passed (R7T-1).
+  // Checked like the rest. The visible timeout only schedules checks, retries and alerts;
+  // no order ends because it passed (finding R7T-1).
   num(s.orderVisibleTimeoutSec, 'safety.orderVisibleTimeoutSec', { min: 30, max: 3600 });
   num(s.backoffBaseSec, 'safety.backoffBaseSec', { min: 1, max: 3600 });
   num(s.backoffMaxSec, 'safety.backoffMaxSec', { min: s.backoffBaseSec > 0 ? s.backoffBaseSec : 1, max: 86_400 });

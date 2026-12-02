@@ -370,8 +370,8 @@ test.describe('recovery', () => {
     await expect(row.getByTestId('order-amount')).toContainText('2');
   });
 
-  // R8B-M1: the kinds the standalone book does not hold take the records-and-node path too, and the
-  // final confirmation says the strays (units others sent) could not be checked.
+  // The kinds the standalone book does not hold take the records-and-node path too, and the
+  // final confirmation says the strays (units others sent) could not be checked (finding R8B-M1).
   for (const kind of ['stop', 'curve'] as const) {
     test(`with the indexer down, a ${kind} order is cancelled from its record and the node, the confirmation saying the strays could not be checked`, async ({ appPage: page, mock, wallet }) => {
       await fund(mock);

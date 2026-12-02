@@ -344,7 +344,7 @@ pub fn declared_from_proof(cov: &[u8; 32], proof: &serde_json::Value) -> Result<
     if v.covenant_id != *cov {
         return Err(format!("the KCC-23 launch proof served for {id} binds {}: refused", to_hex(&v.covenant_id)));
     }
-    // the creator's words: shown only through the one sanitiser (R8F3c-2)
+    // the creator's words: shown only through the one sanitiser (finding R8F3c-2)
     Ok(Declared {
         decimals: v.token.decimals.map(u32::from),
         symbol: v.token.symbol,
@@ -357,7 +357,7 @@ pub fn declared_from_proof(cov: &[u8; 32], proof: &serde_json::Value) -> Result<
 /// A declared symbol equal to one of them in any case would make `2base` mean something other than
 /// base units, so it is no ticker.
 /// The most decimals a token may have (10^18 base units per whole token fit an i64 price scale): the bound of the
-/// markets and of every decimals an indexer row names (R9FC2-4).
+/// markets and of every decimals an indexer row names.
 pub const MAX_DECIMALS: u32 = 18;
 
 const RESERVED_UNITS: [&str; 6] = ["base", "tok", "token", "tokens", "kas", "sompi"];
@@ -425,14 +425,14 @@ pub fn indexer_tokens(v: &serde_json::Value) -> Result<Vec<TokenFacts>, String> 
             Ok(TokenFacts {
                 cov: h(t.get("covenant_id")).ok_or("indexer token without covenant_id")?,
                 // an indexer's ticker is the indexer's word: it is used only under the rule of a declared
-                // symbol (ASCII letters and digits, a letter first, no unit word), else the token has none (R8F3c-2)
+                // symbol (ASCII letters and digits, a letter first, no unit word), else the token has none (finding R8F3c-2)
                 ticker: ticker_of_symbol(t.get("ticker").and_then(|s| s.as_str())).filter(|s| s.len() <= 16).unwrap_or_default(),
                 // An executor reports the decimals of a registry entry as list facts. The decimals
                 // it derives itself (a declaration or a program default, see `decimals_source`) are
                 // resolved here, with the checks against the scale of the market.
                 decimals: match t.get("decimals_source").and_then(|s| s.as_str()) {
                     Some("declaration" | "program") => None,
-                    // bounded where indexer rows are parsed (R9FC2-4): above the protocol's 18 decimals a value is no
+                    // bounded where indexer rows are parsed: above the protocol's 18 decimals a value is no
                     // decimals at all (unknown), never a wrapped or panicking unit
                     _ => t.get("decimals").and_then(|d| d.as_u64()).filter(|d| *d <= MAX_DECIMALS as u64).map(|d| d as u32),
                 },

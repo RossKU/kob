@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The template chain of the order constructors (audit R10CC-3).
+// The template chain of the order constructors.
 //
 // A template that embeds another (the conditional kinds embed KobAsk / KobBid, the if-done kinds embed the conditional
 // ones, the pair constructors embed KobAskKron / KobBidKron, ...) carries the other's template hash with its prefix and

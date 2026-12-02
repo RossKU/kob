@@ -1252,7 +1252,7 @@ fn a_replacement_keeps_its_orders_delivery() {
     }
 }
 
-/// Audit 2026-11-23 B2-M2: a pair market buy always waits for `--ack-market-start`. Its book and the KAS price of B
+/// A pair market buy always waits for `--ack-market-start` (finding B2-M2). Its book and the KAS price of B
 /// both come from the indexer alone, so an indexer that under-prices B cannot bring the buy below the 100 KAS threshold.
 #[test]
 fn a_pair_market_buy_always_needs_the_acknowledgement() {
@@ -1276,8 +1276,8 @@ fn a_pair_market_buy_always_needs_the_acknowledgement() {
     assert!(p.ok && codes(&p).contains(&"MARKET_START_UNVERIFIED_ACKNOWLEDGED"), "{:?}", p.issues);
 }
 
-/// R8F3c-3, R8F3c-7: an OCO plan shows its stop and the worst price its stop fills at, and promises the proceeds at the
-/// worst of its legs, not at the take-profit. An if-done plan shows its committed exit: legs, minimum fill and tip, with
+/// An OCO plan shows its stop and the worst price its stop fills at, and promises the proceeds at the
+/// worst of its legs, not at the take-profit (finding R8F3c-3). An if-done plan shows its committed exit: legs, minimum fill and tip, with
 /// the merge cost a repeat adds to it.
 #[test]
 fn oco_and_if_done_plans_show_every_leg_and_the_worst_case() {

@@ -65,7 +65,7 @@ export function planOrder(env0: PlanEnv, intent: Intent): OrderPlan {
 }
 
 /**
- * Whether the present this plan signs times from is witnessed (R9FB3-1, kob/chain-present.ts).
+ * Whether the present this plan signs times from is witnessed (finding R9FB3-1, kob/chain-present.ts).
  * Every order has an expiry, so a present the node and the indexer disagree on builds nothing. With
  * no second witness, an order that trades now or follows a schedule is refused (a lie of the node
  * moves its start or its worst price), and a resting order is built with its dates marked
@@ -179,7 +179,7 @@ export const REFERENCE_DIVERGENCE_BPS = 5_000n;
 export function envIssues(env: PlanEnv): PlanIssue[] {
   const out: PlanIssue[] = [];
   if (env.guardsUnavailable?.length) {
-    // a list longer than the app reads does not clear by waiting: said as such (R9B-L4)
+    // a list longer than the app reads does not clear by waiting: said as such
     if (env.guardsUnavailable.includes('list-too-long')) out.push(issue('GUARDS_LIST_TOO_LONG', { guards: env.guardsUnavailable.filter((g) => g !== 'list-too-long').join(', ') }));
     else out.push(issue('GUARDS_UNAVAILABLE', { guards: env.guardsUnavailable.join(', ') }));
   }

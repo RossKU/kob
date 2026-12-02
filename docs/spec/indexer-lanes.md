@@ -27,7 +27,7 @@ This is the rule the indexer follows (`kobd`: `indexer::record::user_lane`, `ind
      orders of templates that do not pin the lane (earlier generations, on TN10 for instance), token custody and holdings,
      and locks until their templates are pinned too.
 3. **KOB1 records are read on the native lane only.** A placement, an amend or a sweep on a user lane is not read.
-4. **The coinbase lane is never read** (R9C1-M1): a coinbase carries consensus data, whatever its bytes.
+4. **The coinbase lane is never read** (finding R9C1-M1): a coinbase carries consensus data, whatever its bytes.
 5. **Chain proofs:**
    - The native lane is always proven.
    - A user lane is proven only when the batch shows, on that lane, a spend of an output the store tracks. That is
@@ -46,7 +46,7 @@ This is the rule the indexer follows (`kobd`: `indexer::record::user_lane`, `ind
 ## Why rules 1 to 3 (the cost of an attack)
 
 - **Without the rule**, a flood of junk transactions, each on a lane of its own, cost every chain-proving indexer two lane
-  proofs per lane. On a remote node that is tens of KAS an hour against hours of work (R9C1-H1, `docs/ops/api-bounds.md`).
+  proofs per lane. On a remote node that is tens of KAS an hour against hours of work (finding R9C1-H1, `docs/ops/api-bounds.md`).
 - **If outputs created on a user lane were tracked**, one tracked token could seed a chain of user-lane transactions, each
   spending the last one's output on a fresh lane. Every link would then be "relevant" and proven, for a fee each.
 - **Under the rule**, every proven user lane ends one tracked output that was created on the native lane beforehand. The

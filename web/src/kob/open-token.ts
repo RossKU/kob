@@ -213,7 +213,7 @@ export function synthesizeOpenToken(
   // The class (extension commitment) is the indexer's token row, else one the wallet's own
   // node-verified holdings (or a genesis-verified registry entry) name. An order the indexer lists
   // names one only where such a reference agrees: when the wallet holds none of the token, the first
-  // order an indexer lists, anyone's, must not decide the class the user buys (R8F4-4). No class
+  // order an indexer lists, anyone's, must not decide the class the user buys. No class
   // known, a KCC-20 token stops with no-extension.
   const refCommits = [...new Set(references.map((r) => r.commitment.toLowerCase()))];
   const orderExt = extFromOrders && refCommits.includes(extFromOrders.toLowerCase()) ? extFromOrders : null;

@@ -129,10 +129,10 @@ pub struct App {
     pub(crate) cache: cache::ResponseCache<ApiError>,
     /// The store counters `/v1/health` serves from memory (`rest::health_counters`).
     pub(crate) health_counters: std::sync::Mutex<rest::HealthCounters>,
-    /// The reads refused for their budget, by route (R7, A), served by `/v1/metrics`.
+    /// The reads refused for their budget, by route, served by `/v1/metrics`.
     pub(crate) read_budget_hits: std::sync::Mutex<std::collections::BTreeMap<String, u64>>,
     /// The cache keys whose computation ran past its budget, and when: they are refused for a second without a new
-    /// computation (R7, A).
+    /// computation.
     pub(crate) read_budget_refused: std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
     /// The lane permits and requests in flight of each client (`indexer::db::ClientLanes`).
     pub(crate) clients: std::sync::Mutex<std::collections::HashMap<IpAddr, Arc<crate::indexer::db::ClientLanes>>>,
@@ -144,7 +144,7 @@ impl App {
     pub(crate) fn ctx(&self) -> ReadCtx {
         // The present of every public read: the store's verified cursor advanced by the wall clock, never the node's claim.
         let snap = self.state.health.snapshot();
-        // the present of the whole second (R8C2b-6): the S-cached keys carry it, so honest readers of a key share one
+        // the present of the whole second: the S-cached keys carry it, so honest readers of a key share one
         // computation a second, as when it was the node's 2 s refresh
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let now_ms = now_ms - now_ms % 1_000;
@@ -195,7 +195,7 @@ impl ApiError {
     }
 
     /// A 503 error with the code `read_budget` and `Retry-After: 1`: the read ran past its budget of work
-    /// (`db::READ_BUDGET_STEPS`) and was stopped (R7, A).
+    /// (`db::READ_BUDGET_STEPS`) and was stopped.
     pub fn read_budget() -> Self {
         let mut e = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "read_budget", "the read ran past its budget of work");
         e.retry_after = Some(1);
@@ -436,7 +436,7 @@ async fn guard(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Res
         StatusCode::NO_CONTENT.into_response()
     } else if matches!(path.as_str(), "/v1/health" | "/v1/health/ready" | "/v1/metrics") {
         // These read only memory (`rest::health_counters`), so they take no permit: clients that hold every request
-        // permit cannot make the indexer look down (R4C2-1). The rate limit above still applies.
+        // permit cannot make the indexer look down (finding R4C2-1). The rate limit above still applies.
         let limit = Duration::from_millis(app.state.cfg.request_timeout_ms.max(1));
         match tokio::time::timeout(limit, next.run(req)).await {
             Ok(r) => r,
@@ -444,10 +444,10 @@ async fn guard(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Res
         }
     } else {
         // Per client while the per-client rate limit is on: its requests in flight (and its IPv6 site's) and its reads
-        // on each lane (`db::ClientLanes`, R3C2-1, R4C2-1).
+        // on each lane (`db::ClientLanes`; findings R3C2-1, R4C2-1).
         let lanes = (app.state.cfg.rate_limit.per_ip_rps > 0.0).then(|| client_lanes(&app, ip));
         // A request past its client's (or site's) in-flight permits waits for one of them, at most `CLIENT_QUEUE_WAIT` and
-        // with at most `CLIENT_QUEUED` others, holding no server permit while it waits (R5B-L1). Only then does it take
+        // with at most `CLIENT_QUEUED` others, holding no server permit while it waits (finding R5B-L1). Only then does it take
         // one of the server's request permits, at once or `503 overloaded`.
         use crate::indexer::db::{queued_permit, CLIENT_QUEUED, CLIENT_SITE_QUEUED};
         let mine = match &lanes {
@@ -466,7 +466,7 @@ async fn guard(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Res
             (Err(_), _, _) | (_, Err(_), _) | (_, _, Err(_)) => ApiError::overloaded().into_response(),
             (Ok(_mine), Ok(_site), Ok(_permit)) => {
                 let limit = Duration::from_millis(app.state.cfg.request_timeout_ms.max(1));
-                // Every read of the request runs under one budget of work (R7, A).
+                // Every read of the request runs under one budget of work.
                 let budget = crate::indexer::db::ReadBudget::new();
                 let run = crate::indexer::db::READ_BUDGET.scope(budget, async {
                     match lanes {

@@ -38,7 +38,7 @@ pub struct Entry {
     /// That is a backup record's `last`, the current state of an export, or a proven view.
     pub later: bool,
     /// The token of an unbound curve (placed in its token's genesis, `tokenCovId` zero), when the file
-    /// names it: its first fill writes it into the state (R3A-2).
+    /// names it: its first fill writes it into the state.
     pub token: Option<[u8; 32]>,
 }
 
@@ -99,7 +99,7 @@ pub struct View {
     /// Live strays.
     pub strays: Vec<TokenView>,
     /// How many live strays the indexer counts (`strays_total`), when it says: more than `strays`
-    /// means it listed only part of them (it lists at most 100, R9FC-5).
+    /// means it listed only part of them (it lists at most 100).
     pub strays_total: Option<usize>,
 }
 

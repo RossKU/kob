@@ -233,7 +233,7 @@ async fn with_a_cross_checking_node_the_authority_alone_neither_closes_nor_adopt
         MultiNode::new(vec![(spec("primary", false), c.hs.node.clone()), (spec("second", true), second.clone())], c.hs.node.clone());
     let cursor = Cursor { hash: c.hs.node.tip(), daa: c.daa() };
     let before = c.hs.ingest.lock().unwrap().cursor().unwrap();
-    // Security review 2026-11-19 K-L1: the nodes disagree on A's output (the second one lags, or lies). Keeping A where it
+    // The nodes disagree on A's output (the second one lags, or lies). Keeping A where it
     // was would leave a phantom for good (its spend lies before the new cursor), so after the re-checks nothing moves.
     let err = reconcile_open_orders(&c.hs.ingest, &pair, "testnet-10", cursor).await.unwrap_err();
     assert!(err.to_string().contains("disagree on 1 tracked order output"), "{err}");

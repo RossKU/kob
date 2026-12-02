@@ -4,8 +4,8 @@ What a release manager does to cut a mainnet release, and what an operator needs
 software only (ISC): the release is a commit, its reproducible artifacts and the hashes below; the
 mainnet services (node, Indexer, Executor with its matcher and keepers, x402 facilitator) are run by community operators.
 
-Nothing in KOB has been independently audited, and the launch has no external audit (maintainer decision
-2026-10-12): mainnet launches as a canary, with a visible open review notice in the web app (`SECURITY.md`). The order
+Nothing in KOB has been independently audited, and the launch has no external audit:
+mainnet launches as a canary, with a visible open review notice in the web app (`SECURITY.md`). The order
 contracts and the token programs this build supports were reviewed internally only, and nothing on chain can pause or
 rescue an order. The launch therefore runs with a strict program allowlist (section 3).
 
@@ -48,8 +48,8 @@ for testnet-10 and mainnet.
 2. KCC-20 template bytes pinned against the upstream specification (Last Call) and its conformance vectors
    (`crates/kob-tests/vectors`, `docs/spec/kcc-conformance.md`); the KCC-20 programs other than the two below stay
    `pending-review` (not supported for trading). The reference 3/3 (`kcc20-ref-3x3`, issued only when named since 2026-11-04) is `reviewed` by internal
-   review only (maintainer decision 2026-10-12, canary launch), and so is the reference's published public-mint build
-   (`kcc20-ref-public-mint`, maintainer decision 2026-10-13, the same permissionless KCC-20 policy), which `kob token create`
+   review only (2026-10-12, canary launch), and so is the reference's published public-mint build
+   (`kcc20-ref-public-mint`, 2026-10-13, the same permissionless KCC-20 policy), which `kob token create`
    and the web app issue by default since 2026-11-04.
 3. Internal review: no open high or critical finding.
 4. The TN10 soak completed by the operator, including the incident, `recover` and backup / restore drills
@@ -65,19 +65,19 @@ KOB's"). At launch:
 
 * **Supported programs (the program allowlist):** the two KRON programs (`kron-2433`, `kron-2732`), reviewed with
   conditions, and the reference KCC-20 3/3 (`kcc20-ref-3x3`, issued by `kob token create --program 3x3` only),
-  reviewed internally (maintainer decision 2026-10-12): every token of these programs is tradable, with a registry entry
+  reviewed internally (2026-10-12): every token of these programs is tradable, with a registry entry
   or without one (issuance is permissionless; there is no listing step for any token). The reference's published
   public-mint build (`kcc20-ref-public-mint`, the program `kob token create` and the web app issue by default since
-  2026-11-04, and the program of third-party launchpads such as Kasseal) is reviewed internally too (maintainer decision
-  2026-10-13) and supported (why it is the default: it is the de-facto standard that kascov.io lists as a KCC-20 token, and
+  2026-11-04, and the program of third-party launchpads such as Kasseal) is reviewed internally too (2026-10-13)
+  and supported (why it is the default: it is the de-facto standard that kascov.io lists as a KCC-20 token, and
   the standalone 3/3 is used only by KOB; a 1 -> 1 transfer costs 0.00901 KAS against 0.00678 KAS for the 3/3, measured on
   testnet-10 on 2026-11-04, issuance 0.00415 KAS for both; `docs/spec/kcc-conformance.md` 4.4); a token KOB issues holds no
   `PublicMint`, so its supply is fixed: its tokens are tradable the same
   way; a token whose genesis carries a `PublicMint` can grow up to `supply + mint_allowance` (recorded by verify-genesis,
   and reported as the warning `live_mint_authority` while a minter with allowance lives). The 8/8 prototype and KaspaCom's
-  KCC20 0.2.5 (finding K-1) stay `pending-review`: this build does not trade their tokens on mainnet.
+  KCC20 0.2.5 stay `pending-review`: this build does not trade their tokens on mainnet.
 * **Two launchpad builds of the public-mint actor** are supported too, by internal review only: KaspaRocket's 10 / 10 build
-  (`kasparocket-token-11458`, maintainer decision 2026-10-27) and KForge's 6 / 6 build (`kforge-token-7214`, 2026-11-05), both with
+  (`kasparocket-token-11458`, 2026-10-27) and KForge's 6 / 6 build (`kforge-token-7214`, 2026-11-05), both with
   the supply fixed at genesis (`registry/README.md`). With the four above that makes **six supported programs**.
 * **Token entries:** the eight KRON tokens of the census (KRON, KASCOV, PEPE, ANSEM, IFWEN, PEEPS, DNBT, KDIST) have
   entries with their identity check (`verified`) and genesis records (every genesis output an instance of the program on
@@ -130,7 +130,7 @@ operator may set `config.json` next to the app (`indexerUrl`, `nodeUrl`, ...). T
 `docs/ops/web-hosting.md`; its public read server (`kobd --indexer` behind the tunnel) is `docs/ops/chart-server.md`.
 
 The private-key signer frame pins the SHA-256 of the token table (covenant id, ticker, decimals) of `registry/tokens.json` at build time
-(`web/src/signer/table.ts`, audit 2026-10-30 G7). A deployment that serves another registry builds with `KOB_SIGNER_REGISTRY=<path to that file>`;
+(`web/src/signer/table.ts`; AUDIT-2026-10, section 15). A deployment that serves another registry builds with `KOB_SIGNER_REGISTRY=<path to that file>`;
 otherwise the frame shows every token as unverified ("decimals assumed 8"). `npm run build:release` pins the release registry.
 
 The page's link preview (title, description, Open Graph and Twitter tags, icons, `manifest.webmanifest`, `og.png`) is in `web/index.html` and `web/public/`.
@@ -218,8 +218,8 @@ and a `SHA256SUMS` of those files, and `kob-<version>-<network>-<target>` (the c
 release job attaches the twelve archives, the Android app and a `SHA256SUMS` of them all to a **draft** release of the tag: add the output of
 `scripts/release-hashes.sh` (above, with the binaries of the archives) to its notes, then publish it. `workflow_dispatch`
 from `master` runs the same builds as a dry run that only uploads workflow artifacts (a manual run from a tag is not a dry run:
-it builds the draft release of that tag again). **No paid code signing** (founder decision, audit
-2026-11-11 M-12): the binaries and archives are not code-signed, and the Windows binary shows SmartScreen ("More info", "Run
+it builds the draft release of that tag again). **No paid code signing**:
+the binaries and archives are not code-signed, and the Windows binary shows SmartScreen ("More info", "Run
 anyway"); what an operator checks instead is `SHA256SUMS`, the build provenance below and, for an executor that holds funds,
 a rebuild from the tagged commit. The Android app is signed with the **release key** (below).
 
@@ -290,7 +290,7 @@ would list none of the orders the new wallets place.
    the release's templates: upgrade it. It skips those orders, and a later upgrade does not bring back what it skipped,
    so roll the public index and every executor **before** anyone places orders on the new templates.
 
-   **Template re-versions** (founder decision, audit 2026-11-11 M-13). A release that changes order templates (a new
+   **Template re-versions.** A release that changes order templates (a new
    `template_generation`) is announced with a **published migration window**: its dates, the old and the new generation, and
    what makers of resting orders under the old templates do (cancel and place again, `docs/spec/template-retirement.md`).
    The first mainnet release has no window: mainnet has no KOB orders under older templates.
@@ -329,7 +329,7 @@ wallets is safe, a rollback of an indexer below the payload version in use is no
 
 ## 7a. How operators learn of a release
 
-There is no project server to ask (founder decision, 2026-11-11): an operator learns of a release in two ways.
+There is no project server to ask: an operator learns of a release in two ways.
 
 1. **The chain.** Every placement a build writes carries that build's release (the optional RELEASE record,
    `docs/spec/kob1-payload.md`), the web app's and `kob`'s alike. An executor or indexer that sees a release newer than its own
@@ -340,7 +340,7 @@ There is no project server to ask (founder decision, 2026-11-11): an operator le
    nothing the executor does changes, and the operator updates when convenient (it goes away when the executor runs that
    release). It survives a restart (the store keeps it) and appears only once the new release is in use: after the release
    commit is deployed to the web app, or makers place with the new `kob`. A pre-release build announces nothing.
-2. **The founder's posts on X**, which announce each release with its notes and hashes (section 6), including what the chain
+2. **The maintainer's posts on X**, which announce each release with its notes and hashes (section 6), including what the chain
    cannot say: a migration window (section 7) and whether an update is urgent.
 
 The RELEASE record is optional, so it adds no upgrade order: an older indexer skips it and lists the placement as before.

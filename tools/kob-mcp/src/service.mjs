@@ -94,7 +94,7 @@ export class KobService {
     this.audit = new Audit(join(cfg.dataDir, 'audit.jsonl'));
     this.plans = new Map();
     this.queue = Promise.resolve();
-    this.nodeTimeoutMs = 20_000; // the funding lookup on the node (R3T-4)
+    this.nodeTimeoutMs = 20_000; // the funding lookup on the node
     this.maker = null;
     this.features = { claim: false, delivery: false };
   }
@@ -232,7 +232,7 @@ export class KobService {
         if (a.day) argv.push('--day');
         if (a.crossing) argv.push('--crossing', oneOf(a.crossing, ['auction', 'limit', 'reject'], 'crossing'));
         if (a.decimals != null) argv.push('--decimals', whole(a.decimals, 0, 9, 'decimals'));
-        // The band judges the all-in price: a buy pays price + tip, a sell receives price - tip (T-9).
+        // The band judges the all-in price: a buy pays price + tip, a sell receives price - tip.
         const price = toSompi(a.price);
         const tip = a.tip ? toSompi(a.tip) : 0n;
         return { argv, band: { side: a.side, price: a.side === 'buy' ? price + tip : price > tip ? price - tip : 0n, token: a.token }, tips: true };
@@ -478,7 +478,7 @@ export class KobService {
         band = r.band;
         tips.push(...r.tips);
         for (const [cov, n] of Object.entries(r.held)) if (BigInt(n) > big(d.tokens[cov])) d.tokens[cov] = n;
-        // A buy priced up commits its whole escrow at the new price, as a new buy would (T-3).
+        // A buy priced up commits its whole escrow at the new price, as a new buy would (finding T-3).
         if (r.commit > d.spend) d.spend = d.commit = r.commit;
       }
       if (built.claimSell) {
@@ -589,7 +589,7 @@ export class KobService {
   /**
    * The price band of a limit price or take bound, with the token's decimals for books whose scale
    * is capped at 10^9. `priceScale`: the price is per that many base units (bandCheck). A book that
-   * cannot be read refuses: a band that was never checked must not pass as one (L23).
+   * cannot be read refuses: a band that was never checked must not pass as one.
    */
   async band({ side, price, priceScale = null, token }) {
     if (this.cfg.limits.priceBandPct == null && !this.cfg.refs?.size) return bandCheck({ bandPct: null });
@@ -608,7 +608,7 @@ export class KobService {
     }
     // The operator's price, sompi per whole token, as sompi per `scale` base units.
     const opRef = op && scale != null && decimals != null ? { num: op.sompi * scale, den: 10n ** BigInt(decimals), what: 'the operator\'s refPrice' } : null;
-    // The book's reference needs refDepthKas on its fills and on its resting side (R2-T2): one fill
+    // The book's reference needs refDepthKas on its fills and on its resting side (finding R2-T2): one fill
     // two keys print, or a few KAS of orders, cannot set it.
     const [rows, fills, maker] = cov ? await Promise.all([
       this.indexer.tryGet(`/v1/books/${cov}?depth=${REF_BOOK_ROWS}&aggregate=false`),
@@ -621,7 +621,7 @@ export class KobService {
   }
 
   /**
-   * The checks of an amended resting order (E-M4, T-1, T-3), the same as for a new order. The side
+   * The checks of an amended resting order (findings T-1, T-3), the same as for a new order. The side
    * and the token come from the dry run's `current` and `replacement` states, which the CLI read
    * from the order's UTXO on the node, never from the indexer's view of the order.
    *
@@ -657,7 +657,7 @@ export class KobService {
       throw new Refusal(`PRICE_BAND_UNCHECKED: the plan does not name the ${side}'s all-in price and scale; cancel it and place a new order`);
     }
     const band = await this.band({ side, price: now, priceScale: scale, token });
-    // An unchecked band is never ok unless the operator turned it off (R2-T2), so any priced
+    // An unchecked band is never ok unless the operator turned it off (finding R2-T2), so any priced
     // amend, toward the maker or against it, needs a checked band here.
     if (!band.ok) throw new Refusal(band.reason);
     const held = {};
@@ -675,12 +675,12 @@ export class KobService {
   }
 
   /**
-   * The checks of a claim that sells what a collected buy bought (T-2, sec-ops M17): the sell
+   * The checks of a claim that sells what a collected buy bought (finding T-2): the sell
    * price is banded, and the claimed tokens count under the token caps, as a new sell of them.
    * They are not the wallet's UTXOs, so the plan's net effect leaves them out: the tokens out are
    * the plan's `bought` (read on the node) less what of the token the net effect brings back
    * (or plus what joins from the wallet). The claim plan does not name the token, so it is taken
-   * from what the CLI read on the node (R2-T4): the order's state in a dry run of `kob replace
+   * from what the CLI read on the node: the order's state in a dry run of `kob replace
    * --renew`, else the one token of the net effect. The indexer's view of the order is never used,
    * and the net effect must name no other token.
    */
@@ -722,7 +722,7 @@ export class KobService {
  * submitting, a failed engine validation, or a node's rejection of a read before signing.
  * Anything else after `--yes` started (a lost reply, a socket error) may have been sent.
  * A failed submit (`submit: ...`) may have been sent too, even when the node says it rejected
- * the transaction: a dishonest node can relay it and answer with an error (E-L3).
+ * the transaction: a dishonest node can relay it and answer with an error.
  */
 export function sentNothing(stderr) {
   const lines = String(stderr ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

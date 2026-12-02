@@ -800,7 +800,7 @@ export function PriceChart(props: PriceChartProps) {
             ) : null}
             {kascovBtn ? (
               <button type="button" aria-pressed={kascovShown ? 'true' : 'false'} aria-disabled={kascovAvail ? undefined : 'true'} aria-label={t('market.chart.kascov')} title={kascovAvail ? t('market.chart.kascov') : kascovReason} data-testid="chart-kascov-toggle" onClick={() => (kascovAvail ? setKascovOn(!kascovOn) : undefined)}>
-                {/* kascov.io logo, used with the KOB founder's approval; source: https://kascov.io/ (its <link rel=icon> SVG, public/kascov-logo.svg, served from our own origin) */}
+                {/* kascov.io logo, used with the maintainer's approval; source: https://kascov.io/ (its <link rel=icon> SVG, public/kascov-logo.svg, served from our own origin) */}
                 <img class="chart-kascov-logo" src={KASCOV_LOGO_URL} alt="" width="16" height="16" draggable={false} />
               </button>
             ) : null}

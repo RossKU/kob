@@ -49,7 +49,7 @@ pub(crate) fn steps<T>(conn: &Connection, f: impl FnOnce() -> T) -> (T, u64) {
 
 thread_local! {
     /// The wall time of each [`steps`] measurement of this thread, by its VM steps: [`flat`] prints the one of its 2 N
-    /// read (R5C2-6). The time includes the progress handler, about a third more than without it.
+    /// read. The time includes the progress handler, about a third more than without it.
     static WALLS: std::cell::RefCell<Vec<(u64, std::time::Duration)>> = Default::default();
 }
 
@@ -143,7 +143,7 @@ fn seed(conn: &Connection, s: &Seed, from: i64, to: i64) {
     )
     .unwrap();
     // The order UTXO: a plain bid's escrow (1,000 KAS, so its buying power is its stated amount and more), else a carrier
-    // of 0.2 KAS. The fill rules are the matcher's (R6C2a-2), so the outputs a fill builds clear KIP-9.
+    // of 0.2 KAS. The fill rules are the matcher's (finding R6C2a-2), so the outputs a fill builds clear KIP-9.
     let value: i64 = if matches!(s.contract, "KobBid" | "KobBidKron") { 100_000_000_000 } else { 20_000_000 };
     let utxo = "CAST(printf('u%s%030d', ?3, i) AS BLOB)";
     let join = format!("FROM n CROSS JOIN orders o ON o.covenant_id = {cov}");
@@ -247,9 +247,9 @@ fn honest_book(conn: &Connection) {
     }
 }
 
-/// R4C2-2: the KAS book (both views), the depth, the 24 h statistics, the token list's counts and the
+/// The KAS book (both views), the depth, the 24 h statistics, the token list's counts and the
 /// KAS route of a pair book read a bounded prefix of the live book, however many curve asks are
-/// listed on the token. The answer of the honest book in front of them does not change.
+/// listed on the token (finding R4C2-2). The answer of the honest book in front of them does not change.
 #[test]
 fn the_book_reads_do_not_grow_with_listed_curve_asks() {
     let _heavy = heavy();
@@ -336,7 +336,7 @@ fn junk_asks(conn: &Connection, prefix: &str, state: AnyState, from: i64, n: i64
     seed(conn, &s, from, from + n);
 }
 
-/// R4C2-2 (round 4, closed): orders that a taker cannot fill now take no place in a book read and cost it nothing. 12,000
+/// Orders that a taker cannot fill now take no place in a book read and cost it nothing (finding R4C2-2). 12,000
 /// asks not active yet, then 12,000 TWAP asks whose slice is not open, then 12,000 expired asks, all at a better limit
 /// than every honest ask: the honest book is returned whole, not `truncated`, and the VM steps of the reads stay those of
 /// the honest book alone (the rows are outside the index range read). Auctions at the best limit fill only their own
@@ -396,7 +396,7 @@ fn orders_that_cannot_be_filled_now_take_no_place_in_the_book() {
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
-    // the asks not active before their expiry can never be filled (`ok` 0, R6C2a-2); the TWAP asks wait for their slice
+    // the asks not active before their expiry can never be filled (`ok` 0, finding R6C2a-2); the TWAP asks wait for their slice
     assert_eq!(open, vec![(0, 12_000), (1, 20), (2, 12_000), (3, 12_000)], "not yet / fillable / closed / never");
 
     // the slice of the TWAP asks opens at DAA 10,001: they are real asks at the best price then, and the commit at that
@@ -420,7 +420,7 @@ fn orders_that_cannot_be_filled_now_take_no_place_in_the_book() {
     assert_eq!(now["truncated"], true, "the auctions past their bound are cut");
 }
 
-/// R5A-1: a buy-first if-done entry pays its seller from the KAS it holds. 1,001 entries at a better price than every
+/// A buy-first if-done entry pays its seller from the KAS it holds (finding R5A-1). 1,001 entries at a better price than every
 /// honest bid, each stating 1,000 whole tokens and holding 0.2 KAS, can fill none: they take no place, the honest bids
 /// are read whole and not `truncated`, and no entry is a level, the stats' best bid or a count.
 #[test]
@@ -493,9 +493,9 @@ fn an_if_done_bid_without_its_escrow_takes_no_place() {
     assert_eq!(best["fillable_now"], (3 * WHOLE).to_string());
 }
 
-/// R5C2-1: orders their own maker filled down to one base unit stay listed and fillable, but worth less than the listing
+/// Orders their own maker filled down to one base unit stay listed and fillable, but worth less than the listing
 /// minimum to a taker they are dust: 1,200 such asks below every honest ask and 1,200 such bids above every honest bid take
-/// none of the 1,000 places of a side. The honest orders are all read, the stats' best bid and ask and the sampled quote
+/// none of the 1,000 places of a side (finding R5C2-1). The honest orders are all read, the stats' best bid and ask and the sampled quote
 /// are honest ones, the pair route has no dust, and the dust is read in its own range of 200 (`truncated` says the rest).
 #[test]
 fn dust_left_by_partial_fills_takes_no_place() {
@@ -534,7 +534,7 @@ fn dust_left_by_partial_fills_takes_no_place() {
     maintain();
     let dust: i64 = conn.query_row("SELECT COUNT(*) FROM book_live WHERE open = 1 AND auction = 2", [], |r| r.get(0)).unwrap();
     assert_eq!(dust, 2_400, "dust, fillable");
-    // by default the book holds no dust and says how much it left out (R6B-L2)
+    // by default the book holds no dust and says how much it left out
     let plain = serde_json::to_value(book(&conn, &ctx, &token, 2_000, false).unwrap()).unwrap();
     assert_eq!(plain["asks"].as_array().unwrap().len() + plain["bids"].as_array().unwrap().len(), 20, "the honest orders only");
     assert_eq!(plain["dust_orders"], 2_400);
@@ -557,7 +557,7 @@ fn dust_left_by_partial_fills_takes_no_place() {
     assert_eq!(best_ask.0, 100_000_000, "the sampled quote is an honest ask");
 }
 
-/// R5C2-4: the rows a store's writer decided under other rules (an older build, other pinned templates, another listing
+/// The rows a store's writer decided under other rules (an older build, other pinned templates, another listing
 /// minimum) are all decided again, once; under the same rules nothing is reset.
 #[test]
 fn the_live_books_are_decided_again_when_their_rules_change() {
@@ -583,7 +583,7 @@ fn the_live_books_are_decided_again_when_their_rules_change() {
     assert!(!ensure_book_rules(&conn, 20_000_000_000).unwrap());
 }
 
-/// R5C1-L3, R5C2-I3: an ask row with one custody and no stored amount makes the window's condition NULL. The writer reads
+/// An ask row with one custody and no stored amount makes the window's condition NULL. The writer reads
 /// that as not fillable: the commit's maintenance succeeds and the row takes no place.
 #[test]
 fn a_null_in_the_window_condition_does_not_fail_the_commit() {
@@ -609,7 +609,7 @@ fn a_null_in_the_window_condition_does_not_fail_the_commit() {
     assert_eq!(open, 3);
 }
 
-/// R5C2-3: a possibly-frozen flag that moves to the order's next UTXO (an upsert) sends the row back to the writer, so the
+/// A possibly-frozen flag that moves to the order's next UTXO (an upsert) sends the row back to the writer, so the
 /// row does not keep `open = 1` and a place it then fails.
 #[test]
 fn a_moved_frozen_flag_takes_the_row_out_of_the_book() {
@@ -650,8 +650,8 @@ fn a_moved_frozen_flag_takes_the_row_out_of_the_book() {
     assert_eq!(open(), 3, "flagged at its new UTXO");
 }
 
-/// R4C2-1, R4C2-5 and R3C2-1: one order's view (on the light lane), its events and a maker's order
-/// page do not grow with its children, its live and spent strays, or a spent bought-custody history.
+/// One order's view (on the light lane), its events and a maker's order
+/// page do not grow with its children, its live and spent strays, or a spent bought-custody history (findings R4C2-1, R3C2-1).
 #[test]
 fn the_order_view_does_not_grow_with_children_strays_or_spent_custody() {
     let _heavy = heavy();
@@ -779,7 +779,7 @@ fn the_market_reads_do_not_grow_with_fills() {
     }
 }
 
-/// R5C2-2: a block holding more of the owner's rows than one page reads (`HOLDINGS_SCAN_MAX`) is passed, not read
+/// A block holding more of the owner's rows than one page reads (`HOLDINGS_SCAN_MAX`) is passed, not read
 /// again: following `next_cursor` reaches the owner's holding of the token after it, and the paging ends.
 #[test]
 fn holdings_paging_moves_past_a_block_of_more_than_the_budget() {
@@ -816,9 +816,9 @@ fn holdings_paging_moves_past_a_block_of_more_than_the_budget() {
     assert_eq!(found, 1, "the holding after the big block is reached");
 }
 
-/// R3C2-1 items 6 and 7: the strays (all, and a maker's) and an owner's holdings of one token do not
+/// The strays (all, and a maker's) and an owner's holdings of one token do not
 /// grow with the live strays of the store or the owner's other holdings: a page, or the stated
-/// budgets ([`STRAYS_SCAN_MAX`], [`HOLDINGS_SCAN_MAX`]).
+/// budgets ([`STRAYS_SCAN_MAX`], [`HOLDINGS_SCAN_MAX`]) (finding R3C2-1, items 6 and 7).
 #[test]
 fn strays_and_an_owners_holdings_of_a_token_do_not_grow() {
     let conn = open_memory("testnet-10").unwrap();
@@ -896,8 +896,8 @@ fn strays_and_an_owners_holdings_of_a_token_do_not_grow() {
     indexed("strays", &p, &[]);
 }
 
-/// R4C2-2: the pair list, a pair book and the pair fills read the oldest `PAIR_SCAN_MAX` live pair
-/// orders of the pair from `pair_live`, not every live order of the store.
+/// The pair list, a pair book and the pair fills read the oldest `PAIR_SCAN_MAX` live pair
+/// orders of the pair from `pair_live`, not every live order of the store (finding R4C2-2).
 #[test]
 fn the_pair_reads_do_not_grow_with_pair_orders() {
     let _heavy = heavy();
@@ -988,9 +988,9 @@ fn token_events_and_a_declaration_do_not_grow_with_other_tokens() {
     }
 }
 
-/// R4C2-2: `book_live` and `pair_live` are exactly the live listed KAS-book and pair orders, as the live set read them
+/// `book_live` and `pair_live` are exactly the live listed KAS-book and pair orders, as the live set read them
 /// (`LIVE_FROM`), through inserts, a REPLACE of the state, status, listing, price and token changes, and deletes; and the
-/// once-only fill (`db::backfill_book_live`) gives the same rows.
+/// once-only fill (`db::backfill_book_live`) gives the same rows (finding R4C2-2).
 #[test]
 fn the_live_books_follow_the_orders_and_their_states() {
     type Books = (Vec<(i64, i64, i64, String)>, Vec<(i64, i64, i64, i64)>);
@@ -1065,7 +1065,7 @@ fn the_live_books_follow_the_orders_and_their_states() {
     }
 }
 
-/// R4C2-6: the keepers' read of the automatic creator locks due (`/v1/creator-locks?due=`) reads the locks still holding
+/// The keepers' read of the automatic creator locks due (`/v1/creator-locks?due=`) reads the locks still holding
 /// (`kcc23_auto_live`), not every lock released before them; the triggers move a lock out when its output is spent.
 #[test]
 fn the_due_creator_locks_do_not_grow_with_released_ones() {
@@ -1116,7 +1116,7 @@ fn the_due_creator_locks_do_not_grow_with_released_ones() {
     assert_eq!(live(&conn), 10);
 }
 
-/// R5C2-6: the pair candles take each shown bucket's volume from the writer's aggregates (`pair_volume`), one row each and no
+/// The pair candles take each shown bucket's volume from the writer's aggregates (`pair_volume`), one row each and no
 /// fills: 210,000 then 420,000 pair fills in the ten shown minutes cost the same, and the volume is all of them, never cut.
 #[test]
 fn the_pair_candles_read_one_volume_row_a_bucket() {
@@ -1229,7 +1229,7 @@ fn the_logo_lists_do_not_grow_with_votes_or_reports() {
     }
 }
 
-/// R5F-2, measured once (`cargo test -p kobd --lib first_open_time -- --ignored --nocapture`; `KOB_LIVE_ORDERS`, default
+/// Measured once (`cargo test -p kobd --lib first_open_time -- --ignored --nocapture`; `KOB_LIVE_ORDERS`, default
 /// 100,000): the first open of this build over a store whose live-book tables an older build never filled. The fill and the
 /// windows of every row run in one transaction; for comparison, 2,000 rows' windows set one commit each, as before.
 #[test]
@@ -1277,7 +1277,7 @@ fn first_open_time_of_a_store_of_live_orders() {
     eprintln!("first open over {n} live orders: {first:?}; a later open: {again:?}; 2,000 windows one commit each: {autocommit:?}");
 }
 
-/// R5C2-6, R6C2b-2: the worst case of a book read, with every range full of curve asks of 1,000 levels
+/// The worst case of a book read, with every range full of curve asks of 1,000 levels
 /// (`CURVE_MAX_LEVELS`): the fixed range with N at a better price than every honest ask, the dust range with curves whose
 /// reachable levels are worth less than half the listing minimum, and the pending range with curves that opened after the
 /// store's last commit. N then 2 N of each cost the same VM steps, with and without `include_dust`; the wall time per read
@@ -1363,7 +1363,7 @@ fn worst_case_book_reads_over_1000_level_curves() {
     assert!(book(&conn, &ctx, &token, 200, false).unwrap().truncated);
 }
 
-/// R5C2-6: the pair reads over 20,001 fillable `KobPair` asks of one pair with a real state each and its exact custody (the
+/// The pair reads over 20,001 fillable `KobPair` asks of one pair with a real state each and its exact custody (the
 /// reads take each from its `pair_live` row as the writer decided it), printed with their wall time (`-- --nocapture`).
 #[test]
 fn worst_case_pair_reads_over_real_pair_orders() {
@@ -1438,13 +1438,13 @@ fn worst_case_pair_reads_over_real_pair_orders() {
         let t = std::time::Instant::now();
         let n = f();
         eprintln!("{name}: {:?} wall, {n} VM steps", t.elapsed());
-        // a ceiling of twice the measured steps (R7C2b-I4): the table in `api-bounds.md` cites them
+        // a ceiling of twice the measured steps: the table in `api-bounds.md` cites them
         let ceiling = if name == "pair book" { 2 * 62_183 } else { 2 * 780_122 };
         assert!(n <= ceiling, "{name}: {n} VM steps, past {ceiling}");
     }
 }
 
-/// R5C2-4: a store whose trigger and index an earlier build created with another body gets this build's at open (`CREATE
+/// A store whose trigger and index an earlier build created with another body gets this build's at open (`CREATE
 /// ... IF NOT EXISTS` keeps the old one), in the open's transaction; under this build's bodies nothing is recreated.
 #[test]
 fn triggers_and_indexes_of_an_older_body_are_recreated() {
@@ -1465,7 +1465,7 @@ fn triggers_and_indexes_of_an_older_body_are_recreated() {
     assert!(crate::indexer::db::refresh_schema_objects(&conn).unwrap().is_empty());
 }
 
-/// R5C2-6: a store an earlier build of schema 14 created has `book_live` and `pair_live` without the columns the reads take
+/// A store an earlier build of schema 14 created has `book_live` and `pair_live` without the columns the reads take
 /// now; the next open adds them, and the rules reset fills them.
 #[test]
 fn a_store_without_the_live_read_columns_gains_them_at_open() {
@@ -1510,8 +1510,8 @@ fn set_value(conn: &Connection, prefix: &str, value: i64) {
     conn.execute(&format!("UPDATE book_live SET ok = NULL WHERE order_id IN {ids}"), params![prefix]).unwrap();
 }
 
-/// R6C2a-2: orders whose covenant no fill can ever take (an ask whose tip is above its price; an ask and a bid whose
-/// minimum fill is above their maximum fill; a curve of one cheap base unit and a remainder past its table) take no place:
+/// Orders whose covenant no fill can ever take (an ask whose tip is above its price; an ask and a bid whose
+/// minimum fill is above their maximum fill; a curve of one cheap base unit and a remainder past its table) take no place (finding R6C2a-2):
 /// 1,001 of each at a better price than the honest book leave it whole, not cut, and they never set the stats' touch or
 /// the sampled quote.
 #[test]
@@ -1586,8 +1586,8 @@ fn orders_no_fill_can_take_take_no_place() {
     assert_eq!(book_side_sorted(&conn, &ctx, &token, 1, Some(1), false).unwrap().0[0].0 .0, 100_000_000);
 }
 
-/// R6C2a-1: an ask of one base unit decaying from 2·10^13 sompi a token to 1 is valued at its floor, so it is dust from
-/// the start: it never sets the stats' best ask, mid or spread, or the sampled quote.
+/// An ask of one base unit decaying from 2·10^13 sompi a token to 1 is valued at its floor, so it is dust from
+/// the start: it never sets the stats' best ask, mid or spread, or the sampled quote (finding R6C2a-1).
 #[test]
 fn a_decayed_ask_of_dust_does_not_set_the_touch() {
     use kob_protocol::state::AskState;
@@ -1632,7 +1632,7 @@ fn a_decayed_ask_of_dust_does_not_set_the_touch() {
     assert_eq!(book_side_sorted(&conn, &ctx, &token, 1, Some(1), false).unwrap().0[0].0 .0, 100_000_000);
 }
 
-/// R6C2a-I1: a buy-first entry with no carriers can pay for its fill, but the delivery and the exit it builds would be
+/// A buy-first entry with no carriers can pay for its fill, but the delivery and the exit it builds would be
 /// below KIP-9's minimum output, so no builder or executor fills it: it takes no place.
 #[test]
 fn an_entry_whose_fill_kip9_refuses_takes_no_place() {
@@ -1658,7 +1658,7 @@ fn an_entry_whose_fill_kip9_refuses_takes_no_place() {
     assert_eq!(class_of(&conn, "6")[0].0, 0);
 }
 
-/// R6C2a-I2: an order an honest builder (the web, `kob place`) places at the listing minimum is not dust, for every kind
+/// An order an honest builder (the web, `kob place`) places at the listing minimum is not dust, for every kind
 /// in a KAS book: an ask of 1 KAS of tokens, a bid buying 1 KAS of tokens with its delivery carrier (1 KAS, the default),
 /// a curve of 1 KAS over 4 levels, a buy-first and a sell-first entry with the escrow and prefund their builders compute.
 #[test]
@@ -1737,8 +1737,8 @@ fn an_honest_minimum_order_is_not_dust() {
     }
 }
 
-/// R6C2b-1: a chart answers in whole buckets, so a window whose edges fall inside a day full of fills reads the day's
-/// aggregate rows, never its fills: N then 2 N fills in the edge day cost the same VM steps, at `1d` and at `1h`.
+/// A chart answers in whole buckets, so a window whose edges fall inside a day full of fills reads the day's
+/// aggregate rows, never its fills: N then 2 N fills in the edge day cost the same VM steps, at `1d` and at `1h` (finding R6C2b-1).
 #[test]
 fn candle_edges_do_not_grow_with_the_fills_of_a_day() {
     let _heavy = heavy();
@@ -1789,7 +1789,7 @@ fn candle_edges_do_not_grow_with_the_fills_of_a_day() {
     assert_eq!(v.items[0].trades, 2 * n as u64, "every fill of the day counts");
 }
 
-/// R6C2b-2: a status that is common but old, read in history order (`+s.status`), behind many newer orders of other
+/// A status that is common but old, read in history order (`+s.status`), behind many newer orders of other
 /// statuses: a page reads at most `ORDERS_SCAN_MAX` orders of the history and carries the cursor of where it stopped, so N
 /// then 2 N newer orders cost the same, and following the cursor reaches the old ones.
 #[test]
@@ -1844,8 +1844,8 @@ fn a_status_read_in_history_order_is_bounded() {
     assert_eq!(found, 2_000);
 }
 
-/// R6C2b-1: a store that keeps no candle aggregates (a lean store) charts from the fills, at most `CANDLE_SCAN_ROWS_MAX` of
-/// them, the newest, and says `truncated`: N then 2 N fills in the window cost the same VM steps.
+/// A store that keeps no candle aggregates (a lean store) charts from the fills, at most `CANDLE_SCAN_ROWS_MAX` of
+/// them, the newest, and says `truncated`: N then 2 N fills in the window cost the same VM steps (finding R6C2b-1).
 #[test]
 fn lean_candles_read_at_most_their_cap_of_fills() {
     let _heavy = heavy();
@@ -1875,9 +1875,9 @@ fn lean_candles_read_at_most_their_cap_of_fills() {
     assert!(read().truncated, "older fills of the window were left out");
 }
 
-/// R7C2b-2: a status read in history order reaches the old rows of its filter whatever newer orders of other tokens and
+/// A status read in history order reaches the old rows of its filter whatever newer orders of other tokens and
 /// makers lie in front: 2,000 old cancelled orders of one token and maker behind 30,000 newer filled ones of another token
-/// and maker, read by token, by maker, by both and by neither. Each filter's pages return its rows within its own budget.
+/// and maker, read by token, by maker, by both and by neither (finding R7C2b-2). Each filter's pages return its rows within its own budget.
 #[test]
 fn a_status_read_reaches_old_rows_under_every_filter() {
     let _heavy = heavy();
@@ -1928,7 +1928,7 @@ fn a_status_read_reaches_old_rows_under_every_filter() {
     }
 }
 
-/// R8C2b-1: a maker's status list of one token in history order walks only that maker's orders of that token. 2,000
+/// A maker's status list of one token in history order walks only that maker's orders of that token (finding R8C2b-1). 2,000
 /// cancelled orders of maker M on token T lie behind N, then 2 N, newer cancelled orders that share one of the two filters
 /// (other makers on T, and M on other tokens): reading every page costs the same VM steps, and the pages end in time.
 #[test]
@@ -1982,9 +1982,9 @@ fn a_maker_token_status_read_is_bounded() {
     flat("orders?maker&token&status, history order", few, many);
 }
 
-/// R7C2b-1: a maker's own takes make no price and are never walked: the price reads range over the priced fills through
+/// A maker's own takes make no price and are never walked: the price reads range over the priced fills through
 /// their index, so N then 2 N self-takes in front of one priced fill cost the same VM steps for the trades, the
-/// statistics, a pair chart's carry (a window after them) and a lean store's chart.
+/// statistics, a pair chart's carry (a window after them) and a lean store's chart (finding R7C2b-1).
 #[test]
 fn self_takes_do_not_grow_the_market_reads() {
     let _heavy = heavy();
@@ -2045,7 +2045,7 @@ fn self_takes_do_not_grow_the_market_reads() {
     flat("lean candles", a, lean());
 }
 
-/// R7C2a-1 and R7C2a-2, the findings' own cases: a rising bid worth 1 KAS only at its cap and almost nothing now, and a
+/// The own cases of findings R7C2a-1 and R7C2a-2: a rising bid worth 1 KAS only at its cap and almost nothing now, and a
 /// curve whose minimum fill bundles seven cheap units with one at an absurd price, never set the touch: the bid is valued
 /// at the start of its window (dust), the curve is ranked at the mean price of its smallest valid fill (the bottom of
 /// the side), and the stats' best bid, best ask, mid and spread are the honest book's.
@@ -2129,9 +2129,9 @@ fn a_rising_bid_and_a_bundled_curve_do_not_set_the_touch() {
     assert_eq!(book_side_sorted(&conn, &ctx, &token, 1, Some(1), false).unwrap().0[0].0 .0, 100_000_000, "the honest best ask");
 }
 
-/// R8C2a-1: a curve whose only valid fill is its whole rest (KIP-9 leaves no partial fill: seven units at a tenth of the
+/// A curve whose only valid fill is its whole rest (KIP-9 leaves no partial fill: seven units at a tenth of the
 /// best bid pay less than an output's minimum) is ranked and shown by that fill, the mean of its 8 units, not by one unit
-/// at the low price. Before, `take_min` was the covenant's minimum fill (1) and the curve set a crossed best ask.
+/// at the low price (finding R8C2a-1). Before, `take_min` was the covenant's minimum fill (1) and the curve set a crossed best ask.
 #[test]
 fn a_curve_whose_only_fill_is_its_rest_does_not_set_the_touch() {
     use kob_protocol::state::CurveAskState;
@@ -2203,7 +2203,7 @@ fn a_curve_whose_only_fill_is_its_rest_does_not_set_the_touch() {
     assert!(asks.iter().all(|a| a["price"].as_str() != Some(p0.to_string().as_str())), "no ask at {p0}: {asks:?}");
 }
 
-/// R8: a curve keeps its whole depth. An ordinary curve of 50 levels (a minimum fill no larger than a level) shows its 50
+/// A curve keeps its whole depth. An ordinary curve of 50 levels (a minimum fill no larger than a level) shows its 50
 /// levels, each at its own price and size; the book of depth 200 and the levels the statistics count both see them all.
 #[test]
 fn an_ordinary_curve_shows_every_level() {
@@ -2253,7 +2253,7 @@ fn an_ordinary_curve_shows_every_level() {
     assert_eq!(b["asks"].as_array().unwrap().len(), 50);
 }
 
-/// R8 (CI): a fill a migration, a compaction or an import copied without its priced flag gets it at the next open of the
+/// A fill a migration, a compaction or an import copied without its priced flag gets it at the next open of the
 /// store, whatever its meta says (a store migrated from a copy carries the meta of the store it came from), so a migrated
 /// store and a replay of its frames answer the same trades.
 #[test]
@@ -2282,7 +2282,7 @@ fn a_fill_copied_without_its_priced_flag_gets_it_at_the_next_open() {
     assert_eq!(market::trades(&conn, &ctx, &Hash32(TOKEN_COV), Some(3), None, 10).unwrap().items.len(), 1);
 }
 
-/// R8C2b-2: the token list is bounded by its cap, whatever orders its open tokens have. 5,000 then 10,000 unproven
+/// The token list is bounded by its cap, whatever orders its open tokens have (finding R8C2b-2). 5,000 then 10,000 unproven
 /// covenant ids that placements recorded under a strict program, each with 50 orders: the list stays under a fixed VM
 /// step ceiling well below the read budget, keeps the registry's token first, and says `truncated` once it is cut.
 #[test]
@@ -2387,7 +2387,7 @@ fn a_pair_order_list_reads_only_its_pair() {
     flat("pair orders", few, many);
 }
 
-/// R8C2b-3 and R8C2b-5: one maker's crosses in one block time, and pair-order fills newer than the token's last KAS fill,
+/// One maker's crosses in one block time, and pair-order fills newer than the token's last KAS fill,
 /// do not grow the price reads. N then 2 N cross fills of one transaction pair each (both sides of one maker, so each is
 /// skipped by the newest-price look-back), all at one block time, and N then 2 N pair fills (no KAS price): the statistics
 /// (the newest price before the window, whose cross check is one seek of a transaction's fills) and a chart without `to`
@@ -2442,7 +2442,7 @@ fn crosses_and_pair_fills_do_not_grow_the_price_reads() {
     }
 }
 
-/// R8C2b-I4 and R8C2b-4: a fill without a side is marked unpriced (0, never NULL, so it is not recomputed at every open),
+/// A fill without a side is marked unpriced (0, never NULL, so it is not recomputed at every open),
 /// and the all-time actor counts are two counter rows that the triggers keep equal to the table, through inserts and
 /// deletes and a reopening.
 #[test]
@@ -2543,9 +2543,9 @@ fn open_list() -> TokenAllowlist {
     )])
 }
 
-/// R9C2b-1 and its follow-up: the token list at every former cap at once answers page by page, each page under its own
+/// The token list at every former cap at once answers page by page, each page under its own
 /// step budget and well under the read budget: event rows of 20,001 tokens with 16 orders each, listed orders of 20,001
-/// more and 2,000 proven tokens. The first page has the registry's token and the proven ones first; following
+/// more and 2,000 proven tokens (finding R9C2b-1 and its follow-up). The first page has the registry's token and the proven ones first; following
 /// `next_cursor` reads every token, each once. A token is also answered by its id (`token_view`).
 #[test]
 fn the_token_list_at_every_cap_answers_page_by_page() {
@@ -2601,9 +2601,9 @@ fn the_token_list_at_every_cap_answers_page_by_page() {
     assert!(token_view(&conn, &list, &Hash32([0x3c; 32])).unwrap().is_none());
 }
 
-/// R9C2b-2: a token the chain proves is on the first page whatever placements came before it: 25,000 listed fake tokens
+/// A token the chain proves is on the first page whatever placements came before it: 25,000 listed fake tokens
 /// interned before it and 25,000 fake event rows whose covenant ids sort below it; the proven token, interned last, is
-/// on the first page (before round 9 the scans stopped before reaching it).
+/// on the first page (finding R9C2b-2).
 #[test]
 fn a_proven_token_survives_an_open_list_flood() {
     let _heavy = heavy();
@@ -2618,7 +2618,7 @@ fn a_proven_token_survives_an_open_list_flood() {
     assert!(more);
 }
 
-/// R9C2b-2 follow-up: a place on the first page is held by market presence, not by age. 2,000 junk proven tokens with no
+/// A place on the first page is held by market presence, not by age (follow-up of finding R9C2b-2). 2,000 junk proven tokens with no
 /// presence are created first, then one proven token with a fillable bid: it is the first open token of the first page,
 /// ahead of all of them. The presence is kept by the triggers on `book_live`: it follows the bid's value and goes when
 /// the bid is no longer fillable.
@@ -2657,7 +2657,7 @@ fn market_presence_holds_the_first_places_of_the_token_list() {
     assert_ne!(tokens[1].covenant_id, real, "back to its age among the proven tokens");
 }
 
-/// R9 follow-up: `GET /v1/token-utxos?owner=&token=&order=amount` reads the owner's live units of one token the largest
+/// `GET /v1/token-utxos?owner=&token=&order=amount` reads the owner's live units of one token the largest
 /// first: 20 real holdings behind 10,000 then 100,000 dust units sent to the address come first, at the same VM steps.
 #[test]
 fn an_owners_largest_units_come_first_whatever_dust_is_sent() {
@@ -2709,7 +2709,7 @@ fn an_owners_largest_units_come_first_whatever_dust_is_sent() {
     assert_eq!(n, 100_020);
 }
 
-/// R9 follow-up: `GET /v1/pairs/{a}/{b}/orders?maker=` reads one maker's orders of the pair only: 30 live orders of
+/// `GET /v1/pairs/{a}/{b}/orders?maker=` reads one maker's orders of the pair only: 30 live orders of
 /// maker M (and 30 of his ended ones) behind 50,000 then 100,000 live orders of other makers on the same pair, at the same
 /// VM steps, every page.
 #[test]
@@ -2758,7 +2758,7 @@ fn a_makers_pair_orders_are_read_alone() {
     flat("pair orders of a maker", few, many);
 }
 
-/// R9C2b-5: the quote side of a maker's status list of one token (a pair order with the token as its quote) walks
+/// The quote side of a maker's status list of one token (a pair order with the token as its quote) walks
 /// `orders_maker_quote_genesis` only: 2,000 cancelled pair orders of maker M quoting token T lie behind N, then 2 N,
 /// cancelled pair orders that share one of the two filters (other makers quoting T, and M quoting another token).
 #[test]

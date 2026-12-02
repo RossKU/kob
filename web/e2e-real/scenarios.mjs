@@ -315,7 +315,7 @@ export async function fillFields(h, values) {
 }
 
 /**
- * The covenant-signing gate (C5-10): a wallet not known to sign covenant inputs (Kastle) is asked once for a TEST signature before its first
+ * The covenant-signing gate: a wallet not known to sign covenant inputs (Kastle) is asked once for a TEST signature before its first
  * order. Runs it through the wallet; a wallet that cannot sign a cancel is refused by the app for good: that is a finding, thrown.
  */
 async function passCovenantGate(rc) {

@@ -1,7 +1,7 @@
 # Automatic creator lock
 
 Status: implemented (`contracts/locks/KobLockAuto.sil`, `crates/kob-protocol/src/lock_auto.rs`).
-Decision: founder, 2026-11-20. New creator locks open by themselves after their date; the manual lock
+New creator locks open by themselves after their date; the manual lock
 (`docs/spec/token-metadata.md`, *Creator lock*) stays as an option (web Settings "Manual unlock", CLI
 `--lock-manual`), and locks created the old way keep working with the manual unlock.
 

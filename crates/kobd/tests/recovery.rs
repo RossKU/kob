@@ -917,7 +917,7 @@ async fn a_store_that_began_late_or_skipped_chain_is_not_a_complete_book_for_goo
     let old = node.chain()[3].hash;
     rebase(&idx.ingest, node.as_ref(), "testnet-10", &StartMode::Hash(old), false).await.unwrap();
     assert_eq!(idx.ingest.lock().unwrap().history_from_daa().unwrap(), Some(tip));
-    // R3C2-4: the marker is in the record log, so a store rebuilt from it says the same
+    // The marker is in the record log, so a store rebuilt from it says the same
     let log_dir = idx.cfg.records_dir();
     drop(idx);
     let mut rebuilt = cfg.clone();

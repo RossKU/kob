@@ -33,7 +33,7 @@
 //!   point (`BlockTooDeep`), when the cursor block is older than the network's pruning depth by
 //!   its verified time: state `gap`, shown and asked again with the backoff, so it is left by
 //!   itself once a node serves the proof. No batch from there is applied unproven. Of a younger
-//!   cursor the answer is the node's failure, not a gap (R8C1-M1).
+//!   cursor the answer is the node's failure, not a gap (finding R8C1-M1).
 //!
 //! # Batch size
 //!
@@ -70,7 +70,7 @@
 //!
 //! Whether the chain authority makes progress is decided from two things only: the header time
 //! of the cursor's chain block, as it was verified when the block was applied, and the local
-//! clock (R4C1-M1, R5C1-M1, R5C1-M2). No field of any answer of the authority (its sink, its
+//! clock (findings R4C1-M1, R5C1-M1, R5C1-M2). No field of any answer of the authority (its sink, its
 //! virtual DAA score, "more follows", an empty answer, how long it took) and no claim of another
 //! node enters it.
 //! - The *lag* is the local wall clock (Unix ms) minus that header time.
@@ -99,7 +99,7 @@
 //!   its failure). Time that is not the authority's moves the period's starting lag up by as much
 //!   instead, so the lag it adds is not charged either. Only kobd's own code says whose time it
 //!   is, by guards around its own awaits and by the failure's origin set where kobd raises it,
-//!   never from what a node sent (R7C1-M1, R7C1-M2). Not the authority's are only:
+//!   never from what a node sent (findings R7C1-M1, R7C1-M2). Not the authority's are only:
 //!   - kobd's own work: its database tasks, the parse of an answer and the local proof checks
 //!     (CPU), and the backoff after its own failure (a database error, a storage error);
 //!   - a cross-checking node's: its copies of KOB transactions, and the backoff after kobd's own
@@ -110,21 +110,21 @@
 //!   authority's. Every error, timeout or malformed answer of an authority call is the
 //!   authority's. A gap longer than [`PAUSE_CAP`] between ticks or between the two clocks (the
 //!   process stopped, the host asleep, a clock step) and a database task that took that long
-//!   start the period again from the lag at that moment (R5C1-L1).
+//!   start the period again from the lag at that moment.
 //! - A backstop bounds the mix: a period that began more than [`PERIOD_WALL_MAX`] (30 minutes)
 //!   ago by the wall clock, the lag above the tolerance, fails whoever's time it was. A pause of
 //!   the host starts this clock again; kobd's own slow work does not.
 //! - A new chain authority ([`ChainSource::authority_node`]: a handover, a failover switch, a
 //!   resolver entry on another node) and a restart begin with no period: the new one has one
 //!   period to show the gain. A node that had the role within the last hour of running time,
-//!   deposed or not, goes on with whether it kept up and its excursions (R6C1-I3, R7C1-L2).
+//!   deposed or not, goes on with whether it kept up and its excursions.
 //! - A network that stops making blocks fails every authority the same way: the nodes are handed
 //!   over in turn every period until blocks come again, which costs nothing but the handovers.
 //!
 //! The header time is the proven header's with chain proofs on. With them off it is taken only
-//! from a header that hashes to the block's hash (R5C1-L2), and a time not known counts as not
+//! from a header that hashes to the block's hash, and a time not known counts as not
 //! keeping up. `/v1/health` reports `lag_seconds` as the cursor block's age by the local clock
-//! alone (R7B-M1), and `authority_pace` as this rule's verdict.
+//! alone (finding R7B-M1), and `authority_pace` as this rule's verdict.
 
 /// The start of a retry reason that says a tip reorg took a block of the batch off the chain.
 pub const TIP_REORG: &str = "the batch left the selected parent chain (a tip reorg)";
@@ -138,7 +138,7 @@ const TIP_REORG_CONFIRMATIONS: u64 = 10;
 
 /// Steps in a row that gave up on tip reorgs ...
 const TIP_REORG_STALL_STEPS: u32 = 5;
-/// ... over at least this long, before it counts as a failure of the chain authority (K-M1): a
+/// ... over at least this long, before it counts as a failure of the chain authority: a
 /// node that answers every lane proof "not in the selected parent chain" stalls the cursor.
 const TIP_REORG_STALL: Duration = Duration::from_secs(60);
 
@@ -186,7 +186,7 @@ const NOTHING_KNOWN: &str = "the node does not know the cursor or any stored blo
 /// Whether a gap reason says the node pruned the history the cursor stood in, see [`PRUNED_GAP`].
 ///
 /// By the start of the reason, which kobd writes itself: a node's text inside a reason (its
-/// network name, an error) cannot make it one (R7C1-M1).
+/// network name, an error) cannot make it one (finding R7C1-M1).
 pub fn is_pruned_gap(reason: &str) -> bool {
     reason.strip_prefix(NOTHING_KNOWN).unwrap_or(reason).starts_with(PRUNED_GAP)
 }
@@ -243,12 +243,12 @@ pub const EXCURSION_BUDGET: Duration = Duration::from_secs(300);
 pub const EXCURSION_WINDOW: Duration = Duration::from_secs(3_600);
 
 /// A period that has lasted this long by the wall clock, the lag still above the tolerance, fails
-/// whoever's time it was (R7C1-M1): a backstop, so that no mix of the authority's, another
+/// whoever's time it was (finding R7C1-M1): a backstop, so that no mix of the authority's, another
 /// node's and kobd's own time can hold the role longer. Ordinary periods end long before.
 pub const PERIOD_WALL_MAX: Duration = Duration::from_secs(30 * 60);
 
 /// What the lag must have fallen by within [`PERIOD_WALL_MAX`] of wall time for the backstop to
-/// let the period go on (R8C1-L1): in chain time, the cursor must have advanced by 30 minutes and
+/// let the period go on: in chain time, the cursor must have advanced by 30 minutes and
 /// 90 s. It is progress, not time, so whose time it was does not matter: an authority that holds
 /// the index at a constant lag serves chain at the rate of real time and fails it; an honest
 /// catch-up, which serves chain many times faster than real time even when kobd's own work takes
@@ -456,13 +456,13 @@ pub struct Follower<S: ChainSource> {
     test_clock: Option<(tokio::time::Instant, u64)>,
     /// The waits running now, by whose time they are ([`WAIT_AUTHORITY`], [`WAIT_OTHER`],
     /// [`WAIT_OWN`]), each counted up by a guard and down when the guard drops, also when its step
-    /// is given up (R7C1-M2). Own waits (the database, kobd's own CPU) are never given up.
+    /// is given up (finding R7C1-M2). Own waits (the database, kobd's own CPU) are never given up.
     waits: [std::sync::atomic::AtomicUsize; 3],
     /// Waits after which the step may not be given up: the bookkeeping of a commit that went
-    /// through (R7C1-L1).
+    /// through.
     no_abort: std::sync::atomic::AtomicUsize,
     /// Whose failure the step's retry is, set by kobd's own code where it raises the failure, never
-    /// read from an error's text (R7C1-M1): the pause after it is that one's time.
+    /// read from an error's text (finding R7C1-M1): the pause after it is that one's time.
     fault: std::sync::atomic::AtomicU8,
     /// The cursor whose header time was last asked of the node, and when.
     time_asked: Mutex<Option<(Hash32, tokio::time::Instant)>>,
@@ -472,10 +472,10 @@ pub struct Follower<S: ChainSource> {
     cursor_seen: Mutex<Option<Hash32>>,
     /// Since when the chain authority goes on alone, counted in whole seconds
     /// (`cross_check_alone_secs_total`): from a step's start or end that found it alone to the next
-    /// one that still does, so time not alone in between is not counted (R7C1-I3).
+    /// one that still does, so time not alone in between is not counted.
     alone_at: Mutex<Option<tokio::time::Instant>>,
     /// The lane proofs at a piece's end fetched so far, kept across steps, so that a step given up or failed in the
-    /// middle resumes where it stopped (R9C1-H1): the piece's end and, per lane, the answer and who served it.
+    /// middle resumes where it stopped (finding R9C1-H1): the piece's end and, per lane, the answer and who served it.
     end_proofs: Mutex<EndProofs>,
     /// Lane proofs answered (at the anchor and at a piece's end), for the progress rule ([`PROOF_PROGRESS_MIN`]).
     proofs_answered: std::sync::atomic::AtomicU64,
@@ -484,7 +484,7 @@ pub struct Follower<S: ChainSource> {
     /// The lanes one new piece takes ([`LANE_BUDGET_MIN`] to `MAX_BATCH_LANES`): what one step proves in its share of
     /// a period ([`PIECE_PROOF_SHARE`]) at the measured lane-proof call time.
     lane_budget: std::sync::atomic::AtomicUsize,
-    /// Merged-block walks that ran out of one attempt's headers, by (chain block, merged block) (R9C1-L3).
+    /// Merged-block walks that ran out of one attempt's headers, by (chain block, merged block).
     merge_walks: Mutex<std::collections::HashMap<(Hash32, Hash32), crate::rpc::proof::MergeWalk>>,
     /// Tests: prove every user lane the window shows, as if each held a spend of a tracked output (the expensive case
     /// of R9-K), so that the lane-heavy paths are exercised against a store that tracks nothing.
@@ -530,16 +530,15 @@ struct Rule {
     /// The authority deposed last, until its successor shows whether it was to blame.
     blame: Option<Blame>,
     /// Excursions of this authority that its budget already charged (the budget started again):
-    /// kept with its stint (R8C1-L2).
+    /// kept with its stint.
     spent: std::collections::VecDeque<(u64, u64)>,
-    /// The last handover found no other node: the backstop then only says so (R8C1-L1).
+    /// The last handover found no other node: the backstop then only says so.
     lone: bool,
 }
 
 impl Rule {
     /// Keeps the stint of the authority `old` that ends now (whether it kept up, its excursions),
-    /// for an hour of running time: a node that gets the role back within it goes on with them
-    /// (R6C1-I3, R7C1-L2).
+    /// for an hour of running time: a node that gets the role back within it goes on with them.
     fn keep_stint(&mut self, old: String) {
         let mut ex = std::mem::take(&mut self.spent);
         ex.extend(std::mem::take(&mut self.excursions));
@@ -579,7 +578,7 @@ struct EndProofs {
 }
 
 /// The least rise of the lane proofs answered over one period that counts as progress while the cursor waits for
-/// them (R9C1-H1): what [`PROOF_FETCHES`] calls in flight answer when each takes the whole per-call bound
+/// them (finding R9C1-H1): what [`PROOF_FETCHES`] calls in flight answer when each takes the whole per-call bound
 /// (`rpc::SMALL_CALL_TIMEOUT`, 30 s), 48 a period of 180 s, and at least 8. A node slower than the bound times its calls
 /// out (a failure, which no proof progress excuses); one within it answers at least this many.
 const PROOF_PROGRESS_MIN: u64 = 8;
@@ -591,7 +590,7 @@ const PIECE_PROOF_SHARE: Duration = Duration::from_secs(60);
 const LANE_BUDGET_MIN: usize = 64;
 
 /// A count of running waits of one kind, down again when this drops: whatever ends the wait, its
-/// answer or a step given up in the middle (R7C1-M2).
+/// answer or a step given up in the middle (finding R7C1-M2).
 struct Counted<'a>(&'a std::sync::atomic::AtomicUsize);
 
 impl<'a> Counted<'a> {
@@ -617,10 +616,10 @@ struct Period {
     /// Since when the lag is within the tolerance (running time).
     calm_since: Option<u64>,
     /// The wall clock (ms) when it began: a period older than [`PERIOD_WALL_MAX`] fails whoever's
-    /// time it was (R7C1-M1).
+    /// time it was (finding R7C1-M1).
     wall_start: u64,
     /// The lag at `wall_start`: the backstop fires only if the lag has not fallen by
-    /// [`PERIOD_WALL_GAIN`] since (R8C1-L1).
+    /// [`PERIOD_WALL_GAIN`] since.
     wall_lag: Option<i64>,
     /// The lane proofs answered, and the lane-proof calls failed, when it began ([`PROOF_PROGRESS_MIN`]).
     proofs: u64,
@@ -672,7 +671,7 @@ fn flag_runs(flags: &[bool], start: Hash32, hashes: &[Hash32]) -> Vec<(Hash32, u
         }
     }
     // More runs than that are one span from the first flagged block to the last: the cross-check
-    // then asks at most MAX_BODY_RUNS requests per window, or one copy of the span (R2C-L2).
+    // then asks at most MAX_BODY_RUNS requests per window, or one copy of the span.
     if runs.len() > MAX_BODY_RUNS {
         let (before, first, _) = runs[0];
         let (last, len) = runs.last().map(|r| (r.1, r.2)).expect("runs");
@@ -739,7 +738,7 @@ impl<S: ChainSource> Follower<S> {
         let proof =
             cfg.chain_proof.clone().filter(|_| source.proves_chain()).map(|p| Arc::new(Mutex::new(ChainProof::new(p, &cfg.network))));
         if let Some(p) = &proof {
-            // The floor's targets of the last run (K-M3), not the fixed minimum.
+            // The floor's targets of the last run, not the fixed minimum.
             let g = ingest.lock().unwrap_or_else(|e| e.into_inner());
             if let (Ok(Some(s)), Ok(Some(c))) = (super::db::meta_get(g.conn(), crate::rpc::proof::FLOOR_META_KEY), g.cursor()) {
                 let n = p.lock().unwrap_or_else(|e| e.into_inner()).seed_floor(&s, c.daa);
@@ -817,7 +816,7 @@ impl<S: ChainSource> Follower<S> {
         self.rule().last_wall = unix_ms;
     }
 
-    /// The local wall clock in Unix ms, which the lag is taken from (R6C1-L2): real time, so a
+    /// The local wall clock in Unix ms, which the lag is taken from: real time, so a
     /// host suspend does not make every later lag read low. Tests may set another
     /// ([`Follower::set_clock_at`]).
     fn wall_ms(&self) -> u64 {
@@ -856,7 +855,7 @@ impl<S: ChainSource> Follower<S> {
         }
     }
 
-    /// The step's retry is `whose` failure (kobd's own call site says so, R7C1-M1).
+    /// The step's retry is `whose` failure (kobd's own call site says so, finding R7C1-M1).
     fn fault(&self, whose: u8) {
         self.fault.store(whose, std::sync::atomic::Ordering::Relaxed);
     }
@@ -908,7 +907,7 @@ impl<S: ChainSource> Follower<S> {
     /// `f`, with the running time ticking (and the progress rule judging) every second while it
     /// runs. With `abort`, it gives up on `f` (`None`) once the rule found the authority failing
     /// and no database task of the follower runs, so that a node that holds its answer back does
-    /// not keep the role while it does (R6C1-M1).
+    /// not keep the role while it does (finding R6C1-M1).
     async fn ticked<T>(&self, abort: bool, f: impl std::future::Future<Output = T>) -> Option<T> {
         let mut f = std::pin::pin!(f);
         loop {
@@ -939,7 +938,7 @@ impl<S: ChainSource> Follower<S> {
     /// The progress rule now (module documentation, *Progress*), at every tick and at the end of
     /// every step: the lag is the local wall clock minus the header time of the cursor as last
     /// committed, so a lag that rises above the tolerance inside a long step is seen while it is
-    /// there (R6C1-M1). The verdict is published in `/v1/health` (`authority_pace`); a confirmed
+    /// there (finding R6C1-M1). The verdict is published in `/v1/health` (`authority_pace`); a confirmed
     /// deposal is told the source ([`ChainSource::deposal_confirmed`]). A period that failed is
     /// left for [`Follower::hand_over`]. With `at_tick`, a cursor whose time is not known is left
     /// for the end of the step, after its header was asked for.
@@ -969,7 +968,7 @@ impl<S: ChainSource> Follower<S> {
             let r = &mut *g;
             if r.authority.as_deref() != Some(key.as_str()) {
                 // A new authority, or the first step: it begins with no period. Whether it kept up
-                // and its excursions follow the node within the hour (R6C1-I3).
+                // and its excursions follow the node within the hour.
                 if let Some(old) = r.authority.take() {
                     r.keep_stint(old);
                 }
@@ -1050,7 +1049,7 @@ impl<S: ChainSource> Follower<S> {
                     let wall_max = PERIOD_WALL_MAX.as_millis() as u64;
                     let progressed = matches!((p.wall_lag, lag), (Some(a), Some(b)) if a - b >= PERIOD_WALL_GAIN.as_millis() as i64);
                     if wall.saturating_sub(p.wall_start) > wall_max && progressed {
-                        // The backstop's window passed with progress (R8C1-L1): a new window.
+                        // The backstop's window passed with progress: a new window.
                         (p.wall_start, p.wall_lag) = (wall, lag);
                     } else if wall.saturating_sub(p.wall_start) > wall_max {
                         // The backstop: so long above the tolerance with no progress, whoever's time
@@ -1078,7 +1077,7 @@ impl<S: ChainSource> Follower<S> {
                     } else if run.saturating_sub(p.start_ms) >= stall {
                         let need = (stall / 2) as i64;
                         let gained = matches!((p.start_lag, lag), (Some(a), Some(b)) if a - b >= need);
-                        // The chain's own proving load is no failure of the node (R9C1-H1): a period in which the lane
+                        // The chain's own proving load is no failure of the node (finding R9C1-H1): a period in which the lane
                         // proofs answered rose by at least PROOF_PROGRESS_MIN, every lane-proof call answered within its
                         // own bound, is progress although the cursor waits for them.
                         let proof_min = PROOF_PROGRESS_MIN
@@ -1118,7 +1117,7 @@ impl<S: ChainSource> Follower<S> {
                         ));
                         r.failing = true;
                         // The budget starts again, and what was spent is kept for the stint, so that
-                        // a node deposed for it comes back with it spent (R8C1-L2).
+                        // a node deposed for it comes back with it spent.
                         let spent = std::mem::take(&mut r.excursions);
                         r.spent.extend(spent);
                     }
@@ -1256,7 +1255,7 @@ impl<S: ChainSource> Follower<S> {
         {
             let mut r = self.rule();
             let deposed = r.authority.take().unwrap_or_default();
-            // Its stint is kept: back within the hour, it goes on with its budget spent (R7C1-L2).
+            // Its stint is kept: back within the hour, it goes on with its budget spent.
             r.keep_stint(deposed.clone());
             r.blame = Some(Blame { deposed, cursor_ts, at_ms: self.wall_ms(), withheld: false });
             r.period = None;
@@ -1356,14 +1355,14 @@ impl<S: ChainSource> Follower<S> {
         let snap = self.health.snapshot();
         // Behind by the cursor block's verified age, or by the node's claim: either only pauses the
         // pruning, and the retention is counted from the cursor below, so a claim can make it delete
-        // nothing a correct claim keeps (R8C1-L4).
+        // nothing a correct claim keeps.
         let far = |d: u64| d > LEAN_MAX_LAG_DAA;
         if snap.lag_seconds(self.wall_ms()).is_some_and(|s| far(s.saturating_mul(10))) || snap.lag_daa().is_some_and(far) {
             *self.lean_next.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now() + LEAN_BUSY_EVERY);
             return;
         }
         // The retention is counted from the cursor: a node's claim far ahead would make it cut
-        // history a correct claim keeps (R8C1-L4).
+        // history a correct claim keeps.
         let began = std::time::Instant::now();
         let next = match self.blocking(move |i| i.prune_batch(None)).await {
             Ok(Some(rep)) => {
@@ -1505,7 +1504,7 @@ impl<S: ChainSource> Follower<S> {
         let info = self.source.server_info().await.map_err(|e| StepOutcome::Retry(format!("getServerInfo: {e}")))?;
         if info.network_id != self.cfg.network {
             // The node's word, so no state only the operator leaves: the node is unavailable and asked
-            // again, another node may serve (R8C1-M1).
+            // again, another node may serve (finding R8C1-M1).
             let msg = format!("node is on `{}`, configured `{}`", info.network_id, self.cfg.network);
             self.set_state(FollowerState::NodeUnavailable, Some(msg.clone()));
             return Err(StepOutcome::Retry(msg));
@@ -1596,12 +1595,12 @@ impl<S: ChainSource> Follower<S> {
     pub async fn step(&self) -> StepOutcome {
         // The running time ticks, and the progress rule judges, every second through the step:
         // whatever the authority takes is in it, and a lag that rises above the tolerance while it
-        // takes it is seen then (module documentation, *Progress*, R6C1-M1).
+        // takes it is seen then (module documentation, *Progress*, finding R6C1-M1).
         self.tick();
         // Whose failure a retry of this step is, kobd says at the failure: the authority's unless so.
         self.fault(WAIT_AUTHORITY);
         // Alone since the last step ended, and still at this one's start: else the time since is not
-        // counted alone (R7C1-I3).
+        // counted alone.
         {
             let alone = self.source.cross_check().alone;
             let mut at = self.alone_at.lock().unwrap_or_else(|e| e.into_inner());
@@ -1623,7 +1622,7 @@ impl<S: ChainSource> Follower<S> {
         // Given up on: the authority failed the rule while the follower waited on it.
         let outcome = inner.unwrap_or_else(|| {
             // The step's waits ended with it: each guard counted itself down as the step was
-            // dropped, so whose time it is now is the neutral state again (R7C1-M2).
+            // dropped, so whose time it is now is the neutral state again (finding R7C1-M2).
             debug_assert!(self.waits.iter().all(|w| w.load(std::sync::atomic::Ordering::Relaxed) == 0));
             self.fault(WAIT_AUTHORITY);
             StepOutcome::Retry("the chain authority does not keep up with real time while it answers: the step was given up".into())
@@ -1786,7 +1785,7 @@ impl<S: ChainSource> Follower<S> {
                 Err(o) => {
                     // The cross-checking node gave no copy of the window's KOB transactions: ask
                     // for a smaller window, as for a timeout of the authority. A fast authority
-                    // grows the window, and the copy must not grow with it (R3C1-L1).
+                    // grows the window, and the copy must not grow with it.
                     if self.fault.load(std::sync::atomic::Ordering::Relaxed) == WAIT_OTHER {
                         let window = {
                             let mut w = self.win();
@@ -1948,7 +1947,7 @@ impl<S: ChainSource> Follower<S> {
                 }
                 let committed = Committed { start, by_window: true, t_fetch: elapsed, t_parse, t_check, end_blue, prefetched: true };
                 let out = self.commit(batch, committed).await;
-                // A batch in the store: the plan's end is kept with it, not given up (R7C1-L1).
+                // A batch in the store: the plan's end is kept with it, not given up.
                 let _keep = matches!(out, StepOutcome::Applied { .. }).then(|| Counted::up(&self.no_abort));
                 if !matches!(out, StepOutcome::Applied { .. }) {
                     self.prefetch.lock().await.discard();
@@ -1981,7 +1980,7 @@ impl<S: ChainSource> Follower<S> {
     async fn prove(&self, start: Hash32, raw: RawVspcResponse, origin: Origin) -> Result<RawVspcResponse, StepOutcome> {
         let (raw, proved, confirmed) = self.check_batch(start, raw, origin, false).await;
         proved?;
-        // The authority's copies of KOB transactions against the cross-checking node's (C-H1).
+        // The authority's copies of KOB transactions against the cross-checking node's (finding C-H1).
         confirmed.map_err(|why| {
             let msg = format!("not applied: {why}");
             tracing::warn!(reason = %why, "the chain authority's batch was not applied");
@@ -2048,8 +2047,8 @@ impl<S: ChainSource> Follower<S> {
             user_lanes
         };
         // More lanes than one step proves in time: the window is proven and applied in pieces, cut once on the raw
-        // subnetwork ids before the check (R9C1-L1), resuming the piece whose end proofs are kept (R9C1-H1). kobd's own
-        // bound: no refusal, no blame (R8C1-H1).
+        // subnetwork ids before the check, resuming the piece whose end proofs are kept (finding R9C1-H1). kobd's own
+        // bound: no refusal, no blame (finding R8C1-H1).
         if let Some(k) = self.piece_of(&raw, &user_lanes) {
             tracing::info!(
                 chain_blocks = raw.added_chain_block_hashes.len(),
@@ -2060,7 +2059,7 @@ impl<S: ChainSource> Follower<S> {
             raw.chain_block_accepted_transactions.truncate(k);
         }
         let p = proof.clone();
-        // kobd's own CPU, not the authority's time (R6C1-I4).
+        // kobd's own CPU, not the authority's time.
         let (r, plan) = self
             .waiting_on(
                 WAIT_OWN,
@@ -2090,7 +2089,7 @@ impl<S: ChainSource> Follower<S> {
         let confirmed = self.confirm(start, &raw, origin, confirm);
         let (proved, confirmed) = tokio::join!(proved, confirmed);
         // The proofs were asked of the authority: a failure of theirs is its own, whatever the
-        // cross copies awaited at the same time set (R8C1-L3).
+        // cross copies awaited at the same time set.
         if proved.is_err() && self.fault.load(std::sync::atomic::Ordering::Relaxed) == WAIT_OTHER {
             self.fault(WAIT_AUTHORITY);
         }
@@ -2119,7 +2118,7 @@ impl<S: ChainSource> Follower<S> {
                 {
                     return Err(o);
                 }
-                // Nothing a node says decides a state only the operator leaves (R8C1-M1). "Too deep"
+                // Nothing a node says decides a state only the operator leaves (finding R8C1-M1). "Too deep"
                 // can be true only of a cursor older than the network's pruning depth by its verified
                 // header time. Of a younger one, or one whose time is not verified, it is the node's
                 // failure: blamed, and the batch asked again (another node, or the same later).
@@ -2151,7 +2150,7 @@ impl<S: ChainSource> Follower<S> {
                 });
                 Err(StepOutcome::Retry(msg))
             }
-            // The batch's fault, or that of the node that served a proof for it (K-M2).
+            // The batch's fault, or that of the node that served a proof for it.
             Err(ProofError::Refused(why)) => self.refuse_batch(proof, origin, why),
             Err(ProofError::BadProof(from, why)) => self.refuse_batch(proof, from, why),
         }
@@ -2167,7 +2166,7 @@ impl<S: ChainSource> Follower<S> {
         Err(StepOutcome::Retry(msg))
     }
 
-    /// Stores the floor's targets of the chain proofs, at most once a minute (K-M3).
+    /// Stores the floor's targets of the chain proofs, at most once a minute.
     async fn save_floor(&self) {
         let Some(s) = self.proof.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).floor_due()) else { return };
         let r = self.blocking(move |i| super::db::meta_set(i.conn(), crate::rpc::proof::FLOOR_META_KEY, &s)).await;
@@ -2221,7 +2220,7 @@ impl<S: ChainSource> Follower<S> {
 
     /// Sizes the next new piece from the measured time of `calls` lane-proof calls, [`PROOF_FETCHES`] in flight, that
     /// took `took`: the lanes whose two calls each (at the anchor and at the end) fit [`PIECE_PROOF_SHARE`], within
-    /// [`LANE_BUDGET_MIN`] and `MAX_BATCH_LANES` (R9C1-H1). Never a figure in the source.
+    /// [`LANE_BUDGET_MIN`] and `MAX_BATCH_LANES` (finding R9C1-H1). Never a figure in the source.
     fn measure_lane_calls(&self, calls: usize, took: Duration) {
         if calls < PROOF_FETCHES {
             return;
@@ -2232,7 +2231,7 @@ impl<S: ChainSource> Follower<S> {
         self.lane_budget.store(budget, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// The piece of `raw` a step proves and applies (R9C1-H1, R9C1-L1): the one whose end proofs are kept, when that
+    /// The piece of `raw` a step proves and applies (finding R9C1-H1): the one whose end proofs are kept, when that
     /// end is in the window (work is never thrown away), else its longest prefix within [`Follower::lane_budget`] lanes
     /// counted on the raw subnetwork ids, at least one chain block. `None`: the whole window.
     fn piece_of(&self, raw: &RawVspcResponse, user_lanes: &std::collections::HashSet<[u8; 20]>) -> Option<usize> {
@@ -2298,9 +2297,9 @@ impl<S: ChainSource> Follower<S> {
             self.proofs_answered.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let expected = lock().expected(&plan)?;
-        // At most `PROOF_FETCHES` at a time: a batch may need thousands of lanes (R8C1-H1). The answers are kept across
+        // At most `PROOF_FETCHES` at a time: a batch may need thousands of lanes (finding R8C1-H1). The answers are kept across
         // steps by the piece's end (a proof at a chain block is a fact of that block), so a step given up or failed in
-        // the middle loses none of them and the next one asks only what is missing (R9C1-H1).
+        // the middle loses none of them and the next one asks only what is missing (finding R9C1-H1).
         let (end, lanes): (Hash32, Vec<_>) = (plan.end, expected.iter().map(|(lane, _)| *lane).collect());
         let missing: Vec<kaspa_hashes::Hash> = {
             let mut g = self.end_proofs.lock().unwrap_or_else(|e| e.into_inner());
@@ -2354,11 +2353,11 @@ impl<S: ChainSource> Follower<S> {
         lanes?;
         for (m, chain_blocks, txs, (block, from)) in fetched? {
             proof.lock().unwrap_or_else(|e| e.into_inner()).check_merged_block(m, &block, &txs, from)?;
-            // In the merge set of the chain block that accepted it (K-H2).
+            // In the merge set of the chain block that accepted it.
             for b in chain_blocks {
                 let chain = crate::rpc::proof::consensus_header(&raw.chain_block_accepted_transactions[b].chain_block_header)
                     .ok_or_else(|| ProofError::Refused(format!("the header of chain block #{b} is incomplete")))?;
-                // The walk is kept across attempts: one longer than an attempt goes on where it stopped (R9C1-L3).
+                // The walk is kept across attempts: one longer than an attempt goes on where it stopped.
                 let key = (Hash32(chain.hash.as_bytes()), m);
                 let mut walk = self.merge_walks.lock().unwrap_or_else(|e| e.into_inner()).remove(&key).unwrap_or_default();
                 let r = crate::rpc::proof::check_merged_into_from(&chain, &block.header, &*self.source, &mut walk).await;
@@ -2478,7 +2477,7 @@ impl<S: ChainSource> Follower<S> {
             match crate::rpc::run_difference(raw, &f.raw, run).map_err(|e| format!("the primary: {e}"))? {
                 None => {}
                 Some(d) => {
-                    // A third node may decide first (R4C1-L1).
+                    // A third node may decide first.
                     self.source.window_contradicted(origin, start, raw, &runs, &d).await;
                     self.health.update(|h| h.lies_total += 1);
                     return Err(format!("node #{} contradicts the primary: {d}", origin.node));
@@ -2489,7 +2488,7 @@ impl<S: ChainSource> Follower<S> {
     }
 
     /// Checks a window `raw` of the chain authority (`start`) against the cross-checking node, as
-    /// far as it can matter to KOB (C-H1).
+    /// far as it can matter to KOB (finding C-H1).
     ///
     /// The cross-checking node vouches for the chain blocks and their transaction ids
     /// (`rpc::multi`), and the chain proofs for the merged block each KOB transaction names. Neither
@@ -2529,9 +2528,9 @@ impl<S: ChainSource> Follower<S> {
             return Ok(());
         }
         // The cross-checking node's time, not the authority's: a node that stalls its copies is benched
-        // and rotated for it, and must not get the authority deposed (R6C1-L3).
+        // and rotated for it, and must not get the authority deposed.
         self.waiting_on(WAIT_OTHER, self.source.confirm_bodies(start, raw, &runs)).await.map(|_| ()).map_err(|e| {
-            // kobd's own verdict says whose the failure is, never its text (R7C1-M1).
+            // kobd's own verdict says whose the failure is, never its text (finding R7C1-M1).
             self.fault(if e.waiting { WAIT_OTHER } else { WAIT_AUTHORITY });
             e.why
         })
@@ -2557,7 +2556,7 @@ impl<S: ChainSource> Follower<S> {
         let wire_bytes = batch.wire_bytes as u64;
         let last_blue = batch.added.last().map(|b| (b.header.hash, b.header.blue_score));
         // The cursor's time as verified: the proven header's, or with chain proofs off only a
-        // header that hashes to its block's hash (R5C1-L2). Else it is read from the block's header
+        // header that hashes to its block's hash. Else it is read from the block's header
         // (`learn_cursor_time`), and unknown until then.
         let proven = self.proof.is_some();
         let last_ts = batch
@@ -2584,8 +2583,8 @@ impl<S: ChainSource> Follower<S> {
         match applied {
             Ok(a) => {
                 // The batch is in the store: its bookkeeping (the cursor's time, the health report,
-                // the answer of the authority, the floor, the notices) is not given up half done
-                // (R7C1-L1). Its awaits are the store's and small node calls (`SMALL_CALL_TIMEOUT`).
+                // the answer of the authority, the floor, the notices) is not given up half done.
+                // Its awaits are the store's and small node calls (`SMALL_CALL_TIMEOUT`).
                 let _keep = Counted::up(&self.no_abort);
                 self.contradiction_unsynced.store(false, std::sync::atomic::Ordering::Relaxed);
                 if withheld {
@@ -2643,10 +2642,10 @@ impl<S: ChainSource> Follower<S> {
                 self.refresh_status().await;
                 // A batch that the window ended leaves chain behind it. Else the cursor block's
                 // verified age decides (more than `caught_up_daa` at 10 DAA a second), never the
-                // node's claimed position (R8C1-L4).
+                // node's claimed position.
                 let age = last_ts.filter(|(h, _)| *h == a.cursor.hash).map(|(_, t)| self.wall_ms() as i64 - t as i64);
                 // The verified age decides when it is known; the window (which the node's sink claim bounds) only when
-                // it is not (R9C1-L2).
+                // it is not.
                 let more = match age {
                     Some(ms) => ms > self.cfg.caught_up_daa as i64 * 100,
                     None => c.by_window || a.added > 0,
@@ -2756,7 +2755,7 @@ impl<S: ChainSource> Follower<S> {
                 Some(what) => self.storage_error(what, &e),
                 None => {
                     // Not a storage problem: no sign it is kobd's own, and the batch came from the
-                    // authority, so the pause after it is the authority's time (R7C1-M1).
+                    // authority, so the pause after it is the authority's time (finding R7C1-M1).
                     self.fault(WAIT_AUTHORITY);
                     let msg = format!("commit failed: {e}");
                     self.set_state(FollowerState::NodeUnavailable, Some(msg.clone()));
@@ -2770,7 +2769,7 @@ impl<S: ChainSource> Follower<S> {
         // Every caller asked the chain authority. Whatever it answered (an error, a timeout, an
         // answer that does not decode) is its failure, and the pause after it its time; only kobd's
         // own refusal to go on unvouched (`RpcError::Unvouched`, raised by `rpc::multi` itself) is
-        // the cross-checking node's (R7C1-M1).
+        // the cross-checking node's (finding R7C1-M1).
         self.fault(if matches!(e, RpcError::Unvouched(_)) { WAIT_OTHER } else { WAIT_AUTHORITY });
         self.chain_failed("a chain request", &e);
         let mut kind = e.kind();
@@ -3021,7 +3020,7 @@ impl<S: ChainSource> Follower<S> {
             // failure its own, after a cross-checking node's its, else the authority's (a poll
             // after a normal step, a backoff after the authority's failure).
             let whose = match &outcome {
-                // Set by kobd at the failure itself, never read from its text (R7C1-M1).
+                // Set by kobd at the failure itself, never read from its text (finding R7C1-M1).
                 StepOutcome::Retry(_) => self.fault.load(std::sync::atomic::Ordering::Relaxed),
                 _ => WAIT_AUTHORITY,
             };
@@ -3104,7 +3103,7 @@ mod tests {
         assert_eq!(asked.load(SeqCst), after_first, "an idle stream asks for nothing more");
     }
 
-    /// R2C-L2: a flag every 5th chain block (cheap spam) gives one run each, so a window of
+    /// A flag every 5th chain block (cheap spam) gives one run each, so a window of
     /// thousands would ask hundreds of cross-check requests. Past `MAX_BODY_RUNS` they are one span.
     #[test]
     fn flagged_runs_are_bounded_per_window() {
@@ -3162,7 +3161,7 @@ mod tests {
             blamed: Mutex<Vec<Origin>>,
             /// Lane proofs that do not give the header's commitment.
             bad_proofs: std::sync::atomic::AtomicBool,
-            /// User lanes added to the first chain block, each with a transaction of its own (R9C1-H1); their proofs
+            /// User lanes added to the first chain block, each with a transaction of its own (finding R9C1-H1); their proofs
             /// are the native lane's (the tests leave the lane checks out).
             extra_lanes: std::sync::atomic::AtomicUsize,
         }
@@ -3383,7 +3382,7 @@ mod tests {
             p
         }
 
-        /// R9C1-H1: one chain block with thousands of lanes against a node whose lane proofs take long. Every lane proof
+        /// One chain block with thousands of lanes against a node whose lane proofs take long (finding R9C1-H1). Every lane proof
         /// answered is kept across steps (a step the progress rule gives up resumes where it stopped), and a period in
         /// which the proofs answered rise is progress although the cursor waits for them. So the block is applied:
         /// at 0.4 s a call with 4,000 lanes in one chain block (8,000 calls, more than two periods of the rule), and at
@@ -3509,7 +3508,7 @@ mod tests {
         /// A lane proof the node can no longer serve at the cursor (`BlockTooDeep`) is no
         /// `node_unavailable` for ever: nothing while the node is not synced, then, the cursor
         /// being older than the pruning depth by its verified time, a gap shown in the health that
-        /// is left by itself once a node serves the proof (R8C1-M1). Nothing is applied unproven.
+        /// is left by itself once a node serves the proof (finding R8C1-M1). Nothing is applied unproven.
         #[tokio::test]
         async fn a_lane_proof_too_deep_shows_a_gap_once_the_node_is_synced() {
             let (f, src, ingest, health) = follower(TN10, |_| {});
@@ -3535,8 +3534,8 @@ mod tests {
             assert!(h.state != FollowerState::Gap && h.gap_reason.is_none(), "{:?} {:?}", h.state, h.gap_reason);
         }
 
-        /// R8C1-M1: "too deep" of a cursor younger than the pruning depth by its verified time is a
-        /// lie of the node: no gap, the node is blamed, and the batch is asked again.
+        /// "too deep" of a cursor younger than the pruning depth by its verified time is a
+        /// lie of the node: no gap, the node is blamed, and the batch is asked again (finding R8C1-M1).
         #[tokio::test]
         async fn a_too_deep_from_the_node_at_a_recent_cursor_is_no_gap() {
             let (mut f, src, ingest, health) = follower(TN10, |_| {});
@@ -3650,7 +3649,7 @@ mod tests {
             assert_eq!(cursor(&ingest), src.last().0);
         }
 
-        /// K-M2: a lane proof that fails on its own blames the node that served it, not the node
+        /// A lane proof that fails on its own blames the node that served it, not the node
         /// that served the batch.
         #[tokio::test]
         async fn a_bad_proof_blames_the_node_that_served_it() {
@@ -3672,7 +3671,7 @@ mod tests {
             assert_eq!(*src.blamed.lock().unwrap(), vec![Origin::PRIMARY]);
         }
 
-        /// K-M1: a node that answers every lane proof "not in the selected parent chain" no longer
+        /// A node that answers every lane proof "not in the selected parent chain" no longer
         /// stalls the follower for ever without blame. After `TIP_REORG_STALL_STEPS` steps over
         /// `TIP_REORG_STALL` it is a failure of the chain authority: `node_unavailable`, and the
         /// source is told (an alarm, another node, a failover).

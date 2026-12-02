@@ -93,10 +93,10 @@ export const RETURN_CHECK_MS = 5_000;
  */
 export const MIN_AUTO_MS = 30_000;
 /**
- * Back-off of a flapping indexer (R4B-I2). An automatic mode started because the indexer was down
+ * Back-off of a flapping indexer. An automatic mode started because the indexer was down
  * (unreachable, erroring, stale, without its node), within CALM_MS of the last such exit, stays
  * twice as long as that one had to, up to MAX_AUTO_MS. CALM_MS without one starts again from
- * MIN_AUTO_MS. An indexer that answers and says it is behind is not backed off (R7B-L1): kobd
+ * MIN_AUTO_MS. An indexer that answers and says it is behind is not backed off: kobd
  * bounds how long a node may hold the lag above 90 s (300 s an hour), and such a mode ends at
  * MIN_AUTO_MS, the fixed shortest stay, once the lag is within LAG_RETURN_SECONDS on two looks.
  */
@@ -111,11 +111,10 @@ export const LAG_SWITCH_SECONDS = 120;
  * An automatic mode ends only once the indexer is within this many seconds of the chain. It must
  * stay above kobd's AUTHORITY_LAG_TOLERANCE (90 s, crates/kobd/src/indexer/follower.rs): kobd lets
  * a node hold the index that far behind for good and calls it keeping up, so a lower bound keeps a
- * client that entered the mode in it for as long as a node holds the lag there (R6B-M1). It must
+ * client that entered the mode in it for as long as a node holds the lag there (finding R6B-M1). It must
  * stay below LAG_SWITCH_SECONDS, so the two do not flap; a lag that wanders across both is bounded
  * by the re-entry back-off (MIN_AUTO_MS up to MAX_AUTO_MS). `lag_seconds` includes the age of the
- * indexer's cursor block by the indexer host's clock, so a host clock that runs fast adds to it
- * (R5B-L2).
+ * indexer's cursor block by the indexer host's clock, so a host clock that runs fast adds to it.
  */
 export const LAG_RETURN_SECONDS = 100;
 /**

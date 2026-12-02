@@ -36,7 +36,7 @@ body:has(.market-page) .container { max-width: none; }
 .mkt-area-book { grid-area: book; }
 .mkt-area-chart { grid-area: chart; }
 .mkt-area-ticket { grid-area: ticket; align-self: start; min-width: 0; }
-/* The ticket panel has the height of its row and never changes it (founder, 2026-11-10; the usual exchange layout): beside the book and the chart its box
+/* The ticket panel has the height of its row and never changes it (the usual exchange layout): beside the book and the chart its box
    takes no height of its own (contain: size), it fills the rows it spans, and the form scrolls inside it (ticket.css .tk-scroll) with the button pinned at the
    bottom. A floor keeps it usable when the panels beside it are short. A phone is one column: the panel has a fixed height of its own, so nothing under it moves. */
 @media (max-width: 759px) {
@@ -62,7 +62,7 @@ body:has(.market-page) .container { max-width: none; }
   .mkt-area-ticket .tk { flex: 1 1 0; min-height: 0; }
 }
 @media (min-width: 1200px) {
-  /* ONE row, book | chart | ticket (founder, 2026-11-11: the depth chart is a view of the book's panel, no panel of its own). The row is as tall as the ticket (at least its whole Limit form,
+  /* ONE row, book | chart | ticket (the depth chart is a view of the book's panel, no panel of its own). The row is as tall as the ticket (at least its whole Limit form,
      --tk-fit, measured by the ticket once per width, so the form does not scroll unless more of it is unfolded), the book's card is as tall as the row (it lists as many levels as it holds) and
      the chart panel takes the whole row: its box is what is left under the header, legend and notes. So the three end on one line and the ticket has no empty room, whatever the window's height,
      the form's height (with or without the field help) or the chart panel's chrome (the pair page's notes under the chart): no constant of any panel's chrome is written here. The chart's box has
@@ -127,14 +127,14 @@ body:has(.market-page) .container { max-width: none; }
 
 /* ------------------------------------------------------------------ market bar (MarketBar.tsx): the pair and the 24 h figures in one row */
 
-/* ONE row of 56 to 64 px (founder, 2026-11-11; review H-02): [picture + fingerprint] TICKER / QUOTE ▾ (flip) (star) | last price (change) | high | low | volumes | trades | [Live]. The figures are
+/* ONE row of 56 to 64 px: [picture + fingerprint] TICKER / QUOTE ▾ (flip) (star) | last price (change) | high | low | volumes | trades | [Live]. The figures are
    the middle column and scroll sideways inside it where they do not fit (no scrollbar drawn; the column is `minmax(0, 1fr)`, so the page itself never scrolls sideways). A phone puts them on a row of
    their own under the pair: its first row is `[icon] TICKER / QUOTE ▾ ★ [Live]`. */
 .mkt-bar {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'id stats live'; align-items: center; column-gap: 12px; row-gap: 8px;
   position: relative; min-height: 60px; padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
-/* the shared-ticker note: in the bar's top space (a phone keeps 10 px more of it for every market, so no market moves), out of the flow (the bar's height does not change). The warning sign alone in a small warn-coloured pill, and a tap target (TipBadge 'bar'): the sentence opens on a tap, as the note is also seen on tokens that only happen to share a ticker (founder, 2026-11-20). */
+/* the shared-ticker note: in the bar's top space (a phone keeps 10 px more of it for every market, so no market moves), out of the flow (the bar's height does not change). The warning sign alone in a small warn-coloured pill, and a tap target (TipBadge 'bar'): the sentence opens on a tap, as the note is also seen on tokens that only happen to share a ticker. */
 .mkt-bar-note { position: absolute; top: 1px; left: 14px; max-width: calc(100% - 28px); box-sizing: border-box; height: 14px; min-width: 22px; padding: 0 5px; border-radius: 7px; font-size: 0.72rem; line-height: 14px; text-align: center; font-weight: 600; background: var(--warn-bg); color: var(--warn); pointer-events: auto; }
 .mkt-bar-note::after { content: ''; position: absolute; inset: -4px -10px; }
 .mkt-bar-id { grid-area: id; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -194,7 +194,7 @@ body:has(.market-page) .container { max-width: none; }
 /* the header is ONE row: the interval switch at the left, the drawing tools and the colour button at the right. What does not fit (a phone) scrolls sideways inside the tools' row, with
    no visible scrollbar (the page never scrolls sideways); the colour button stays outside that row so its palette is not clipped. The legend is a row of its own above the plot. */
 /* the chart panel's title ("Price") is for assistive technology only: the controls (intervals, tools or the Draw button, colour, Expand) are the panel's first row, so the chart has the row the title took
-   (founder, 2026-11-11; the book's panel does the same with its title, BookTabs). A badge in the header (standalone mode) keeps a line of its own. */
+   (the book's panel does the same with its title, BookTabs). A badge in the header (standalone mode) keeps a line of its own. */
 .mkt-area-chart > .section-head { margin-bottom: 0; }
 .mkt-area-chart > .section-head > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .mkt-area-chart > .section-head:has(> .row) { margin-bottom: 6px; }
@@ -307,7 +307,7 @@ body:has(.market-page) .container { max-width: none; }
 .book-tabbed.is-depth > .section-body { min-height: 300px; }
 .book-tabbed > .section-head > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .book-tabbed > .section-head { flex-wrap: nowrap; }
-.book-tabbed > .section-head > .row { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; } /* ONE line at every width (founder 2026-12-01): the step's box gives way, the switch and the refresh keep their size */
+.book-tabbed > .section-head > .row { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; } /* ONE line at every width: the step's box gives way, the switch and the refresh keep their size */
 .book-tabbed .ob-tools { flex: 0 1 auto; min-width: 0; }
 .book-tabbed .ob-tools > .btn { flex: none; }
 .book-tabs .segmented button { min-height: 26px; padding: 2px 10px; font-size: 0.8rem; white-space: nowrap; }
@@ -358,12 +358,12 @@ body:has(.market-page) .container { max-width: none; }
 /* a side is exactly its slots tall (levels, then blank slots): the block never grows or shrinks with the number of levels */
 .ob .book-side { position: relative; height: calc(var(--ob-rows, 12) * var(--ob-row-h, 21px)); overflow: hidden; }
 .ob .book-blank { pointer-events: none; }
-/* a slot with no level (a thin book in a tall card; review L-01): the rung of the ladder, faint, so the band between the column titles and the first ask reads as empty slots and not as a gap */
+/* a slot with no level (a thin book in a tall card): the rung of the ladder, faint, so the band between the column titles and the first ask reads as empty slots and not as a gap */
 .ob .book-row.book-blank[data-testid^='ob-blank'] { box-shadow: inset 0 -1px 0 var(--grid); }
 .ob .ob-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .ob .book-side[data-testid='book-asks'], .ob .book-side.book-asks { justify-content: flex-end; } /* fewer levels than slots: the asks sit on the spread, the blank is at the top of the asks (the usual exchange look); the bids hang from it */
 .ob .book-row { height: var(--ob-row-h, 21px); padding: 0 8px; align-items: center; font-size: 0.82rem; line-height: var(--ob-row-h, 21px); }
-/* a finger: a level is a tap target (it fills the ticket), so the row is 36 px tall (review M-11; book-rows.ts shows fewer levels on a phone for it) */
+/* a finger: a level is a tap target (it fills the ticket), so the row is 36 px tall (book-rows.ts shows fewer levels on a phone for it) */
 @media (pointer: coarse) { .ob { --ob-row-h: 36px; } }
 .ob .book-row > span { text-align: right; }
 .ob .book-row > span.book-price { text-align: right; font-weight: var(--fw-num, 600); }
@@ -371,7 +371,7 @@ body:has(.market-page) .container { max-width: none; }
 /* a level of a curve sell order (one order, many levels): three small steps at the row's left edge, its level in the row's title */
 .ob .book-curve { position: absolute; left: 1px; top: 50%; width: 3px; height: 3px; margin-top: 1px; background: var(--sell); box-shadow: 3px -3px 0 var(--sell), 0 -3px 0 var(--sell), 3px -6px 0 var(--sell); z-index: 1; pointer-events: none; }
 .ob .book-row:hover { background: var(--surface-3); }
-/* the hovered level and every level between it and the best price (review M-17): tinted, with a line that says what taking them all would be */
+/* the hovered level and every level between it and the best price: tinted, with a line that says what taking them all would be */
 .ob .book-row.is-cum { background: var(--surface-2); }
 .ob .book-row.is-cum:hover { background: var(--surface-3); }
 .ob-hover-tip { position: absolute; left: 8px; right: 8px; z-index: 3; padding: 3px 8px; font-size: 0.76rem; line-height: 1.4; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
@@ -405,7 +405,7 @@ body:has(.market-page) .container { max-width: none; }
 .pair-title .pair-name { font-size: 1.35rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; }
 .mkt-title .pair-name { font-size: 1.5rem; font-weight: var(--fw-head, 800); letter-spacing: 0.01em; }
 .mkt-title .pair-name + .token-name { font-size: 0.95rem; font-weight: var(--fw-label, 600); }
-/* the source of a level (review M-09): a 3 px bar at the row's left edge, never a chip on every row. direct: solid, in the text colour; entry: solid blue; via KAS (route): dashed, grey, and its price in italics */
+/* the source of a level: a 3 px bar at the row's left edge, never a chip on every row. direct: solid, in the text colour; entry: solid blue; via KAS (route): dashed, grey, and its price in italics */
 .pair-book .book-row { border-left: 3px solid transparent; padding-left: 5px; }
 .pair-book .pair-direct { border-left-color: var(--text); }
 .pair-book .pair-entry { border-left-color: var(--info); }
@@ -556,7 +556,7 @@ body:has(.market-page) .container { max-width: none; }
 .idb .tk-icon { --tk-size: var(--idb); }
 /* the fingerprint is 60 % of the icon and centred on it (the block aligns its items in the middle) */
 .idb .fp { flex: none; display: block; height: calc(var(--idb) * 0.6); width: calc(var(--idb) * 0.6 * 100 / 132); border-radius: calc(var(--idb) * 0.08); }
-/* list rows (review M-02): a small icon with its fingerprint, as tall as the row's two text lines; the sizes step down with the width so the text keeps its room. The letter in a fallback icon follows the size (.tk-icon). */
+/* list rows: a small icon with its fingerprint, as tall as the row's two text lines; the sizes step down with the width so the text keeps its room. The letter in a fallback icon follows the size (.tk-icon). */
 .idb-md { --idb: 36px; gap: 3px; }
 @media (max-width: 599px) {
   .idb-md { --idb: 34px; }
@@ -580,7 +580,7 @@ body:has(.market-page) .container { max-width: none; }
   .mkt-bar:has(.mkt-bar-ids) .asset-select-face { padding: 0 2px; gap: 2px; }
 }
 
-/* ---- a list row, two lines of text (about 52 px with its padding, was 77: review M-02; every row is as tall and the icons keep one pitch): line 1 = ticker (bold) and name on one line, the
+/* ---- a list row, two lines of text (about 52 px with its padding, was 77; every row is as tall and the icons keep one pitch): line 1 = ticker (bold) and name on one line, the
    name cut with an ellipsis (the whole name is its title), "via kascov", warning sign; line 2 = the covenant id fragment with a copy button, and at its right the badges (one line, what does
    not fit is cut; a phone keeps only the risk chip). A row with a kascov disagreement keeps its wrapping badge line under the two. The line heights are fixed, whatever a row holds. */
 .ml-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -643,7 +643,7 @@ body:has(.market-page) .container { max-width: none; }
   .ml-tokens tbody td:first-child { grid-column: 1; grid-row: 1 / span 3; padding-left: 0; }
   .ml-tokens tbody td.ml-last { grid-column: 2; grid-row: 1; align-self: end; }
   .ml-tokens tbody td.ml-change { grid-column: 2; grid-row: 2; align-self: start; font-size: 0.85rem; }
-  /* the star and the eye are one "⋯" menu at the card's right end (review M-02; they took a third of the line): the menu is a small panel over the card's right half, the same two
+  /* the star and the eye are one "⋯" menu at the card's right end (they took a third of the line): the menu is a small panel over the card's right half, the same two
      buttons as on a desktop, each with its words */
   .ml-tokens tbody tr { grid-template-columns: minmax(0, 1fr) auto auto; }
   .ml-tokens tbody td.ml-more-cell { display: block; grid-column: 3; grid-row: 1 / span 3; padding: 0; }

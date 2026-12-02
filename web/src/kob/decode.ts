@@ -505,7 +505,7 @@ export interface ExpectedSigning {
   orders?: OrderState[];
   /**
    * The present the planner signed times from, judged against a second witness (kob/chain-present.ts,
-   * R9FB3-1). The decoder checks the built orders' times against it, projected to now by the browser
+   * finding R9FB3-1). The decoder checks the built orders' times against it, projected to now by the browser
    * clock: an expiry already past, or an auction's start further than the margin from now, blocks.
    */
   present?: { daa: bigint; unixSeconds: bigint; witness?: 'agreed' | 'anchored' | 'own-node' | 'unverified' | 'disagree' };
@@ -729,7 +729,7 @@ function planSigner(p: SigPlan): Hex | null {
 
 /**
  * The action of an order entry. The entry is what the signature script the plan describes runs; the
- * app's role label is never the source (R9FB-1).
+ * app's role label is never the source (finding R9FB-1).
  */
 function actionOfEntry(entry: string): NonNullable<DecodedInput['order']>['action'] {
   const what = entry.toLowerCase();
@@ -845,7 +845,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       mustMatch(derivedSpk, `${plan.template} contract of the given state`);
       // The action is what the entry the plan signs does. A role label only tells a refund from a fill
       // of the same settle entry, which the covenant itself holds to its rules; a label that names
-      // another action than the entry is refused (R9FB-1). No funds check rests on it: they follow
+      // another action than the entry is refused (finding R9FB-1). No funds check rests on it: they follow
       // which order inputs the wallet signs and whether their covenant id continues.
       const byEntry = actionOfEntry(plan.entry);
       const named = role.split('@')[0]!.split('.')[1];
@@ -1084,7 +1084,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     if (sweeps.length < r.sweeps.length) add('sweep-invalid', 'an output is named by both an amend and a sweep record');
   }
   // an unbound curve (a sell curve placed at its token's creation) is never swept: its custody must
-  // stay with its order UTXO, or it can never fill again (the builder's rule, R9FB-2)
+  // stay with its order UTXO, or it can never fill again (the builder's rule, finding R9FB-2)
   for (const sw of sweeps) {
     const was = orderStates.get(sw.input);
     if (was?.kind === 'KobCurveAsk' && /^0{64}$/.test((was.state as { tokenCovId: string }).tokenCovId)) {
@@ -1415,7 +1415,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       // an unbound curve is bound by its amend: to the token of its custody, which the plan names
       if (was?.kind === 'KobCurveAsk' && /^0{64}$/.test((was.state as { tokenCovId: string }).tokenCovId) && !expected) {
         // without the planner's claims (the private-key signer) the token of the custody is the app's
-        // word: the bind is not signed blind (R9FB-2)
+        // word: the bind is not signed blind (finding R9FB-2)
         add('curve-terms-invalid', `output ${j}: this signer cannot check which token the amend binds an unbound curve to: use a wallet extension for this action`, { output: j });
       } else if (was?.kind === 'KobCurveAsk' && /^0{64}$/.test((was.state as { tokenCovId: string }).tokenCovId) && expected) {
         const want = expected.binds?.[am.covenantId];
@@ -1423,7 +1423,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
         if (!want || got !== want) add('curve-terms-invalid', `output ${j}: the amend of an unbound curve names ${shortId(String(got))}, not the token of its custody`, { output: j });
       }
       // an amend that changes the price of a limit stored as an auction must end the schedule: kept,
-      // the slope from an origin long past makes the order trade at its old limit at once (R9FC2-1).
+      // the slope from an origin long past makes the order trade at its old limit at once (finding R9FC2-1).
       // Judged on the signed states alone, so it holds in the frame too.
       if (was && os.kind === was.kind && /^Kob(Ask|Bid)/.test(was.kind)) {
         const ws = was.state as unknown as Record<string, string>;
@@ -1925,7 +1925,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       // An unbound curve's state names token 0. Its custody's token is its own (as listingOf,
       // data/stream-book.ts). The custody is an output of the curve's own transaction, its token's
       // genesis (`unboundCustodyToken`, kob/cancel.ts), so it is picked by that first: a stray of
-      // another token with the same amount must not take its place (R5B-I1). The amount is the
+      // another token with the same amount must not take its place. The amount is the
       // fallback.
       const unbound = o.description?.curve?.unbound
         ? (owned.find((t) => t.outpoint.txid.toLowerCase() === d.outpoint.txid.toLowerCase()) ?? owned.find((t) => t.token!.amount === o.description!.tokenAmount) ?? owned[0])
@@ -1981,7 +1981,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
         trigger: triggers.get(d.index) ?? null, ...boughtPart,
       };
     });
-  // An order-ending cancel or refund must spend every custody its state holds (R8F2b-1, R8F2-I4):
+  // An order-ending cancel or refund must spend every custody its state holds (finding R8F2b-1):
   // the tokens the state holds of each of its tokens, as one input owned by the order's covenant id,
   // plain, under the class (extension commitment) the state pins. Once the covenant id has ended,
   // nothing can move a custody left unspent. The check reads only the signed order input's state and
@@ -1990,7 +1990,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
   //
   // A spend that keeps the order alive (a sweep, an amend in place, a claim that continues it) must
   // leave every custody its state holds: a custody input of exactly that state is refused unless an
-  // output owned by the same covenant id takes the same amount of the token again (R8FX-1). Otherwise
+  // output owned by the same covenant id takes the same amount of the token again (finding R8FX-1). Otherwise
   // the order would live on holding its amount with no custody, and nothing could fill, refund or
   // cancel it. A twin of the custody's state is not told apart from the custody by the bytes, so it
   // is refused too: a sweep leaves twins, and a cancel takes them.
@@ -2007,7 +2007,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     try {
       held = custodiesOf(st, kob).filter((c) => c.amount > 0n);
     } catch {
-      // a state whose holdings cannot be read is not judged as holding nothing (R9FB-4)
+      // a state whose holdings cannot be read is not judged as holding nothing
       add('custody-unreleased', `input ${d.index}: what order ${cov} holds cannot be read from its state`, { input: d.index, params: { amount: 0n } });
       held = [];
     }
@@ -2041,7 +2041,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       }
     }
   }
-  // R9FB2-1: an input's UTXO covenant id is the app's word (no signature covers it). An output bound
+  // An input's UTXO covenant id is the app's word (no signature covers it; finding R9FB2-1). An output bound
   // to the genesis id of its authorising input's outpoint STARTS a covenant on chain, whatever the
   // input claims to carry. So a continuation (amend, sweep, claim) bound that way ends the order and
   // locks its custody: blocking.
@@ -2055,7 +2055,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     else if (group !== 1) add('order-spk-mismatch', `output ${o.output}: ${group} outputs continue the order; an order continues as one output`, { output: o.output, input: from });
   }
   presentTimes();
-  /** The created and amended orders' signed times against the agreed present (R9FB3-1). */
+  /** The created and amended orders' signed times against the agreed present (finding R9FB3-1). */
   function presentTimes(): void {
     const p = expected?.present;
     if (!p) return;
@@ -2088,7 +2088,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     return tx.outputs.some((x) => x.covenant?.authorizingInput === i && !isGenesisBinding(kob, tx, i, x.covenant.covenantId));
   }
   /**
-   * What the wallet's signature binds, judged without trusting the app (R9FB-1). It holds in the
+   * What the wallet's signature binds, judged without trusting the app (finding R9FB-1). It holds in the
    * private-key frame, which has no node facts: SIGHASH_ALL commits every output in full and, of the
    * inputs, every outpoint but only the signed input's own script and amount. So the state of an order
    * input the wallet signs is bound (its script is the P2SH of it), its covenant id continues only
@@ -2290,7 +2290,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
   const absoluteMax = dynamic && policy!.maxFeeSompi > FEE_ABSOLUTE_MAX ? policy!.maxFeeSompi : FEE_ABSOLUTE_MAX;
   // The priority mode's higher ceiling follows the builder's minFee and feeMode labels. Without a fee
   // policy (the private-key frame, where those labels are the app's) the absolute ceiling holds
-  // whatever the mode (R8F2b-8).
+  // whatever the mode.
   const feeCeiling = policy && (built.fee.feeMode ?? 'relay') === 'priority' && minimumFee * 3n > absoluteMax ? minimumFee * 3n : absoluteMax;
   const atOwnRate = minimumFee * FEE_WARN_FACTOR + FEE_WARN_SLACK;
   const feeFloorOk = dynamic && atOwnRate > FEE_FLOOR_OK ? atOwnRate : FEE_FLOOR_OK;

@@ -93,7 +93,7 @@ export interface AmendOptions {
 function renewedExpiry(input: AmendInput, o: AmendOptions, issues: PlanIssue[]): { expiryDaa: string } | Record<string, never> {
   if (!input.renew) return {};
   if (o.nowWitness === 'disagree') {
-    // R9FB3-1: a renewal is a signed time; one node's DAA the indexer contradicts builds none
+    // a renewal is a signed time; one node's DAA the indexer contradicts builds none (finding R9FB3-1)
     issues.push(issue('renew-chain-time', 'error', 'the node and the indexer disagree about the chain time: the order cannot be renewed until they agree'));
     return {};
   }
@@ -191,7 +191,7 @@ function limitReplacement(snap: OrderSnapshot, input: AmendInput, o: AmendOption
   const minFill = big(s.minFill);
   const fit = sell && amount !== null && minFill > amount ? { minFill: str(amount) } : {};
   // An order stored as an auction keeps its start in `price` and its limit in `priceEnd`, with a slope
-  // from an origin long past: changing only `price` would leave it trading at the old limit (R9FC2-1).
+  // from an origin long past: changing only `price` would leave it trading at the old limit (finding R9FC2-1).
   // An amend with a price writes the fixed-price schedule of a plain limit: from now on the order
   // trades at exactly the price typed. `activeFrom` stays: a past one no longer moves the price (no
   // slope), a future one keeps the start the user chose; slices keep their size and interval.

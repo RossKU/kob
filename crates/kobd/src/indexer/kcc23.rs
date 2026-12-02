@@ -546,8 +546,7 @@ pub const CANDIDATE_ROW_BYTES: i64 = 64;
 /// not kept), and each such byte costs at least one gram of mass. To push out an honest
 /// preparation before its genesis, one has to get about 256 MiB of transactions accepted in between:
 /// some 540 full blocks, about 54 seconds of the whole network at 10 blocks per second and 500,000
-/// grams a block. A bound of 8,192 rows took 8,192 small transactions, a few seconds of blocks
-/// (security review 2026-11-19 K-M4).
+/// grams a block. A bound of 8,192 rows took 8,192 small transactions, a few seconds of blocks.
 pub const MAX_CANDIDATE_STORE_BYTES: i64 = 8_192 * MAX_CANDIDATE_BYTES as i64;
 
 /// Deletes the candidates accepted before DAA `before` that no stored declaration names, and,
@@ -767,7 +766,7 @@ pub const CREATOR_LOCKS_SLACK: usize = 64;
 /// verified against the genesis, opens to `key`, and still holds tokens: one of its locked genesis
 /// outputs is an unspent holding (`token_holdings`). A lock whose outputs were all spent
 /// (unlocked, or a spent row the pruning removed) is not listed. At most `limit` +
-/// [`CREATOR_LOCKS_SLACK`] index rows are read (security review 2026-11-19 K-L5: this was a scan of
+/// [`CREATOR_LOCKS_SLACK`] index rows are read (this was a scan of
 /// every stored declaration).
 #[allow(clippy::type_complexity)]
 pub fn creator_locks(
@@ -815,7 +814,7 @@ const VERIFIED_CACHE_MAX: usize = 4_096;
 ///
 /// A proof is decoded and verified once per process: the result is kept under the covenant id and
 /// the two transaction ids, which commit to everything it is made of. A list of locks then costs a
-/// seek per row, not two transactions decoded and verified per row and request (R3C2-1, `?due=`).
+/// seek per row, not two transactions decoded and verified per row and request (`?due=`, finding R3C2-1).
 fn verified(conn: &Connection, covenant_id: &Hash32) -> DbResult<Option<kcc23::VerifiedDeclaration>> {
     type Key = ([u8; 32], Vec<u8>, Vec<u8>);
     static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, kcc23::VerifiedDeclaration>>> =
@@ -855,7 +854,7 @@ pub fn due_locks(conn: &Connection, now_ms: u64, limit: usize) -> DbResult<Vec<k
     }
     let rows: Vec<Vec<u8>> = {
         let mut st = conn.prepare_cached(concat!(
-            // The locks still holding (`kcc23_auto_live`): the released ones are not read (R4C2-6).
+            // The locks still holding (`kcc23_auto_live`): the released ones are not read.
             "SELECT a.covenant_id FROM kcc23_auto_live l CROSS JOIN kcc23_auto_locks a ON a.until = l.until AND a.covenant_id = l.covenant_id \
              WHERE l.until <= ?1 AND EXISTS (SELECT 1 FROM token_holdings h WHERE h.tx_id = ",
             super::ids::tx_of!("a.genesis_txid"),

@@ -161,7 +161,7 @@ async fn a_hostile_taker_cannot_unlist_an_if_done_exit_with_an_extra_output() {
 
 /// Patches the built fill of an ask: moves `moved` units of the taker's net token output (`net_before` units) into a copy of
 /// the order's continuing custody (`custody`, `custody.amount == moved`) that has a NON-zero borrow guard, placed just AHEAD of
-/// the real custody, as a hand-built fill can (R10D-1). The transaction is re-signed but not run through the engine: what is
+/// the real custody, as a hand-built fill can (finding R10D-1). The transaction is re-signed but not run through the engine: what is
 /// tested is how the index names the two outputs, whatever a node would have done.
 fn guarded_decoy_ahead(c: &Ctx, mut built: BuiltTx, net_before: i64, custody: Kcc20State) -> SignedTx {
     let moved = custody.amount;
@@ -194,8 +194,8 @@ fn guarded_decoy_ahead(c: &Ctx, mut built: BuiltTx, net_before: i64, custody: Kc
     c.w.resign(built, false)
 }
 
-/// R10D-1: a fill whose taker adds a guarded copy of the custody (borrowing off, a NON-zero borrow guard) AHEAD of the real one
-/// does not make the copy the order's custody. The covenant of a current template and every KOB builder take only the
+/// A fill whose taker adds a guarded copy of the custody (borrowing off, a NON-zero borrow guard) AHEAD of the real one
+/// does not make the copy the order's custody (finding R10D-1). The covenant of a current template and every KOB builder take only the
 /// zero-guard custody (`kob_protocol::build::custody_state_ok`), so the index names the real one and the copy is a stray: the
 /// maker's cancel and every executor's fill keep working.
 #[tokio::test]

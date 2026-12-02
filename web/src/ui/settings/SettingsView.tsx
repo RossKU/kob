@@ -94,7 +94,7 @@ function ConnectionSettings() {
 
   return (
     <Section title={t('settings.connection.title')} data-testid="settings-connection">
-      {/* every setting that needs the Save button is in this one card (review M-10): the instant-apply cards are separate */}
+      {/* every setting that needs the Save button is in this one card: the instant-apply cards are separate */}
       <div class="stack-sm">
         <Field
           as="select"
@@ -654,7 +654,7 @@ export function SettingsView(props: { warnings?: ConfigWarning[] }) {
       {/* two stacks of about the same height (the columns are fixed, so a message inside a card never moves another card across): left, the one card with a Save button
           (everything that needs it) and the cards that are a button of their own; right, the cards that apply at once. On a narrow screen the stacks dissolve and the cards
           follow in the order of `--slot`: Save card first, then what applies at once. The folded Advanced card is full width below, so opening it leaves no empty
-          column beside it (review M-10) */}
+          column beside it */}
       <div class="grid-2 settings-grid">
         <div class="stack settings-col">
           <div class="settings-slot" style="--slot:1"><ConnectionSettings /></div>

@@ -194,7 +194,7 @@ async fn the_open_token_list_lists_a_token_known_only_from_an_unlisted_order() {
     assert_eq!(rows[0].template_hash.as_deref(), Some(Hash32(token_template(TemplateId::Kcc20Ref).hash).to_hex().as_str()));
     // a strict list without the token's program: not listed
     assert!(list(TemplateId::KronToken2433).is_empty());
-    // a placement that names another commitment for the same token no longer erases it (C2-H1): the order's custody output
+    // a placement that names another commitment for the same token no longer erases it (finding C2-H1): the order's custody output
     // is a KCC-20 holding the token's own program created, which proves EXT, and a placement proves nothing
     {
         let g = c.hs.ingest.lock().unwrap();

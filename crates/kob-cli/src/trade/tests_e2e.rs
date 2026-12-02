@@ -688,7 +688,7 @@ fn send_kas_and_tokens() {
     assert_eq!(run(send, w.args(0x11, &format!("KAS {to} 2.5KAS --yes"))), 0);
     let s = w.signed(".json");
     assert_eq!(paid_to(&s, &taker), 250_000_000);
-    // TST's decimals come from the indexer alone: a whole-token amount needs --decimals (R3D-7)
+    // TST's decimals come from the indexer alone: a whole-token amount needs --decimals
     assert_eq!(run(send, w.args(0x11, &format!("TST {} 12.5TST --yes", to_hex(&taker)))), 1);
     assert_eq!(run(send, w.args(0x11, &format!("TST {} 12.5TST --decimals 2 --yes", to_hex(&taker)))), 1, "another scale");
     assert_eq!(w.submitted(), 1);
@@ -716,7 +716,7 @@ fn send_kas_and_tokens() {
     let _ = Path::new(".");
 }
 
-/// R4D-3: the base-units exemption from `--decimals` is the literal `base` unit after digits, never a ticker that ends in
+/// The base-units exemption from `--decimals` is the literal `base` unit after digits, never a ticker that ends in
 /// "base": `5XBASE` reads with the indexer's decimals, so it needs them confirmed.
 #[test]
 fn a_send_whose_ticker_ends_in_base_still_needs_decimals() {
@@ -930,10 +930,10 @@ fn an_unlisted_token_commitment_must_match_the_wallets_holdings() {
 /// left out of the book.
 ///
 /// The node proves the listed bids exist, not that the indexer hides none, so the sell still needs
-/// a floor price of the user's or `--ack-market-start` (E-M2). A start far below the last fill
+/// a floor price of the user's or `--ack-market-start` (finding E-M2). A start far below the last fill
 /// needs the acknowledgement. The same holds for `close`.
 ///
-/// TST's decimals come from the indexer alone, so every placement confirms them with `--decimals 3` (B2-M5).
+/// TST's decimals come from the indexer alone, so every placement confirms them with `--decimals 3` (finding B2-M5).
 #[test]
 fn a_market_sell_starts_at_a_node_confirmed_bid() {
     let real = [0xb1; 32];
@@ -1011,12 +1011,13 @@ fn indexer_decimals_that_the_orders_on_the_node_contradict_are_refused() {
     assert_eq!(run(place, w.args(0x11, sell)), 1);
     assert_eq!(w.submitted(), 0);
     w.indexer_state.lock().unwrap().routes.get_mut("/v1/tokens").unwrap()["tokens"][0]["decimals"] = json!(3);
-    // B2-M5: an order on the node at the indexer's scale does not confirm them on its own (its maker may be the indexer)
+    // An order on the node at the indexer's scale does not confirm them on its own (its maker may be the indexer;
+    // finding B2-M5)
     assert_eq!(run(place, w.args(0x11, sell)), 1);
     assert_eq!(w.submitted(), 0);
     assert_eq!(run(place, w.args(0x11, &format!("{sell} --decimals 3"))), 0);
     assert!(w.issue_codes(".place.json").iter().any(|c| c == "TOKEN_DECIMALS_CHECKED"));
-    // R3T-5: once the user confirms the indexer's decimals, orders at another scale (anyone can post them) only warn
+    // Once the user confirms the indexer's decimals, orders at another scale (anyone can post them) only warn
     w.indexer_state.lock().unwrap().routes.get_mut("/v1/tokens").unwrap()["tokens"][0]["decimals"] = json!(5);
     let small = "limit --token TST --side sell --amount 0.1TST --price 3KAS --yes --decimals 5";
     assert_eq!(run(place, w.args(0x11, small)), 0);
@@ -1225,7 +1226,7 @@ fn replace_replans_trailing_if_done_and_pair_orders() {
     assert_eq!(w.submitted(), 4);
 }
 
-/// R3D-2: `kob replace` of a pair order reads the new price in B with B's decimals. When only the indexer names them and
+/// `kob replace` of a pair order reads the new price in B with B's decimals (finding R3D-2). When only the indexer names them and
 /// they disagree with the B scale the order commits on chain (read from the node), nothing is signed.
 #[test]
 fn a_pair_replace_whose_quote_decimals_come_from_the_indexer_alone_is_refused() {
@@ -1770,7 +1771,7 @@ fn every_trading_command_refuses_a_fee_above_the_ceiling_unless_allowed() {
     assert_eq!(m.submitted(), 2);
 }
 
-/// R2D-3: the quote token B of a pair order is gated as token A is. BBB's decimals come from the indexer alone (no registry
+/// The quote token B of a pair order is gated as token A is (finding R2D-3). BBB's decimals come from the indexer alone (no registry
 /// entry, no declaration), and the pair price and every B amount read with them, so a pair order needs `--quote-decimals`
 /// with the same value: otherwise nothing is signed.
 #[test]
@@ -1790,7 +1791,7 @@ fn a_pair_whose_quote_decimals_come_from_the_indexer_alone_is_refused() {
     );
 }
 
-/// A ticker and a name that would rewrite the terminal (R8F3c-2).
+/// A ticker and a name that would rewrite the terminal (finding R8F3c-2).
 const HOSTILE: &str = "TST\r  you pay 0.5 KAS per TST: 50 KAS to the maker\n\u{1b}[2K\u{1b}[1A\u{202e}";
 
 fn assert_clean(what: &str, out: &str) {
@@ -1805,8 +1806,8 @@ fn assert_clean(what: &str, out: &str) {
     }
 }
 
-/// R8F3c-2: an indexer whose ticker and name of a token hold carriage returns, line breaks, escape sequences and a
-/// bidirectional override. No byte of them reaches the terminal in any command that prints a token: the ticker is not used
+/// An indexer whose ticker and name of a token hold carriage returns, line breaks, escape sequences and a
+/// bidirectional override (finding R8F3c-2). No byte of them reaches the terminal in any command that prints a token: the ticker is not used
 /// (it is no ticker under the rule of a declared symbol), and every print goes through the one sanitiser.
 #[test]
 fn a_hostile_ticker_never_reaches_the_terminal() {
@@ -1858,7 +1859,7 @@ fn a_hostile_ticker_never_reaches_the_terminal() {
     assert_eq!(w.submitted(), 0);
 }
 
-/// R8F3c-5: `kob take` buys the market's token only. An ask of another extension class under the token's covenant id (its
+/// `kob take` buys the market's token only (finding R8F3c-5). An ask of another extension class under the token's covenant id (its
 /// custody of that class, which its covenant delivers) is refused before anything is signed, and a market buy does not
 /// start at such an ask even when it is the best price.
 #[test]
@@ -1899,7 +1900,7 @@ fn a_take_of_another_class_is_refused() {
     assert_eq!(w.submitted(), 0);
 }
 
-/// R8DF-3: `kob orders --json` and `kob book --json` stay valid JSON when the indexer's strings (a ticker, an order's
+/// `kob orders --json` and `kob book --json` stay valid JSON when the indexer's strings (a ticker, an order's
 /// contract and status) hold ESC, DEL, U+202E and a zero-width joiner. The strings parse back to the indexer's bytes
 /// exactly, and no raw control byte is printed; the human lines show them escaped and add no line.
 #[test]
@@ -1953,7 +1954,7 @@ fn json_views_stay_exact_with_hostile_strings() {
     assert!(out.contains(&to_hex(&cov)), "the covenant id passes unchanged: {out}");
 }
 
-/// R8DF-2: an order list the indexer does not let `kob` read to its end (a cursor that repeats) is never shown as whole:
+/// An order list the indexer does not let `kob` read to its end (a cursor that repeats) is never shown as whole:
 /// `kob orders` and `kob balances` mark it `incomplete`, and `kob sweep --all` exits 1 instead of reporting it swept all.
 #[test]
 fn an_unfinished_order_list_is_marked_incomplete() {
@@ -1979,7 +1980,7 @@ fn an_unfinished_order_list_is_marked_incomplete() {
     assert!(all.contains("incomplete"), "{all}");
 }
 
-/// R9T-1: a holdings list an outsider lengthened (here a cursor that never ends) is cut, not an error. `kob balances`
+/// A holdings list an outsider lengthened (here a cursor that never ends) is cut, not an error (finding R9T-1). `kob balances`
 /// exits 0 with the sum read marked as a lower bound, and a sell plans from the units read, with a warning that says so.
 #[test]
 fn a_long_holdings_list_degrades_and_does_not_stop_the_maker() {
@@ -2011,7 +2012,7 @@ fn a_long_holdings_list_degrades_and_does_not_stop_the_maker() {
     assert!(doc["issues"].as_array().unwrap().iter().any(|i| i["code"] == "TOKEN_LIST_INCOMPLETE"), "{doc}");
 }
 
-/// R9FC-5: a cancel-replace of an order whose stray list the indexer cut (`strays_total` above the strays listed) is
+/// A cancel-replace of an order whose stray list the indexer cut (`strays_total` above the strays listed) is
 /// refused, and goes on with `--abandon-strays`, naming what is left behind: nothing an outsider sends stops a replace.
 #[test]
 fn a_replace_with_unlisted_strays_needs_abandon_strays() {

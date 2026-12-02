@@ -1,4 +1,4 @@
-//! Maintained pair volume behind `GET /v1/pairs/{base}/{quote}/candles` (R5C2-6).
+//! Maintained pair volume behind `GET /v1/pairs/{base}/{quote}/candles`.
 //!
 //! The volume of a pair per candle bucket of each interval the route serves ([`super::candles::IVS`])
 //! is a row of `pair_volume`, so a chart of `limit` candles reads at most `limit` rows per pair and

@@ -48,7 +48,7 @@ export const TOOLS = [
     { id, price: kasAmount.optional(), amount: tokenAmount.optional(), tip: kasAmount.optional(), renew: z.boolean().optional(), confirm }, 'write'],
   ['kob_cancel', 'Cancel an order', `Cancel one of your live orders; its tokens and KAS come back to the wallet.${WRITE_NOTE}`, { id, confirm }, 'write'],
   // Anyone can send token UTXOs to an order's covenant id; such strays make kob cancel and kob
-  // replace refuse until they are swept (R8T-5).
+  // replace refuse until they are swept.
   ['kob_sweep', 'Sweep an order\'s strays', `Return the stray token UTXOs that one of your live orders owns to the wallet; the order stays live at its terms. Use it when kob_cancel or kob_replace says to run kob sweep first.${WRITE_NOTE}`, { id, confirm }, 'write'],
   ['kob_take', 'Take an order', `Fill a resting order yourself. A price bound is required: max_price when you buy from a sell order, min_price when you sell into a buy order; a worse price is refused before signing.${WRITE_NOTE}`,
     { id, token: z.string().regex(/^[0-9a-fA-F]{64}$/).describe('the covenant id of the token you mean to trade; an order of another token is refused'),

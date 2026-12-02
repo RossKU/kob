@@ -1,4 +1,4 @@
-//! Text from outside on the terminal (R8F3c-2).
+//! Text from outside on the terminal (finding R8F3c-2).
 //!
 //! Tickers, names and token metadata from the indexer or the chain, memo and payload text, error
 //! messages a server returns and file contents echoed back can hold carriage returns, line breaks,
@@ -50,7 +50,7 @@ fn escape(s: &str, keep_breaks: bool, max: Option<usize>) -> String {
         } else if hidden(c) {
             // JSON's own escape (UTF-16, a surrogate pair above U+FFFF): visible on a terminal, and
             // inside a JSON string it decodes back to the very character, so a JSON document printed
-            // through this stays valid and its strings exact (R8DF-3)
+            // through this stays valid and its strings exact
             let mut units = [0u16; 2];
             for u in c.encode_utf16(&mut units) {
                 out.push_str(&format!("\\u{u:04x}"));
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(clean(&long).chars().count(), MAX_LEN + 1);
     }
 
-    /// R8DF-3: a JSON document printed through the sanitiser stays valid JSON, its strings parse back to the outside
+    /// A JSON document printed through the sanitiser stays valid JSON, its strings parse back to the outside
     /// bytes exactly (ESC, DEL, C1, U+202E, a zero-width joiner, a character above U+FFFF), and no raw control byte is
     /// printed. The print macros pass such a document unchanged.
     #[test]

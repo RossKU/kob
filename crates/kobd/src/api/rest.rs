@@ -28,7 +28,7 @@ fn json_ok<T: Serialize>(v: T) -> ApiResult {
 /// second for the reads that depend on them. The body is the one `Json` would send.
 ///
 /// Everyone who asks for the key shares one computation, so it must not wait for its starter's
-/// own queue (R4C2-3). The starter takes its heavy permit first, waiting at most
+/// own queue (finding R4C2-3). The starter takes its heavy permit first, waiting at most
 /// `db::CLIENT_WAIT`, and only then starts the computation; a request that finds the key kept or
 /// being computed takes none and joins. The read runs in a task of its own, outside any client's
 /// scope, and holds the starter's permit, so it still counts against the starter's reads and
@@ -59,7 +59,7 @@ fn snap_up(x: i64, iv: i64) -> i64 {
 
 /// The depths a book route computes: a request's `depth` (or `levels`) is computed at the first of
 /// these at or above it (at most `max`) and its answer cut to what it asked, so one client can cause
-/// a handful of distinct computations per key and second, not one per number (R5C2-6).
+/// a handful of distinct computations per key and second, not one per number.
 const DEPTH_STEPS: [usize; 4] = [20, 50, 100, 200];
 
 fn depth_step(n: usize, max: usize) -> usize {
@@ -95,7 +95,7 @@ where
     T: Serialize + Send + 'static,
     F: FnOnce(&rusqlite::Connection) -> crate::indexer::db::DbResult<T> + Send + 'static,
 {
-    // A key whose computation ran past its budget is refused for a second, not computed again by every waiter (R7, A).
+    // A key whose computation ran past its budget is refused for a second, not computed again by every waiter.
     if app
         .read_budget_refused
         .lock()
@@ -145,12 +145,12 @@ where
     body
 }
 
-/// How long a cache key whose computation ran past its read budget is refused without a new computation (R7, A).
+/// How long a cache key whose computation ran past its read budget is refused without a new computation.
 pub(crate) const READ_BUDGET_REFUSED_FOR: std::time::Duration = std::time::Duration::from_secs(1);
 /// Most refused keys kept at once.
 const READ_BUDGET_REFUSED_MAX: usize = 10_000;
 
-/// The `/v1/metrics` series of the reads refused for their budget, by route (R7, A).
+/// The `/v1/metrics` series of the reads refused for their budget, by route.
 pub(crate) fn read_budget_metrics(app: &App) -> String {
     let m = app.read_budget_hits.lock().unwrap_or_else(|e| e.into_inner());
     let undecided = crate::indexer::reads::UNDECIDED_ROWS.load(std::sync::atomic::Ordering::Relaxed);
@@ -203,7 +203,7 @@ pub async fn health(State(app): State<Arc<App>>) -> ApiResult {
     let snap = app.state.health.snapshot();
     let lag_daa = snap.lag_daa();
     // The cursor block's age by the local clock alone: the node's position (`lag_daa`) is its
-    // unverified word and decides nothing here (R4C1-M1, R7B-M1).
+    // unverified word and decides nothing here (findings R4C1-M1, R7B-M1).
     let lag_seconds = snap.lag_seconds(unix_ms());
     let mut hours = app.state.lag_alarm_hours.clone();
     hours.sort_unstable();
@@ -214,10 +214,10 @@ pub async fn health(State(app): State<Arc<App>>) -> ApiResult {
         .collect();
     let running = matches!(snap.state, FollowerState::Following | FollowerState::CatchingUp);
     // A follower that hangs, or a task that died before it could say so, leaves its last state in
-    // place: no progress for long is not ok either (C-M1).
+    // place: no progress for long is not ok either (finding C-M1).
     let stale = snap.stale(unix_ms());
     // Nor is a chain authority that does not keep up with real time by the cursor block's age
-    // (`authority_pace`, R5C1-M1, R5C1-M2): `lag_seconds` says by how much.
+    // (`authority_pace`; findings R5C1-M1, R5C1-M2): `lag_seconds` says by how much.
     let ok = running && !stale && alarms.is_empty() && !snap.authority_failing();
     // The counters are informational. A busy database must not turn the health endpoint into an
     // error, nor make it wait: they are served from memory (`health_counters`). A lean store, the
@@ -270,7 +270,7 @@ pub(crate) struct HealthCounters {
     reading: bool,
 }
 
-/// The store counters of `/v1/health` and, for a lean store, `history_from` (R3C2-1).
+/// The store counters of `/v1/health` and, for a lean store, `history_from` (finding R3C2-1).
 ///
 /// They come from memory. One read on the light lane refreshes them when they are more than
 /// [`HEALTH_COUNTERS_EVERY`] old or a commit went through since, at most one at a time and outside the requests' own lane
@@ -362,7 +362,7 @@ pub async fn tokens(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult 
 }
 
 /// `GET /v1/tokens/{covenant_id}`: one token's view, as `GET /v1/tokens` gives it, whether or not the list's caps reach it
-/// (R9C2b-2: a client that knows a token's id is never stuck on the list's cut). `404` for a token the list would never
+/// (a client that knows a token's id is never stuck on the list's cut; finding R9C2b-2). `404` for a token the list would never
 /// hold (no registry entry, no strict-list program a placement or a holding names). A few seeks, on the light lane.
 pub async fn token(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     let id = parse_hash("covenant_id", &id)?;
@@ -451,7 +451,7 @@ pub async fn book(State(app): State<Arc<App>>, Path(token): Path<String>, Query(
     let depth = limit(&q, "depth", 20, app.state.cfg.max_page_size)?;
     let aggregate = flag(&q, "aggregate")?.unwrap_or(true);
     let ctx = app.ctx();
-    // Dust is in the answer only when asked for, marked (R6B-L2).
+    // Dust is in the answer only when asked for, marked.
     let dust = flag(&q, "include_dust")?.unwrap_or(false);
     let step = depth_step(depth, app.state.cfg.max_page_size);
     let key = format!("book {token} {step} {aggregate} {dust} {:?} {:?}", ctx.node_daa, ctx.now_unix);
@@ -468,7 +468,7 @@ pub async fn pairs(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
     // live pair order.
     let key = format!("pairs {token:?} {:?} {:?}", ctx.node_daa, ctx.now_unix);
     let body = cached_body(&app, key, move |c| crate::indexer::pairs::pairs_page(c, &ctx, token.as_ref())).await?;
-    // The answer stays a bare array (its shape since the first release); a cut scan says so in a header (R9).
+    // The answer stays a bare array (its shape since the first release); a cut scan says so in a header.
     let (truncated, array) =
         split_pairs_body(&body).ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error"))?;
     let mut resp =
@@ -559,11 +559,11 @@ pub async fn pair_candles(State(app): State<Arc<App>>, Path((base, quote)): Path
         }
     }
     let n = limit(&q, "limit", 500, 1500)?;
-    // A chart answers in whole buckets of its interval (R6C2b-1): the window is widened to them before
+    // A chart answers in whole buckets of its interval (finding R6C2b-1): the window is widened to them before
     // the key and the read, so no read scans the fills of a partial bucket at an edge.
     let (from, to) = (from.map(|f| snap_down(f, iv)), to.map(|t| snap_up(t, iv)));
     // A token no order names is an immediate 404, before any read of fills or a cache key: the keys cannot be minted
-    // by arbitrary hashes (R7C2b-1).
+    // by arbitrary hashes (finding R7C2b-1).
     let listed = |t: &Hash32| app.state.tokens.get(t).is_some();
     let (lb, lq) = (listed(&base), listed(&quote));
     let known = app
@@ -624,7 +624,7 @@ pub async fn order(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiRe
     let ctx = app.ctx();
     // One order is a few index lookups, on the light lane.
     // An order that cannot be read or rendered is answered as not found, never 500: a client that fails closed on an
-    // unread order would otherwise stop at one hostile order (R7, 10). Budget and busy answers stay what they are.
+    // unread order would otherwise stop at one hostile order. Budget and busy answers stay what they are.
     let found = match app.state.pool.with_light(move |c| reads::order(c, &ctx, &id)).await {
         Ok(v) => v,
         Err(e @ (crate::indexer::db::DbError::ReadBudget | crate::indexer::db::DbError::Overloaded)) => return Err(e.into()),
@@ -634,7 +634,7 @@ pub async fn order(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiRe
             return Err(crate::indexer::db::DbError::Sqlite(rusqlite::Error::SqliteFailure(f, m)).into())
         }
         // a fault of the store (I/O, corruption, a full disk, memory) is not a fact about the order: 503, so a client
-        // never takes an honest order for unknown while the host has trouble (R8C2b-I3)
+        // never takes an honest order for unknown while the host has trouble
         Err(e) if storage_fault(&e) => {
             tracing::error!("api: the order view of {id} met a storage fault: {e}");
             let mut a = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "storage", "the store could not be read, retry shortly");
@@ -775,7 +775,7 @@ pub async fn token_utxos(State(app): State<Arc<App>>, Query(q): Params) -> ApiRe
     };
     let n = limit(&q, "limit", 100, app.state.cfg.max_page_size)?;
     let ctx = app.ctx();
-    // `order=amount`: the holder's live units of one token, the largest first (R9T-1: what can I spend), whatever dust
+    // `order=amount`: the holder's live units of one token, the largest first (what can I spend; finding R9T-1), whatever dust
     // anyone sent to the address
     match q.get("order").map(String::as_str) {
         None | Some("created") => {}
@@ -840,7 +840,7 @@ pub async fn candles(State(app): State<Arc<App>>, Path(token): Path<String>, Que
         }
     }
     let n = limit(&q, "limit", 500, 1500)?;
-    // A chart answers in whole buckets of its interval (R6C2b-1): the window is widened to them before
+    // A chart answers in whole buckets of its interval (finding R6C2b-1): the window is widened to them before
     // the key and the read, so no read scans the fills of a partial bucket at an edge.
     let (from, to) = (from.map(|f| snap_down(f, iv)), to.map(|t| snap_up(t, iv)));
     let tokens = app.state.tokens.clone();
@@ -867,7 +867,7 @@ pub async fn quotes(State(app): State<Arc<App>>, Path(token): Path<String>, Quer
         }
     }
     let n = limit(&q, "limit", 500, 1500)?;
-    // A chart answers in whole buckets of its interval (R6C2b-1): the window is widened to them before
+    // A chart answers in whole buckets of its interval (finding R6C2b-1): the window is widened to them before
     // the key and the read, so no read scans the fills of a partial bucket at an edge.
     let (from, to) = (from.map(|f| snap_down(f, iv)), to.map(|t| snap_up(t, iv)));
     let tokens = app.state.tokens.clone();

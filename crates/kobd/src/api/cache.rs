@@ -8,7 +8,7 @@
 //!
 //! Concurrent requests of one key compute it once and the others wait for it. The computation is
 //! one shared future: a requester that goes away does not stop it, and the next requester of the
-//! key goes on waiting for it (R4C2-3). A read that fails is not kept, and the next request
+//! key goes on waiting for it (finding R4C2-3). A read that fails is not kept, and the next request
 //! computes it again.
 //!
 //! # Bounds
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(c.get_or_compute(1, "e".into(), || async { body("ok") }).await.unwrap(), "ok", "an error is not kept");
     }
 
-    /// R4C2-3: the request that starts a computation may go away (its timeout, a disconnect). The
+    /// The request that starts a computation may go away (its timeout, a disconnect) (finding R4C2-3). The
     /// computation goes on for the others who wait for it, and is not started again.
     #[tokio::test]
     async fn a_computation_outlives_the_request_that_started_it() {

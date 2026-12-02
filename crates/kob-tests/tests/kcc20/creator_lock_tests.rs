@@ -438,9 +438,9 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// R8F1b-1: a genesis whose locked output carries another extension class than the token's (the class of its first
+/// A genesis whose locked output carries another extension class than the token's (the class of its first
 /// proven output) does not count in the lock or the supply: the lock of a class that never trades is not "a share of
-/// supply locked". The verified lock says that a second class exists, and shows no supply.
+/// supply locked" (finding R8F1b-1). The verified lock says that a second class exists, and shows no supply.
 #[test]
 fn a_lock_of_a_second_extension_class_is_not_counted() {
     use kaspa_consensus_core::hashing::covenant_id::covenant_id;

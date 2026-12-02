@@ -5,7 +5,7 @@
 -- `import` after; the export carries the votes). Added within schema 14 like `book_quotes` (`CREATE TABLE IF NOT EXISTS`): the
 -- first start of a build that has them creates them, with no migration run and no version change.
 --
--- Every accepted vote, kept for good (the founder: keep everything). `voter` is the x-only key of the P2PK address that signed,
+-- Every accepted vote, kept for good: nothing prunes them. `voter` is the x-only key of the P2PK address that signed,
 -- `signature` the 64-byte Schnorr signature of the vote message, so each row can be checked again later. A change of mind is a
 -- new row (`outcome = 'changed'`); the voter's current vote on a token is their newest row for it.
 CREATE TABLE IF NOT EXISTS logo_votes (

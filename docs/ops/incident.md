@@ -1,14 +1,14 @@
 # Incident response: a contract or app bug after the mainnet launch
 
-What the founder can do when a bug is found in an order contract, a signing path of the web app or `kob`, or the public indexer
+What the maintainer can do when a bug is found in an order contract, a signing path of the web app or `kob`, or the public indexer
 after mainnet is live. The hosted app has one built-in tool for this, the **incident banner** (section 3a): a warning on every page,
-set through repository variables. It blocks nothing (founder decision 2026-11-23, section 8). Everything else in this page needs no
+set through repository variables. It blocks nothing (section 8). Everything else in this page needs no
 new code.
 
 ## 1. What is true on chain, whatever happens
 
 * Funds in an order sit in its covenant UTXO. Only the contract's own rules move them. There is no operator key, no admin entry and
-  no pause in any KOB contract (`SECURITY.md`, *Design notes*). Nobody, the founder included, can move, freeze or rescue an order.
+  no pause in any KOB contract (`SECURITY.md`, *Design notes*). Nobody, the maintainer included, can move, freeze or rescue an order.
 * So a fund-moving contract bug cannot be stopped on chain. An attacker needs no KOB software: any Kaspa transaction that the
   contract accepts works. **The only protection for a resting order is its maker's cancel**, and the cancel works as long as the
   attacker has not spent the order first.
@@ -22,12 +22,12 @@ new code.
   indexer is back or the maker passes `--amount-left`. For a Collected bid the web app walks the amount collected up from the
   value its record holds, `kob recover` from 0 (in steps of the minimum fill). A claim (taking the bought tokens and keeping the
   order) needs the indexer.
-* What the founder controls is the hosted web app (`kob.kaspa.ag`, the Pages project `kob-web`), the public indexer index-main
-  (`kob-api.kaspa.ag`) and what is published in this repository and on X. Executors are run by others; the founder runs none.
+* What the maintainer controls is the hosted web app (`kob.kaspa.ag`, the Pages project `kob-web`), the public indexer index-main
+  (`kob-api.kaspa.ag`) and what is published in this repository and on X. Executors are run by others; the maintainer runs none.
 
 ## 2. Who decides, and the first 15 minutes
 
-The founder decides alone (there is no second maintainer). Write down the time of each step; it is the timeline of section 7.
+The maintainer decides alone (there is no second maintainer). Write down the time of each step; it is the timeline of section 7.
 
 1. **Confirm and classify.** Which component: an order kind (which `.sil` and which template hash, `contracts/deploy/mainnet/DEPLOYMENT.md`),
    a signing path of the web app or `kob`, kobd (indexer or executor), or the host. Who can exploit it: anyone (a third party can
@@ -128,7 +128,7 @@ summary before you approve.
   run.
 * **The hand deploy** (`docs/ops/web-hosting.md`, section 6) when CI is red or too slow, as above.
 * **A new `kob` / `kobd` release** for CLI users and executors (tag, `release.yml`, publish, `docs/ops/release.md` 4-6): the build
-  itself plus the checks before publishing, then each operator upgrades at their own pace. The founder cannot make anyone upgrade.
+  itself plus the checks before publishing, then each operator upgrades at their own pace. The maintainer cannot make anyone upgrade.
 * **A contract fix** is a template re-version: a new template, a new record, a release, and a retirement of the old template into
   the cancel-only table with a published migration window (`docs/spec/template-retirement.md`, `docs/ops/release.md` 7). The
   retirement makes the current app and CLI offer only the cancel for those orders. Days, not hours. Retiring a template with no
@@ -174,7 +174,7 @@ Plain text, no blame, no promise the code cannot keep. Every post repeats how to
 **All clear:** what was wrong, which orders and amounts were affected (from the chain), what changed (commit, release, template
 hashes), and what users do now (for example, place again under the new templates within the migration window).
 
-**Where:** the banner of the hosted app (section 3a), the founder's X account (the channel of `docs/ops/release.md` 7a), a pinned
+**Where:** the banner of the hosted app (section 3a), the maintainer's X account (the channel of `docs/ops/release.md` 7a), a pinned
 GitHub issue, and the Security Advisory once it is public.
 
 ## 6. After the incident
@@ -198,12 +198,12 @@ Once on kob-tn10:
 
 Record the times in section 3 and section 3a.
 
-## 8. Decided: a banner only (2026-11-23)
+## 8. A banner only
 
 An earlier proposal on this page added two more fields to `config.json` `incident`: a list of template hashes the hosted app would
-refuse to place (`blockKinds`), and a Portfolio prompt to cancel the affected orders (`cancelPrompt`). The founder decided on the
-banner only (`docs/security/REVIEW-2026-11-23.md`, *Decisions*; finding F-01): the hosted app shows a notice and changes no order
-flow, so there is no switch that stops placing or cancelling, and the founder holds no control over which transactions the app
+refuse to place (`blockKinds`), and a Portfolio prompt to cancel the affected orders (`cancelPrompt`). The hosted app has the
+banner only (`docs/security/REVIEW-2026-11-23.md`, *Decisions*; finding F-01): it shows a notice and changes no order
+flow, so there is no switch that stops placing or cancelling, and the maintainer holds no control over which transactions the app
 builds beyond what hosting the site already means (a rollback or taking it down).
 
 The trade-off that decided it, kept for the record:
@@ -211,7 +211,7 @@ The trade-off that decided it, kept for the record:
 * A blocking switch is still a **control the operator holds and is expected to use**: having it may create an expectation, or a
   duty, to watch for bugs and to use it fast, and questions when it was used late or not at all.
 * Blocking a template for everyone is an operator decision about which transactions the hosted app builds.
-* The founder's position is that of an open-source software provider with no control over user funds; the banner does not change
+* The maintainer's position is that of an open-source software provider with no control over user funds; the banner does not change
   that. Ask the lawyer (launch checklist step 1) about the banner too, and whether a blocking switch should ever be added.
 
 Without a blocking switch, sections 3 to 5 are the incident path: the banner warns, and the makers' own cancels protect their orders.

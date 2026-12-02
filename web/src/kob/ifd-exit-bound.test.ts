@@ -1,4 +1,4 @@
-// R10B-2: an if-done placement's exits are the `exitState` bytes of the entry's state. The pre-sign
+// An if-done placement's exits are the `exitState` bytes of the entry's state. The pre-sign
 // decoder (the confirmation screen and the private-key signing frame) reads that state from the
 // signed output (the output script is the P2SH of the state), shows the exit decoded from those
 // bytes, and blocks an exit that pays another key or that it cannot read.

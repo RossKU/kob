@@ -26,7 +26,7 @@
 // - slope: slope == 0.
 // - cltv: tx.daa >= exposed + minRestDaa.
 // - interval, active, tokdaa: the three exposure terms.
-// - ivpos: the evidence interval is not negative (iv >= 0, audit 2026-10-29 F1).
+// - ivpos: the evidence interval is not negative (iv >= 0, AUDIT-2026-10, section 12).
 // - tkcov: the custody carries the token's covenant id.
 // - owner: the custody is owned by the evidence ask, scheme covenant id.
 // - tktpl, tkp2sh: the custody is a holder UTXO of the token's program, by template hash or by

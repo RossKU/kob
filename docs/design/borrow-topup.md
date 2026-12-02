@@ -1,11 +1,11 @@
 # Consolidating bid deliveries: borrow top-up and accumulating bid (design)
 
-Status: design only, 2026-11-16. Nothing here is shipped or pinned. Base: `origin/master` `d12b28e1b`, branch
-`borrow-design`.
+Status: design record. The three delivery modes of sections 16 and 17 are implemented as specified in
+[`bid-delivery-spec.md`](bid-delivery-spec.md), which wins where the two differ (the default is mode 0, each fill).
 
 ## 0. Where this stands (read first)
 
-**Chosen direction (founder, 2026-11-16): section 16.** Accumulate (②) is the default, borrow top-up with a maker-paid tip (③)
+**Chosen direction: section 16.** Accumulate (②) is the default, borrow top-up with a maker-paid tip (③)
 is an opt-in, today's new delivery (①) stays for compatibility.
 
 How the document got there:
@@ -202,7 +202,7 @@ because its outpoint changes with every top-up.
 - **Proposed wallet rule:** one threshold per token per wallet, set at first use to the amount worth about half the default
   minimum fill (the default minimum fill is 10 KAS of notional, `defaults.rs:81`), and reused for every later order of that
   token. Fills are at least `minFill`, so they clear it; a per-order `minFill - 1` would give every order its own threshold and
-  split the holdings again. The exact value is a founder decision (section 12).
+  split the holdings again. The exact value is one of the decisions of section 12.
 - **Opt in / out:** per order, `recvThreshold = 0` is today's behaviour. A wallet setting chooses the default for new orders.
   A holder leaves by spending the receive UTXO on the owner path into a plain UTXO ("Convert to plain", one signature).
 - **KRON:** not available.
@@ -403,7 +403,7 @@ Phase 2 (pair deliveries) is not included.
    inputs whenever the user signs a token transaction anyway (sell, ask placement, taker buy). It needs no contract change, but
    it does nothing for a maker who only rests bids.
 
-## 12. Decisions for the founder (first version, superseded by section 15)
+## 12. Decisions (first version, superseded by section 15)
 
 1. Go or no-go for the template change, and when: before mainnet, or with a later re-version.
 2. Filler incentive: a maker-set `topupTip` field (proposed), and its wallet default (proposed: 1.25 × the measured extra fee
@@ -542,7 +542,7 @@ Notes on the two rejected structural options:
 only candidate with no filler choice, no new griefing and no stall. What it gives up: one UTXO per order instead of per buyer,
 bought tokens wait in the order until it ends or the maker claims, and one bid fewer per 3 / 3 transaction.
 
-Decisions for the founder:
+Decisions:
 
 1. Go or no-go, and timing (before mainnet, or with a later re-version).
 2. Always accumulate, or a per-order `accumulate` flag set by the maker (proposed: a flag, on by default for GTC, ladder and DCA
@@ -562,7 +562,7 @@ claimed order accepted. Whole file: 8 tests pass.
 
 ## 16. Chosen direction: ② default, ③ opt-in, ① compat
 
-Founder direction, 2026-11-16:
+The direction:
 
 - **② accumulate is the default** for a resting bid (section 13).
 - **③ borrow top-up with a maker-paid tip is an opt-in** for bots and market makers (sections 1 to 9). Whoever wants
@@ -676,7 +676,7 @@ Open decisions:
 
 ## 17. Implementation plan
 
-Status: plan only, 2026-11-16. No production code exists. Founder decisions taken (2026-11-16): one template with delivery
+Status: implemented, see `bid-delivery-spec.md`. The decisions of this plan: one template with delivery
 mode 0 / 1 / 2 and mode 2's code in it now; claim through the existing `cancel` entry; router bid-custody leg in scope; tip
 default 1.25 × the measured extra fee; receive threshold worth about 5 KAS per token per wallet; scope = every template that
 delivers tokens to a buyer; option A ships first and separately (another agent, not in this plan); the template change is

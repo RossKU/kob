@@ -224,9 +224,9 @@ fn a_configuration_that_is_missing_or_does_not_parse_exits_with_2() {
     }
 }
 
-/// R2D-2: `kobd-supervise.cmd` runs PowerShell, ping and timeout by their full System32 path, so a `powershell.bat` or
+/// `kobd-supervise.cmd` runs PowerShell, ping and timeout by their full System32 path, so a `powershell.bat` or
 /// `ping.bat` that another account planted in its folder never runs as the operator, even with the folder as the working
-/// directory (Task Scheduler's *Start in*). A copy of cmd.exe stands in for kobd.exe: it fails once (one restart, one
+/// directory (Task Scheduler's *Start in*) (finding R2D-2). A copy of cmd.exe stands in for kobd.exe: it fails once (one restart, one
 /// wait), then leaves the stop file.
 #[cfg(windows)]
 #[test]

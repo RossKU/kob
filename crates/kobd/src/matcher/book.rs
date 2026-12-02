@@ -103,7 +103,7 @@ impl ListedOrder {
     /// commitment the order pins for it (`AnyState::custody_ext`). A repeating `KobIfdAsk` with
     /// nothing left has no custody, and a pair entry holds one or two. Each has borrowing off and a
     /// zero borrow guard, as the builders require of a current template's custody
-    /// (`kob_protocol::build::custody_state_ok`, R10D-1); a matcher never fills a retired template.
+    /// (`kob_protocol::build::custody_state_ok`, finding R10D-1); a matcher never fills a retired template.
     pub fn custody_ok(&self) -> bool {
         if crate::sanity::check(&self.order.state).is_err() {
             return false;

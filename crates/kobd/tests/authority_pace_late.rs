@@ -1,4 +1,4 @@
-//! R6C1-M1: a chain authority that answers late but lands each commit within the tolerance. The lag is the sawtooth of
+//! A chain authority that answers late but lands each commit within the tolerance (finding R6C1-M1). The lag is the sawtooth of
 //! a step: low right after a commit, high while the authority holds its next answer back. Judged only after each commit,
 //! it never showed. The rule now judges the lag every second, inside the step (`indexer::follower`, *Progress*).
 //! Production constants (a tolerance of 90 s, a period of 180 s) on paused time; a named pair of mock nodes on one chain

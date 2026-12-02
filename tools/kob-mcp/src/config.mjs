@@ -20,7 +20,7 @@ export const DEFAULTS = {
     perDayKas: 500, // the same over a UTC day, from the ledger
     maxFeeKas: 1, // the most network fee of one transaction (a token creation: of both)
     // A limit price or take bound this far from the reference is refused, and so is any priced write
-    // on a token with no reference (R2-T2). The reference is tokens.<id>.refPrice when set, which the
+    // on a token with no reference (finding R2-T2). The reference is tokens.<id>.refPrice when set, which the
     // book may only tighten; else the book's, when refDepthKas stands behind it on both the fills and
     // the resting side. null: off.
     priceBandPct: 25,
@@ -98,7 +98,7 @@ export function checkConfig(c, baseDir, env = process.env) {
   const abs = (p) => (p == null ? null : isAbsolute(p) ? p : resolve(baseDir, p));
   if (!NETWORKS.includes(c.network)) errs.push(`network: ${c.network} (testnet-10 or mainnet)`);
   if (c.network === 'mainnet' && c.allowMainnet !== true) errs.push('network is mainnet but allowMainnet is not true');
-  // The band follows the indexer's book: on mainnet it is read over TLS only (R7T-I7).
+  // The band follows the indexer's book: on mainnet it is read over TLS only.
   if (c.indexer != null && !/^https?:\/\//.test(String(c.indexer))) errs.push('indexer must be an http:// or https:// URL, or null');
   else if (c.network === 'mainnet' && c.indexer != null && !/^https:\/\//.test(String(c.indexer))) errs.push('indexer must be an https:// URL on mainnet');
   if (!['confirm', 'auto'].includes(c.mode)) errs.push(`mode: ${c.mode} (confirm or auto)`);
@@ -189,7 +189,7 @@ export function publicConfig(c) {
     network: c.network,
     mode: c.mode,
     node: c.node ? c.node.replace(/\/\/[^@/]*@/, '//') : '(the CLI default: public nodes)',
-    // A user, password or query of the indexer URL may carry credentials, like the node's (R3T-I3).
+    // A user, password or query of the indexer URL may carry credentials, like the node's.
     indexer: c.indexer ? c.indexer.replace(/\/\/[^@/]*@/, '//').replace(/\?.*$/, '') : '(the network default)',
     key: c.keyFile ? 'a key file is set' : 'KOB_KEY',
     limits: c.limits,

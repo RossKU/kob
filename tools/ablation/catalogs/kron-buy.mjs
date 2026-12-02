@@ -28,8 +28,8 @@
 // - The re-arm path (rearm) sends the remainder back to the entry, which checks it. There is no
 //   refund there.
 //
-// The `require(iv >= 0)` lines of the touch readers (a negative evidence interval, audit 2026-10-29
-// F1) are the generated `-ivpos` entries (TB, TV, TK), witnessed by the touch batteries' 04n2 / 04n3
+// The `require(iv >= 0)` lines of the touch readers (a negative evidence interval, AUDIT-2026-10,
+// section 12) are the generated `-ivpos` entries (TB, TV, TK), witnessed by the touch batteries' 04n2 / 04n3
 // (interval -R / -10^12 on an evidence UTXO one DAA old). 04n1 (interval -1 on a UTXO R - 1 DAA old)
 // is not listed: another input of its transaction refuses it too.
 //

@@ -180,7 +180,7 @@ pub fn matches(row: &Row, search: &str) -> bool {
 /// The table: a header and one line per row, columns aligned, the covenant id whole.
 pub fn table(rows: &[Row]) -> Vec<String> {
     // The rows hold the lists' words as they came (the --json document carries them exactly); the
-    // table shows them through the one sanitiser, line breaks included (R8F3c-2, R8DF-3).
+    // table shows them through the one sanitiser, line breaks included (finding R8F3c-2).
     let c = crate::text::clean;
     let cell = |r: &Row| {
         [

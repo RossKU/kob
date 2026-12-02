@@ -192,7 +192,7 @@ test.describe('recover', () => {
     expect(backup.records[0].covenantId).toBe(order.covenant_id);
 
     // Wipe the records, then import the backup. The indexer goes away first: while it answers, My
-    // orders writes a record for every own live order it proves (C5-03), which would restore the
+    // orders writes a record for every own live order it proves, which would restore the
     // wiped record by itself. A backup is what brings the record back when nothing else knows it.
     await appPage.route('**/v1/**', (r) => r.abort());
     await appPage.reload(); // no page that still reads the indexer is left to write the record back

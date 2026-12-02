@@ -521,7 +521,7 @@ id.
   other order, in the same transaction where the token rules allow, otherwise in the next one.
 - **no inventory by default; surplus inventory opt-in.** The reference planner sells no tokens of its own: it fills pair
   orders only by netting and routing. With its surplus-inventory policy off (the default) it also keeps none: a token
-  surplus goes to a pair ask's delivery unless KAS bids take it in the same transaction. *Owner decision 2026-10-06:* an
+  surplus goes to a pair ask's delivery unless KAS bids take it in the same transaction. An
   operator may switch the policy on (`PlannerConfig::inventory`, `docs/ops/executor.md`, "Surplus inventory"). A
   surplus that no KAS bid takes in the same transaction (preferred: no inventory risk) then goes to the batch's taker,
   the operator's key (`Batch::keepSurplus`), instead of the pair ask's delivery, and its value counts as income of the
@@ -537,7 +537,7 @@ id.
   least the smallest minimum fill of the valued bids (no unsellable dust); `minAmount` may raise that bound, never lower
   it. The matcher only accumulates: the reference executor's maintenance jobs never sell a listed token (they may merge
   its UTXOs).
-  *Carrier of the kept output* (`keepCarrier`, `Batch::keepCarrier`; owner decision 2026-10-06: small enough to cost
+  *Carrier of the kept output* (`keepCarrier`, `Batch::keepCarrier`; small enough to cost
   nothing): the operator's inventory output carries 2 KAS by default, not the 10 KAS of its other token outputs; the
   carriers of every order output (deliveries, custodies, exits) are the orders' own terms (the wallet default for a new
   order is 1 KAS, `DEFAULT_ORDER_CARRIER`; the paragraph below), and the kept output's 2 KAS is its own knob, unchanged by
@@ -552,7 +552,7 @@ id.
   that adds no fee in either mode for every program pair. The policy refuses less than 0.5 KAS (KaspaCom KCC20 0.2.5
   refuses a token output below it); the operator's later sale of the output only spends it (a small input never adds
   storage mass).
-  *Carrier of the orders* (`DEFAULT_ORDER_CARRIER`, 1 KAS; founder decision 2026-11-04, formerly 2 KAS): the carrier is order
+  *Carrier of the orders* (`DEFAULT_ORDER_CARRIER`, 1 KAS): the carrier is order
   state (`deliveryCarrier`, `exitCarrier`, the order UTXO's value), written at placement, so an order keeps the carrier it was
   placed with and no template or program changes; a user may choose another per order (`--carrier`, at least 0.08 KAS and the
   token program's floor). It does not change the relay fee (the same at every carrier, `tests/carrier_fees.rs`) and does not
@@ -741,7 +741,7 @@ fills against buyers and its evidence is a seller (a resting ask); a buy stop mi
   custody UTXO DAA (ask), its activeFrom)`. The covenant requires `tx.daa ≥ exposedSince +
   minRestDaa`, `tx.daa` proven by CLTV against the lock time, so the lock time must reach that bound
   (§2.2). The evidence order's `interval` is read out of its own state, which nothing validated when the order was created, so the
-  covenant requires `interval >= 0` (a negative one would shorten the rest time: audit 2026-10-29 F1); `touch_of` and the indexer's
+  covenant requires `interval >= 0` (a negative one would shorten the rest time; AUDIT-2026-10, section 12); `touch_of` and the indexer's
   sanity gate refuse such an order as evidence. Evidence that is itself an unaccepted continuation is not chain-safe (§7).
 - **Book.** The covenant needs the same token covenant id, `scale` (prices are comparable only at the same `scale`) and
   KCC-20 extension commitment (an ask's custody, a bid's `extensionCommitment`: units of the covenant id of another
@@ -780,8 +780,8 @@ fills against buyers and its evidence is a seller (a resting ask); a buy stop mi
   continuation, so it cannot require that the evidence order was visible. This was found in an internal review on
   2026-11-17 and is accepted as a known limit. One such fill arms **every** qualifying stop of the book at once: the
   evidence is one print, and any number of stops whose trigger it crosses may be armed or filled in the same transaction.
-- **Stale evidence counts too** (audit 2026-11-23, finding A2-1; accepted limit, confirmed by the 2026-11-25 contract
-  readers, R10CA-1). Touch evidence is an order that existed and rested: a fill of it that the readers accept proves that
+- **Stale evidence counts too** (accepted limit, confirmed by the 2026-11-25 contract
+  readers; finding R10CA-1). Touch evidence is an order that existed and rested: a fill of it that the readers accept proves that
   the order was on chain, of this token and scale, at its quote, for R. The contract cannot require that it is still
   fillable at the present, because a script can only bound the present from below: `tx.daa` exists only as
   `require(tx.daa >= x)`, a lock-time check, and the lock time is the sender's number, at most the present; no opcode
@@ -796,7 +796,7 @@ fills against buyers and its evidence is a seller (a resting ask); a buy stop mi
   (`kobd/src/matcher/candidate.rs` `excluded_by_expiry`, applied at `:652`, and for pairs `matcher/pair.rs:660`), and a
   batch's evidence is only a fill of those candidates (`matcher/batch.rs` `evidence_in` / `evidence_for`). So the gap
   is open only to a party that builds the transaction by hand, which the self-trade limit above already concedes.
-- **What `minTouch` guarantees** (since the 2026-11-25 generation, audits R10CC-1, R11T-1, R12-1). Every stop reader
+- **What `minTouch` guarantees** (since the 2026-11-25 generation; findings R10CC-1, R11T-1, R12-1). Every stop reader
   (`touchAsk`, `touchBid`, `touch`, the pair `evLeg` / `rd`, in both families) proves the evidence order's state span
   canonical right after it takes it: each field's push header at its canonical offset with its canonical bytes
   (generated from the evidence artifacts by `scripts/gen-span-check.mjs`). The span then parses as data to its end, so
@@ -804,23 +804,23 @@ fills against buyers and its evidence is a seller (a resting ask); a buy stop mi
   signature script that starts with the fill's 8-byte push `0x08` (the only part of the signature script a reader
   checks), so the fill entry is the only one such a signature script can run. The fill amount the readers read is the
   amount that code fills: an accepted evidence fill trades at least `minTouch` base units at its quote, exactly as the
-  reader sees it. Before it, a hand-built evidence order could carry code in a field the readers skip (R10CC-1), pass a
-  fill-shaped signature script through its cancel (R11T-1), or end its span with a push that swallows its whole code
-  (R12-1), so a fill of one unit, or of none, could stand for any `minTouch` (each confirmed by execution,
+  reader sees it. Before it, a hand-built evidence order could carry code in a field the readers skip (finding R10CC-1), pass a
+  fill-shaped signature script through its cancel (finding R11T-1), or end its span with a push that swallows its whole code
+  (finding R12-1), so a fill of one unit, or of none, could stand for any `minTouch` (each confirmed by execution,
   `kob-protocol/tests/tplgen_rules.rs`). The self-trade limit above remains: the capital at risk is `minTouch` at the
   quote for R, not its cost.
-- The trailing ratchet is free to move for the same reason (audit F5, open). A trailing stop's ratchet is capped only by
+- The trailing ratchet is free to move for the same reason (open; AUDIT-2026-10, section 13). A trailing stop's ratchet is capped only by
   `tpPrice` (`KobCondAsk`, `KobCondPair` trailing legs and their KRON twins), so an invisible evidence order of `minTouch` can
   ratchet a sell trail toward the market, or past it, at no cost: a forced exit within the band, or a stop that no longer
   protects; never theft. The fix is a maker-set ratchet ceiling (`trailMax`, one 8-byte state field), a template change
-  that re-pins those kinds and `KobIfdBid` / `KobIfdPair`. Decision 2026-11-18: deferred to the first template generation
-  after mainnet (the 2026-11-18 generation did not carry it). Until then the wallet can cap the trail with a take-profit and
+  that re-pins those kinds and `KobIfdBid` / `KobIfdPair`. It is deferred to the first template generation
+  after mainnet. Until then the wallet can cap the trail with a take-profit and
   recommend `minTouch` 100 %.
   A sell trail raised past `MAX_STOP` (with no take-profit) also fails every stop-leg fill, so the indexer marks the order
-  `bad_state`: it leaves the book and no keeper refunds it at expiry; its maker can still cancel it (audit R9FA2-2). The
+  `bad_state`: it leaves the book and no keeper refunds it at expiry; its maker can still cancel it. The
   same `trailMax` closes it. Since the 2026-11-25 generation a sell trail stops at `MAX_STOP` (`KobCondAsk`, its KRON
-  twin and `KobCondPair`), so that part is closed; `trailMax` itself stays open (founder decision pending).
-- **The sell-custody check requires a zero guard** (done in the 2026-11-25 generation; audits R9FA-1, R9FA2-1). Before it, the
+  twin and `KobCondPair`), so that part is closed; `trailMax` itself stays open.
+- **The sell-custody check requires a zero guard** (done in the 2026-11-25 generation; finding R9FA2-1). Before it, the
   order covenants compare a sell custody on owner, scheme 4, borrow setting 0, class and amount, but not on its borrow
   guard, and copy the spent custody's guard to the rest: `KobAsk.sil:327`, `KobCurveAsk.sil:182`, `KobCondAsk.sil:509`,
   `KobIfdAsk.sil:285` and `:581`, `KobCondPair.sil:785` with `:1084` and `:1154`, `KobIfdPair.sil:663`, `:668` (via

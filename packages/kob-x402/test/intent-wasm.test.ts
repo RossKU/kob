@@ -106,7 +106,7 @@ test('one signature creates an intent the Rust verifier accepts; the payer can c
   assert.match(c.transactionId, /^[0-9a-f]{64}$/);
   const w = cancelIntent(wasm, { intent: p.intent }) as { built: { sign: { inputIndex: number }[] } };
   assert.deepEqual(w.built.sign.map((s) => s.inputIndex), [0], 'the payer signs the intent input only');
-  // anyone's expiry (no signature), from the intent's deadline on (C5 X-10: no facilitator needed)
+  // anyone's expiry (no signature), from the intent's deadline on (no facilitator needed)
   const x = expireIntent(wasm, { intent: p.intent });
   assert.match(x.transactionId, /^[0-9a-f]{64}$/);
   assert.equal(x.lockTime, String(NOW_MS + 300_000), 'its lock time is the deadline (the authorization expiry)');

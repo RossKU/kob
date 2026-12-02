@@ -202,14 +202,14 @@ export const DEFAULT_REF_DEPTH_KAS = 1000;
 /**
  * kobd's own dust line (docs/api-reference.md, section 3.6): half the listing minimum, 0.5 KAS by
  * default. A kobd that applies it leaves dust out of its book and says so with `dust_orders`;
- * every row it returns then counts (R7T-3). Only against an indexer that does not say so does
- * kob-mcp leave out the rows worth less than this at their quote itself (R6T-4): no stricter line
+ * every row it returns then counts. Only against an indexer that does not say so does
+ * kob-mcp leave out the rows worth less than this at their quote itself: no stricter line
  * of its own, so honest rows the indexer counts are never thrown away here.
  */
 export const DUST_BELOW_SOMPI = 50_000_000n;
 
 /**
- * The rows of a side kob-mcp reads for the reference (R6T-4): the 200 dust rows an older kobd may
+ * The rows of a side kob-mcp reads for the reference: the 200 dust rows an older kobd may
  * mix into its best 200, plus 200. The API clamps `depth` to its `max_page_size` (200 by default)
  * without an error: at that cap 200 dust rows at the top still leave no row to count, and the band
  * refuses (fail-closed) and says so.
@@ -222,13 +222,13 @@ export const MAX_MIN_FILL_SOMPI = 1_000_000_000n;
 const lt = (a, b) => a.num * b.den < b.num * a.den;
 
 /**
- * The price a taker gets from a book row now (R4T-1), sompi per its scale, or null when a taker
+ * The price a taker gets from a book row now (finding R4T-1), sompi per its scale, or null when a taker
  * cannot fill it now: its `quote`. An auction (an armed stop or if-done entry, a decaying ask, a
  * rising bid) rests at its quote, which may be far from its limit `price` (the start of a decay or
  * a rise). The filler of an auction picks a time no later than its transaction's, so an ask is
  * bought at the quote of the node's DAA score or lower and a bid sold into at that quote or higher:
  * the quote is never better for the wallet's trade than what a taker gets. An ask is not counted
- * at a far start any longer (R5T-2). A row that is not live, settled and of its side's kind counts
+ * at a far start any longer. A row that is not live, settled and of its side's kind counts
  * nothing, and so does one without a quote (an older indexer).
  */
 function nowPrice(side, r) {
@@ -242,13 +242,13 @@ function nowPrice(side, r) {
 }
 
 /**
- * The book-derived reference (R2-T2), sompi per `scale` base units as { num, den, what }, or null
+ * The book-derived reference (finding R2-T2), sompi per `scale` base units as { num, den, what }, or null
  * with `why`. It needs `depth` sompi on both of:
  * - the resting side an attacker must fill-risk to move it: for a buy the bids from the best down,
  *   for a sell the asks from the best up; the price where what a taker can fill now adds up to
- *   `depth`. Each row counts its `fillable_now` (R3T-1): a TWAP or DCA order only the slice that is
+ *   `depth`. Each row counts its `fillable_now` (finding R3T-1): a TWAP or DCA order only the slice that is
  *   due, not its whole `amount_left`, and a row without the field (an older indexer) nothing. A
- *   row is valued and priced at what a taker gets now (`nowPrice`, R4T-1), a bid at most its escrow.
+ *   row is valued and priced at what a taker gets now (`nowPrice`, finding R4T-1), a bid at most its escrow.
  *   The wallet's own orders and orders whose minimum fill is worth more than 10 KAS do not count.
  * - the fill history, newest first: the VWAP of the fills that add up to `depth`.
  * A buy is judged against the lower of the two and a sell against the higher. Fills between two
@@ -333,7 +333,7 @@ export function bandReference({ side, op, book }) {
  * `priceScale` base units (an order state's own price). `ref` is { num, den, what }: num / den
  * sompi per `scale` base units (10^min(decimals, 9)), from bandReference. A buy above
  * ref x (1 + band) or a sell below ref x (1 - band) is refused, and so is any price when there is
- * no reference or no decimals (PRICE_BAND_UNCHECKED, R2-T2). `off: true` when the band is off.
+ * no reference or no decimals (PRICE_BAND_UNCHECKED, finding R2-T2). `off: true` when the band is off.
  */
 export function bandCheck({ side, price, priceScale = null, ref, scale, bandPct, decimals, why = null }) {
   if (bandPct == null) return { ok: true, checked: false, off: true, note: 'price band off' };
@@ -374,7 +374,7 @@ const digits = (v) => (/^\d+$/.test(String(v ?? '')) ? BigInt(v) : null);
 export const statePrice = (st) => digits(st?.price ?? st?.tpPrice);
 
 /**
- * The tip caps a planned order breaks (T-1): the tip goes to the executor that fills it, so a
+ * The tip caps a planned order breaks (finding T-1): the tip goes to the executor that fills it, so a
  * large one hands it the order's value. `o` is { kind, state } as the CLI prints it, `value` the
  * KAS it holds (a buy's escrow). Refused: a tip above `maxTipPct` % of the price, or above
  * `maxTip` sompi over the order (a sell's custody, a buy's escrow).

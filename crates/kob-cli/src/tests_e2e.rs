@@ -1099,14 +1099,14 @@ fn candidate_search() {
     assert!(decode_state(tpl, &[0u8; 3]).is_err());
     assert_eq!(decode_state(tpl, &placed.encode()).unwrap(), placed);
     assert!(encode_state(TemplateId::KobBid, &placed).is_err());
-    // The custody a state implies: the whole state its order pins, its class included (R8F3c-1); a bid holds none.
+    // The custody a state implies: the whole state its order pins, its class included (finding R8F3c-1); a bid holds none.
     let (st, _) = recover::custody_target(&placed, A1).unwrap().unwrap();
     assert_eq!((st.amount(), st.owner(), st.extension()), (10 * SCALE, A1, EXT));
     assert!(recover::custody_target(&bid_state, A2).unwrap().is_none());
 }
 
-/// R2A-1: a Collected pair sell's fill moves both `amountLeft` (by the A sold) and `bought` (by the
-/// B received, `tOut`, at least ceil(n x price / scale(A))). With the amount left as a hint, the
+/// A Collected pair sell's fill moves both `amountLeft` (by the A sold) and `bought` (by the
+/// B received, `tOut`, at least ceil(n x price / scale(A))) (finding R2A-1). With the amount left as a hint, the
 /// search reaches the state of one fill at the limit price and of a few fills with rounding.
 #[test]
 fn a_collected_pair_sells_search_moves_amount_left_and_bought_together() {
@@ -1252,7 +1252,7 @@ fn pair_orders_cancel_from_views_and_recover_with_two_custodies() {
     }
     let d = &c.disclosure;
     assert!(d.contains("the custody (10000 units of") && d.contains("the custody (2009 units of"), "{d}");
-    // A view without the prefund custody: both are found from the state at their scripts, and both return (R8F3c-1).
+    // A view without the prefund custody: both are found from the state at their scripts, and both return (finding R8F3c-1).
     let mut no_b = bv.clone();
     no_b["pair"] = json!({"custodies": [{"token": to_hex(&TOKEN), "utxo": no_b["custody"]["utxo"].clone()}]});
     let nb = prep(&o_cancel, &no_b, 1).ok().expect("built");
@@ -1423,7 +1423,7 @@ fn collected_cond_bid(maker: u8) -> kob_protocol::state::CondBidState {
     }
 }
 
-/// R3A-1: `kob recover --cancel` cancels, from a backup and the node alone, a Collected order that holds bought tokens:
+/// `kob recover --cancel` cancels, from a backup and the node alone, a Collected order that holds bought tokens (finding R3A-1):
 /// its bought-custody is looked up from the state and goes back to the maker in the cancel. A `KobBid` after one fill of
 /// 3 whole tokens, a buy-stop (`KobCondBid`) after its arming fill of 4 (`amountLeft`, `bought` and `armed` all move)
 /// and a pair sell after one fill of 4 whole A, each placed in mode 1; the latter two with `--amount-left`.
@@ -1529,7 +1529,7 @@ fn recover_cancels_collected_orders_with_their_bought_custody() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// R3A-2: a token-launch curve placed in its token's genesis (unbound) writes its token into its state at its first
+/// A token-launch curve placed in its token's genesis (unbound) writes its token into its state at its first
 /// fill. `kob recover` tries that bound state with the token the backup record names, finds the curve after a fill and
 /// cancels it.
 #[test]
@@ -1588,7 +1588,7 @@ fn recover_finds_an_unbound_curve_after_its_first_fill() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The class of a decoy (R8F3c-1).
+/// The class of a decoy (finding R8F3c-1).
 const DECOY: [u8; 32] = [0x99; 32];
 
 /// A decoy of A1's custody: the same amount owned by A1, of another extension commitment.
@@ -1603,8 +1603,8 @@ fn decoy_view(tag: u8) -> Value {
     t
 }
 
-/// R8F3c-1, R8F3c-4: the custody a cancel spends is what the order's state pins, found at its script on the node, never
-/// what the view names. A view whose custody is a decoy of another class (and which leaves the real custody out) cancels
+/// The custody a cancel spends is what the order's state pins, found at its script on the node, never
+/// what the view names (findings R8F3c-1, R8F3c-4). A view whose custody is a decoy of another class (and which leaves the real custody out) cancels
 /// with the real custody when the decoy does not exist, and is refused with "sweep first" when it does, since the decoy
 /// cannot leave in the same transaction and a cancel would lock it for ever. A recover file naming the decoy's class finds
 /// the real custody.
@@ -1680,7 +1680,7 @@ fn outpoint_str_of(txid: [u8; 32], index: u32) -> String {
     crate::common::outpoint_str(&txid, index)
 }
 
-/// R8F3-1: a covenant-spent input's KAS is the node's word, which no signature covers. A node that reports less on the
+/// A covenant-spent input's KAS is the node's word, which no signature covers. A node that reports less on the
 /// custody than the indexer's view would hide fee: the cancel is refused. The decoded transaction says how much KAS rests
 /// on the node's word.
 #[test]
@@ -1704,9 +1704,9 @@ fn a_node_that_underreports_an_unsigned_input_is_refused() {
     assert!(crate::trade::show::lines(&d, &units, &c.built.tx.id).iter().any(|l| l.contains("no signature of yours covers")));
 }
 
-/// R8FX-2: a cancel that would strand strays is refused by default; `--abandon-strays` builds it after naming each unit it
-/// leaves behind for ever. R8FX2-2: `kob sweep` never moves a unit of exactly the custody's state, a twin included, and says
-/// once that it stays with the order; the cancel takes it. A node that invents a twin cannot make the sweep take the custody.
+/// A cancel that would strand strays is refused by default; `--abandon-strays` builds it after naming each unit it
+/// leaves behind for ever. `kob sweep` never moves a unit of exactly the custody's state, a twin included, and says
+/// once that it stays with the order; the cancel takes it (finding R8FX2-2). A node that invents a twin cannot make the sweep take the custody.
 #[test]
 fn abandoning_strays_is_explicit_and_a_sweep_keeps_the_custody() {
     let f = fixture();
@@ -1739,7 +1739,7 @@ fn abandoning_strays_is_explicit_and_a_sweep_keeps_the_custody() {
     let c = prep(&opts(order::Op::Cancel, &url), &bare, 1).ok().expect("built");
     let spent: Vec<[u8; 32]> = c.built.tx.inputs.iter().map(|i| i.transaction_id).collect();
     assert!(spent.contains(&[0x1a; 32]) && spent.contains(&[0x12; 32]), "the cancel takes the custody and its twin: {spent:?}");
-    // R8FX2-2's hostile node: the view names no custody, and the node answers an invented unit first at the custody
+    // The hostile node (finding R8FX2-2): the view names no custody, and the node answers an invented unit first at the custody
     // script, then the real custody. The sweep still moves no unit of that state.
     let mut utxos = vec![token_node_utxo(P, TOKEN, 0x1b, 10 * SCALE, A1)];
     utxos.extend(f.utxos.iter().cloned());
@@ -1750,8 +1750,8 @@ fn abandoning_strays_is_explicit_and_a_sweep_keeps_the_custody() {
     assert!(reason.contains("stays with the order"), "{reason}");
 }
 
-/// R8FX2-3: an order whose custody the node shows nowhere is not cancelled by `kob recover --cancel`, and the refusal
-/// suggests no override (there is none: a custody that exists but is hidden would be locked for ever).
+/// An order whose custody the node shows nowhere is not cancelled by `kob recover --cancel`, and the refusal
+/// suggests no override (there is none: a custody that exists but is hidden would be locked for ever) (finding R8FX2-3).
 #[test]
 fn recover_does_not_cancel_an_order_whose_custody_the_node_does_not_show() {
     let f = fixture();
@@ -1780,7 +1780,7 @@ fn recover_does_not_cancel_an_order_whose_custody_the_node_does_not_show() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// R8FX2-6: the CLI's own decode checks the custody rules, independent of the builder: a cancel that ends the order without
+/// The CLI's own decode checks the custody rules, independent of the builder: a cancel that ends the order without
 /// exactly its custody, and a sweep that keeps the order alive but spends a unit of exactly its custody's state, are caught
 /// on the transaction itself; what the builders make passes.
 #[test]
@@ -1810,7 +1810,7 @@ fn the_decode_checks_the_custody_rules_of_the_transaction() {
     assert!(issues.iter().any(|m| m.contains("stays live")), "{issues:?}");
 }
 
-/// R9T-6: `kob recover --cancel` takes the custody twins within the token inputs of one transaction (8 for the 8/8
+/// `kob recover --cancel` takes the custody twins within the token inputs of one transaction (8 for the 8/8
 /// program, the custody included), as `kob cancel` does; with one twin more than that, the cancel still builds, passes
 /// the engine and says how many are left (`twins_left`), instead of failing for every cancel of the order.
 #[test]

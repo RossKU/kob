@@ -37,7 +37,7 @@ impl Out {
     }
 
     fn put(&mut self, line: &str) {
-        // the feed's text is the executor's: shown through the one sanitiser, as every print (R8F3c-2)
+        // the feed's text is the executor's: shown through the one sanitiser, as every print (finding R8F3c-2)
         let line = crate::text::clean_out(line);
         if writeln!(self.sink, "{line}").and_then(|_| self.sink.flush()).is_err() {
             self.broken = true;

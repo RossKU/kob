@@ -769,7 +769,7 @@ pub fn build_execute_intent(r: &ExecuteIntent, budgets: BudgetFn) -> Result<(Bui
             return invalid("an order appears twice in one execution");
         }
     }
-    // checked: the orders' numbers are counterparties' (R8F1c-3)
+    // checked: the orders' numbers are counterparties'
     fn total(mut v: impl Iterator<Item = i64>, what: &str) -> Result<i64> {
         v.try_fold(0i64, |a, x| a.checked_add(x)).ok_or_else(|| Error::Invalid(format!("{what} overflow")))
     }
@@ -1097,7 +1097,7 @@ pub const REFERENCE_FILLER: u64 = 20_000_000;
 /// router-capable KCC-20 program and fails if a build is heavier.
 pub fn execution_fee_mass_bound(asks: usize, program: TemplateId) -> u64 {
     let t = crate::artifacts::token_template(program);
-    // 8_700 since the R12 templates: the largest per-ask term measured is 7_946 (KasToToken_buy3, tests/intent_builders.rs)
+    // 8_700: the largest per-ask term measured is 7_946 (KasToToken_buy3, tests/intent_builders.rs)
     3_500 + asks as u64 * (8_700 + 2 * (t.prefix.len() + t.suffix.len()) as u64)
 }
 

@@ -179,7 +179,7 @@ fn load(path: &std::path::Path, n: usize) {
             29,
             30,
         ];
-        // a real ask a fill can take (R6C2a-2): 10 whole tokens at 1 KAS, its state, UTXO and exact custody
+        // a real ask a fill can take (finding R6C2a-2): 10 whole tokens at 1 KAS, its state, UTXO and exact custody
         let (hh, pre, suf) = crate::testkit::tok_fields(P8);
         let state = AnyState::KobAsk(kob_protocol::state::AskState {
             token_cov_id: T0,

@@ -614,7 +614,7 @@ pub async fn reconcile_open_orders<S: ChainSource>(
     // one lists and the other does not, or a successor only one lists, is a disagreement: both are
     // asked again, and while they still disagree nothing is closed or adopted and the cursor stays.
     // Keeping such an order would leave it open for good, because its spend lies before the new
-    // cursor (security review 2026-11-19 K-L1).
+    // cursor.
     let mut attempt = 0;
     let (utxos, cross) = loop {
         let utxos = fetch_utxos(source, &addrs).await?;

@@ -61,7 +61,7 @@ pub struct Decoded {
     pub foreign_signatures: usize,
     /// Inputs that no signature of yours covers (covenant-spent custodies, strays, the orders it
     /// fills), and the KAS they hold as the node reports it. A signature commits to its own input's
-    /// amount only, so the fee shown holds as far as the node reports these truly (R8F3-1).
+    /// amount only, so the fee shown holds as far as the node reports these truly.
     pub unsigned_inputs: usize,
     pub unsigned_kas: i128,
 }
@@ -193,7 +193,7 @@ pub fn decode(built: &BuiltTx, me: &[u8; 32], units: &Units) -> Decoded {
         d.outputs.push(line);
     }
     // The price each placed or amended plain order trades at, from its recorded state: a fixed price, or an auction
-    // with its start and its limit, never the `price` field alone (R9FC2-1).
+    // with its start and its limit, never the `price` field alone (finding R9FC2-1).
     let placed =
         kob_protocol::payload::recover_orders(&built.tx).map(|v| v.into_iter().map(|r| (r.output, r.order)).collect::<Vec<_>>());
     let amended = kob_protocol::payload::recover_amends_planned(&built.tx, &built.plans)
@@ -207,7 +207,7 @@ pub fn decode(built: &BuiltTx, me: &[u8; 32], units: &Units) -> Decoded {
     d
 }
 
-/// How a plain order prices (R9FC2-1): `trades at P (fixed)`, or an auction from its start to its limit.
+/// How a plain order prices (finding R9FC2-1): `trades at P (fixed)`, or an auction from its start to its limit.
 fn price_text(s: &kob_protocol::state::AnyState, units: &Units) -> Option<String> {
     use kob_protocol::state::AnyState;
     let (x_price, slope, end, step, from, interval, scale, cov) = match s {
@@ -287,7 +287,7 @@ pub fn json_of(d: &Decoded, built: &BuiltTx) -> Value {
     v
 }
 
-/// The custody rules a decoded transaction must keep, the CLI's second line after the builder (R8FX2-6).
+/// The custody rules a decoded transaction must keep, the CLI's second line after the builder.
 ///
 /// It reads only the transaction and its signing plan. For every order the transaction spends
 /// through its maker's `cancel` entry (the one entry no covenant rule guards beyond the signature):
@@ -351,18 +351,18 @@ pub fn custody_issues(built: &BuiltTx) -> Vec<String> {
                 continue;
             }
         };
-        // continued only by an output bound to the id from this very input, and not a genesis on chain (R9FB2-1)
+        // continued only by an output bound to the id from this very input, and not a genesis on chain (finding R9FB2-1)
         let continues = built.tx.outputs.iter().enumerate().any(|(k, o)| {
             o.covenant.as_ref().is_some_and(|c| c.covenant_id == cov && c.authorizing_input as usize == i)
                 && kob_protocol::payload::check_continues(&built.tx, k, cov).is_ok()
         });
         if continues {
             for h in &held {
-                // the covenant's comparison, the borrow guard of a sell custody ignored (R9FA-1)
+                // the covenant's comparison, the borrow guard of a sell custody ignored
                 if !owned.iter().any(|t| covenant_accepts_as(h, t)) {
                     continue;
                 }
-                // a claim moves the bought-custody, and only with a continuation that holds none (R9FC-4)
+                // a claim moves the bought-custody, and only with a continuation that holds none
                 let claimed = h.bought
                     && state.with_bought(0).is_some_and(|after| {
                         let spk = spk_to_string(&after.spk());

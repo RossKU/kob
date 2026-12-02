@@ -77,7 +77,7 @@ for (const name of LOCKS) {
   const t = templateOf(name, `contracts/artifacts/${name}.json`);
   if (!locks.some((l) => l.hash === t.hash)) locks.push(t);
 }
-// Withdrawn lock templates (audit 2026-11-24 R6T-5): templates a committed record listed but no
+// Withdrawn lock templates: templates a committed record listed but no
 // build ever issued (a re-pin committed on a branch and dropped before any deployment). The history
 // check below takes them as accounted for. They are entered by hand in the committed record, each
 // with why, and carried over like `locks`; an entry may never name a template that is in `locks`
@@ -92,14 +92,14 @@ const withdrawn = (fs.existsSync(recordFile) ? JSON.parse(readLf(recordFile)).wi
   return { name: w.name, hash: w.hash, why: w.why };
 });
 // An entry rests on the operator's word alone: every build says each one aloud, so a review of the
-// build log sees it (R7T-4).
+// build log sees it.
 for (const w of withdrawn) {
   console.error(`build-deploy: WITHDRAWN lock template ${w.name} ${w.hash} (${recordFile} withdrawn_locks, on the operator's word that no build issued it): ${w.why}`);
 }
 // A hand edit that deletes an entry would pass the checks above: every lock template any committed
-// record of this network listed must still be listed (audit 2026-11-23 R2A-3). The check needs the
+// record of this network listed must still be listed. The check needs the
 // whole history of the record: a shallow clone (actions/checkout's default, depth 1) holds only the
-// record itself, and the check would compare it with itself (audit 2026-11-24 R3F-5). So a shallow
+// record itself, and the check would compare it with itself. So a shallow
 // clone or a git error fails; KOB_DEPLOY_NO_HISTORY=1 skips the check and says so (a tree without
 // history, e.g. an archive, or a CI job whose commit job contracts of ci.yml checks with full history).
 if (process.env.KOB_DEPLOY_NO_HISTORY === '1') {
@@ -115,10 +115,10 @@ if (process.env.KOB_DEPLOY_NO_HISTORY === '1') {
   if (git('git rev-parse --is-shallow-repository').trim() !== 'false') {
     die(`the lock-history check needs the full history of ${recordFile}, and this clone is shallow: git fetch --unshallow (actions/checkout: fetch-depth: 0)`);
   }
-  // No diff filter: without a diff format git log selects no commit by one (audit 2026-11-24
-  // R4F-1). A commit that deleted the record has no copy of it to read, so it is skipped.
+  // No diff filter: without a diff format git log selects no commit by one.
+  // A commit that deleted the record has no copy of it to read, so it is skipped.
   // --full-history: by default git follows only the parent a merge is TREESAME to, so a merge that
-  // took a branch's copy hides every commit behind its other parent (audit 2026-11-24 R5F-1). With it
+  // took a branch's copy hides every commit behind its other parent. With it
   // every commit that changed the record on any path into HEAD is read, whatever the merge direction;
   // --first-parent would depend on it. A lock dropped on a branch before its merge then refuses too.
   const commits = git(`git log --full-history --format=%h -- ${recordFile}`).split('\n').filter(Boolean);

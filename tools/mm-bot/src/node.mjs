@@ -1,5 +1,5 @@
-// The bot key's plain KAS outputs, read from the node over JSON wRPC (R3T-3: the proof that a
-// fill paid the bot). No `kob` command lists them with their transaction ids, so this is the one
+// The bot key's plain KAS outputs, read from the node over JSON wRPC (the proof that a
+// fill paid the bot; finding R3T-3). No `kob` command lists them with their transaction ids, so this is the one
 // call the bot makes to the node itself: getUtxosByAddresses for its own address.
 
 /** Whether `url` is a JSON wRPC endpoint (not Borsh, not the CLI's resolver default). */

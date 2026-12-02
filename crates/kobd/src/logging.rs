@@ -135,7 +135,7 @@ pub fn attach_file(opts: LogOptions) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The attached log file, if any (the start check covers it, R4D-I2).
+/// The attached log file, if any (the start check covers it).
 pub fn attached_file() -> Option<PathBuf> {
     FILE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| f.opts.file.clone())
 }

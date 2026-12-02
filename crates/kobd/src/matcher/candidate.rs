@@ -929,7 +929,7 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                         cov_mass(on_d),
                         |_| 0,
                         |n| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_sub(carrier))),
-                        // the ending fill's refund split, as a plain bid's (R9C2a-I2)
+                        // the ending fill's refund split, as a plain bid's
                         |n| left(n).map_or(MASS_NONE, |l| closing_mass(on_d, l.saturating_sub(carrier))),
                     ))
                 };
@@ -1365,7 +1365,7 @@ pub fn operator_mass() -> u128 {
 }
 
 /// The storage mass of the outputs a bid's ending fill makes for the maker (`KobBid`, `KobCondBid` and their KRON forms),
-/// by the contracts' refund split as the builder applies it (`kob_protocol::build` `delivery_value`, R9C2a-1): the
+/// by the contracts' refund split as the builder applies it (`kob_protocol::build` `delivery_value`, finding R9C2a-1): the
 /// delivery holds its own KAS `on_d` (the delivery carrier, or a bought-custody's KAS), and what the escrow keeps beyond
 /// the carrier, `rem`, goes back to the maker as a plain output of its own when it is at least `REFUND_MIN` (1 KAS);
 /// a smaller `rem` rides on the delivery.
@@ -1402,7 +1402,7 @@ pub fn curve_pay_floor(v: i64, cust: i64) -> Option<i64> {
 ///
 /// See `docs/spec/matcher.md` §2.2. KIP-9 bounds the transaction as a whole: the sum over its outputs of `C p² / value`,
 /// less a credit for its inputs ([`plain_mass`], [`cov_mass`]). A single 0.02 KAS payout takes the whole limit by itself,
-/// so checking each output against its own minimum admits fills the builder refuses (R8 book-rule property). The sum is
+/// so checking each output against its own minimum admits fills the builder refuses (the book-rule property). The sum is
 /// taken here, with the operator's own outputs ([`operator_mass`]) and no input credit: a fill this allows is within the
 /// limit, one it refuses may be just inside it.
 ///
@@ -1544,7 +1544,7 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let spend = |n: i64| b.spend_at(n, quote);
             let used = |n: i64| b.used(n);
             // An ending fill: what the escrow keeps beyond the carrier goes back to the maker as a refund of its own when
-            // it is at least `REFUND_MIN`, and D keeps only its own KAS; else it rides on D (R9C2a-1).
+            // it is at least `REFUND_MIN`, and D keeps only its own KAS; else it rides on D (finding R9C2a-1).
             let closing = |n: i64| spend(n).map_or(MASS_NONE, |sp| closing_mass(on_d, v.saturating_sub(sp).saturating_sub(carrier)));
             if b.tif != TIF_GTC {
                 // An IOC or FOK bid never continues. Every fill delivers what its escrow keeps.

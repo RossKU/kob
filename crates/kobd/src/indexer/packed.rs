@@ -459,7 +459,7 @@ pub fn register(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function("kob_ustate", 2, flags, |ctx| {
         let Some(stored) = blob_arg(ctx, 0)? else { return Ok(Value::Null) };
         // stored bytes that do not unpack are an unknown state (NULL), never an error out of the statement: a read or a
-        // commit must not fail on them (R8)
+        // commit must not fail on them
         Ok(unpack(stored, blob_arg(ctx, 1)?).map_or(Value::Null, |v| blob_value(v.into_owned())))
     })?;
     conn.create_scalar_function("kob_hpack", 5, flags, |ctx| {
@@ -504,7 +504,7 @@ pub fn register(conn: &Connection) -> rusqlite::Result<()> {
         ValueRef::Null => Ok(Value::Null),
         ValueRef::Text(t) => Ok(Value::Text(String::from_utf8_lossy(t).into_owned())),
         ValueRef::Blob(b) => {
-            // a detail that does not unpack reads as NULL (R8)
+            // a detail that does not unpack reads as NULL
             Ok(zunpack(b, &[]).ok().and_then(|span| String::from_utf8(span.into_owned()).ok()).map_or(Value::Null, Value::Text))
         }
         other => Err(rusqlite::Error::InvalidFunctionParameterType(0, other.data_type())),
@@ -623,7 +623,7 @@ mod tests {
         let none: Option<Vec<u8>> = conn.query_row("SELECT kob_pack(NULL, NULL)", [], |r| r.get(0)).unwrap();
         assert_eq!(none, None);
         // A delta whose base is NULL, or bytes of an unknown mode, are an unknown state (NULL), never a wrong answer and never
-        // an error that would fail the statement (R8).
+        // an error that would fail the statement.
         let none: Option<Vec<u8>> = conn.query_row("SELECT kob_ustate(?1, NULL)", [&packed[..]], |r| r.get(0)).unwrap();
         assert_eq!(none, None);
         let mut junk = packed.clone();
@@ -647,7 +647,7 @@ mod dict_tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    /// The hash of the frozen dictionaries, pinned here by hand (R3F-6). The generator rewrites
+    /// The hash of the frozen dictionaries, pinned here by hand. The generator rewrites
     /// `packed_dicts::FROZEN_SHA256` with the file it writes, so that one cannot catch an
     /// overwrite; this one changes only by an edit of this file, when dictionaries are appended.
     const FROZEN_DICTIONARIES_SHA256: &str = "6b08de1f23abbe705b4c127116d39c0e614eb5909e91ac6844c617493aab2e9d";

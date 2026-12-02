@@ -18,8 +18,8 @@
 //! # Against one person voting as many
 //!
 //! 1. **History.** The voting address must have KOB history in the store at least
-//!    `min_history_secs` old (default 7 days) and older than the token it votes on (founder
-//!    decision 2026-11-23): an order it placed, or a token output it held, before the token's
+//!    `min_history_secs` old (default 7 days) and older than the token it votes on:
+//!    an order it placed, or a token output it held, before the token's
 //!    creation (its KCC-23 genesis, else the first of its outputs or orders the store holds). The
 //!    read API never asks the node, so the rule reads the store: a few index seeks.
 //! 2. **Work.** Each vote carries a nonce whose SHA-256 over (network, token, address, day,
@@ -300,7 +300,7 @@ pub fn held_since_daa(conn: &Connection, id: &Hash32, key: &[u8; 32]) -> DbResul
     };
     let (Some(owner), Some(token)) = (ids(&key[..])?, ids(&id.0[..])?) else { return Ok(None) };
     // The newest `HELD_READ_MAX` holdings of the owner, of any token, in the owner's index: the
-    // rows read are bounded, not only the rows returned (R3C1-L4). An owner with more holdings of
+    // rows read are bounded, not only the rows returned. An owner with more holdings of
     // other tokens since only looks younger, the strict side.
     let rows: Vec<(i64, i64, Option<i64>)> = conn
         .prepare_cached(
@@ -673,7 +673,7 @@ impl LogoVotes {
             return Ok(Accepted { cast: Cast::Unchanged, up, down });
         }
         // The interval and the limits first: they cost a seek or nothing, the history reads up to
-        // a few thousand rows (R3C1-L4).
+        // a few thousand rows.
         let interval_ms = i64::try_from(self.cfg.interval_secs).unwrap_or(i64::MAX / 2).saturating_mul(1000);
         if let Some(last) = last_vote_ms(&conn, &key)? {
             let wait = last.saturating_add(interval_ms) - now;
@@ -687,7 +687,7 @@ impl LogoVotes {
             .unwrap_or_else(|e| e.into_inner())
             .check(ip, now, self.cfg.per_client_per_hour, self.cfg.max_per_day)
             .map_err(VoteError::Limited)?;
-        // The history rule (founder decisions 2026-11-23, audit C-M3, R2C-M3): the address's
+        // The history rule (findings C-M3, R2C-M3): the address's
         // first KOB history is at least `min_history_secs` old (default 7 days) AND older than the
         // token, so keys made for a vote, or after the token they vote on, do not count. Or it has
         // held this token without a break for as long, so holders can defend their own token's
@@ -977,8 +977,8 @@ mod tests {
         assert_eq!(a, Accepted { cast: Cast::Counted, up: 1, down: 0 });
     }
 
-    /// Founder decision 2026-11-23 (audit C-M3): a vote counts only from an address whose first history is at least 7
-    /// days old AND older than the token. Fresh dust sent to new keys, or keys whose first output came after the token
+    /// A vote counts only from an address whose first history is at least 7
+    /// days old AND older than the token (finding C-M3). Fresh dust sent to new keys, or keys whose first output came after the token
     /// was created, do not vote however old they are; an old address does.
     #[test]
     fn only_an_address_older_than_the_token_and_seven_days_votes() {
@@ -1007,8 +1007,8 @@ mod tests {
         assert_eq!(token_created_daa(&c, &Hash32([0x55; 32])).unwrap(), None);
     }
 
-    /// Founder decision 2026-11-23 (R2C-M3): an address younger than the token may still vote on its logo when it has
-    /// held the token without a break for 7 days. Dust received today does not count, nor do tokens bought back
+    /// An address younger than the token may still vote on its logo when it has
+    /// held the token without a break for 7 days (finding R2C-M3). Dust received today does not count, nor do tokens bought back
     /// yesterday after selling everything; a merge into a new output does not restart the clock.
     #[test]
     fn a_seven_day_holder_of_the_token_votes_on_its_logo() {
@@ -1110,7 +1110,7 @@ mod tests {
         assert_eq!(rows, 3);
     }
 
-    /// R3C1-L4: the limits run before the history reads, and a vote refused for want of history counts against the
+    /// The limits run before the history reads, and a vote refused for want of history counts against the
     /// client's hour (never against the day of everyone else), so a client cannot have the history read without end.
     #[test]
     fn votes_without_history_use_the_clients_hour_and_the_limit_comes_first() {
@@ -1126,7 +1126,7 @@ mod tests {
         }
     }
 
-    /// R3C1-L4: the holder check reads at most `HELD_READ_MAX` holdings of the owner, however many it has of other
+    /// The holder check reads at most `HELD_READ_MAX` holdings of the owner, however many it has of other
     /// tokens; a line older than them only looks younger (the strict side).
     #[test]
     fn the_holder_check_reads_a_bounded_number_of_rows() {

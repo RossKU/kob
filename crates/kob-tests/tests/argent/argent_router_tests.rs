@@ -1396,7 +1396,7 @@ fn token_cancel(f: &Fx, swap: bool, signer: &Keypair, tokens_to: Option<&[u8; 32
     Scn { lock: 0, name: name.into(), inputs, outputs }
 }
 
-/// C5 X-1: the cancel of a token intent must spend the locked tokens (input j + 1). Without them the cancel would end the
+/// The cancel of a token intent must spend the locked tokens (input j + 1). Without them the cancel would end the
 /// intent covenant and the tokens (owned by its id) could never move again; the router refuses it even signed by the
 /// payer. Where the tokens go is the payer's signed choice; a thief's signature fails.
 #[test]
@@ -1525,7 +1525,7 @@ fn router_deadline_expire_and_cancel() {
         out(CARRIER, t.spk(HELD, &payer, SCHEME_P2PK), Some((0, TOKEN_A))),
     ];
     run_bad(t, &s, 1);
-    // negative (C5 X-6): the expirer keeps at most EXPIRE_MAX_FEE in all, so the lock carrier comes back whole
+    // negative: the expirer keeps at most EXPIRE_MAX_FEE in all, so the lock carrier comes back whole
     for swap in [false, true] {
         let mut s = expire_tokens(&f, swap, at, "N-E13 token intent expiry: the expirer keeps four fifths of the lock carrier");
         s.outputs[1] = out(CARRIER / 5, t.spk(HELD, &payer, SCHEME_P2PK), Some((1, TOKEN_A)));

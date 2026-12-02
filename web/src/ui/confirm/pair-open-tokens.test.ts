@@ -64,7 +64,7 @@ describe('a pair of open-list tokens is decoded against the registry plus both',
     expect(codes(s.warnings)).not.toContain('token-unlisted');
     const id = openTokenIdentity(s, registry);
     expect(id.rows.map((r) => r.id).filter((x) => x.startsWith('ext-')).sort()).toEqual([`ext-${A}`, `ext-${B}`].sort());
-    // each unit that is the indexer's market scale is said so (R9FB3-2)
+    // each unit that is the indexer's market scale is said so
     expect(id.rows.map((r) => r.id).filter((x) => x.startsWith('scale-')).sort()).toEqual([`scale-${A}`, `scale-${B}`].sort());
     expect(id.blocking).toEqual([]);
   });

@@ -100,7 +100,7 @@ async fn a_resting_ask_of_an_unpinned_template_leaves_every_book_list_and_count(
 ///
 /// Both what an older build stored change: the template the order is recorded under, and the
 /// script of its UTXO, which that template's script hashed to. The indexer reads a spend of a
-/// tracked output against the stored script (K-H1), so a retired cancel only matches it.
+/// tracked output against the stored script (finding K-H1), so a retired cancel only matches it.
 fn record_under(c: &Ctx, cov: &Hash32, r: &kob_protocol::retired::RetiredTemplate, s: &AnyState) {
     let spk = kobd::script::p2sh_spk(&r.redeem(&r.encode_state(s).unwrap()).unwrap());
     let g = c.hs.ingest.lock().unwrap();

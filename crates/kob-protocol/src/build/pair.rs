@@ -1899,7 +1899,7 @@ pub(crate) fn update_plan_pair(
                 (CondPairState { armed: 1, ..s.clone() }, 0, "arm", 0)
             } else {
                 let k = s.trail_k(ev).ok_or_else(|| Error::Invalid("the evidence justifies no trailing step".into()))?;
-                // checked: a counterparty's numbers (R8F1c-3)
+                // checked: a counterparty's numbers
                 let d = k.checked_mul(s.trail_step);
                 let stop =
                     if s.is_ask() { d.and_then(|d| s.stop_price.checked_add(d)) } else { d.and_then(|d| s.stop_price.checked_sub(d)) }

@@ -127,7 +127,7 @@ struct Confirmed {
     min_fill: i64,
     scale: i64,
     /// The price the order trades at now (`price_at` of its confirmed state at the clock), not the
-    /// start of its schedule (R9FC2-2).
+    /// start of its schedule.
     now: i64,
     /// A curve's levels left: table index, price, base units.
     levels: Option<Vec<(usize, i64, i64)>>,
@@ -243,7 +243,7 @@ fn judge(
     let cap = if price > 0 { (node_order.amount as i128 * s.scale() as i128 / price as i128).min(i64::MAX as i128) as i64 } else { 0 };
     let amount = custody.unwrap_or_else(|| i64_of(row.get("amount_left")).unwrap_or(1).min(cap));
     // An auction (crossing limit, Dutch, rising bid, TWAP / DCA slice) trades at its price now: the level is that
-    // price, from the confirmed state at the clock (R9FC2-2). The row's `price` is checked above only as identity.
+    // price, from the confirmed state at the clock. The row's `price` is checked above only as identity.
     let u = node_order.daa.min(i64::MAX as u64) as i64;
     let now = match s {
         AnyState::KobAsk(x) | AnyState::KobAskKron(x) => x.price_at(daa, u).ok_or("changed")?,

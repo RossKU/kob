@@ -68,7 +68,7 @@ every 2 min while idle; accepted blocks on stdout.
 
 ## GPU backend
 
-`kernels/kheavyhash.cl` (OpenCL C 1.2) is the founder's earlier TN12 GPU-miner kernel (it mined verified TN12 blocks on an Adreno 750),
+`kernels/kheavyhash.cl` (OpenCL C 1.2) is the maintainer's earlier TN12 GPU-miner kernel (it mined verified TN12 blocks on an Adreno 750),
 kept with small changes listed in its header (shared per-nonce function, atomic result slots, a test kernel). The host computes
 everything consensus-specific with rusty-kaspa: the pre-PoW hash (`hash_override_nonce_time`), the matrix (`Matrix::generate`, read
 from `kaspa_pow`), the target (`Uint256::from_compact_target_bits`) and the cSHAKE256 initial states (copies of the private

@@ -1,4 +1,4 @@
-// payInvoiceWithIntent keeps the payer able to cancel (X-2): the intent handle is persisted BEFORE the facilitator is
+// payInvoiceWithIntent keeps the payer able to cancel: the intent handle is persisted BEFORE the facilitator is
 // called, and a failed submission carries the signed payment on the thrown error. Fake wasm and fake invoice client, no
 // network, no real wasm.
 

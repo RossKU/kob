@@ -1,4 +1,4 @@
-/* The landing page (LandingPage.tsx): the founder's approved design (prototype E). Everything is scoped under `.lp` and prefixed `lp-`, so the app's
+/* The landing page (LandingPage.tsx): the approved design (prototype E). Everything is scoped under `.lp` and prefixed `lp-`, so the app's
    global rules (h1, p, a, .brand, .nav ...) neither reach in nor are touched. Its own palette: dark by default, light when the app's theme is light
    (`data-theme` on <html>, the header toggle). System fonts only (font-src 'self': no web fonts are loaded). The header and the footer are the app's
    (Frame.tsx, styles.css "frame"), outside `.lp`; the content uses the frame's column, so the hero starts under the logo. The app's theme
@@ -64,7 +64,7 @@ body.lp-body { background: #070707; overflow-x: hidden; }
 
 /* hero */
 /* a landscape screen: the hero fills the first screen below the header (capped on a very tall monitor) with the text at its foot; the foot stands 136 px above
-   the fold (review L-11: the buttons were on the fold at 1440x900, with ~150 px of empty hero above the eyebrow), so the buttons are plainly in the first screen */
+   the fold (the buttons were on the fold at 1440x900, with ~150 px of empty hero above the eyebrow), so the buttons are plainly in the first screen */
 .lp-hero {
   position: relative; min-height: min(calc(100vh - var(--frame-h, 56px)), 1100px); min-height: min(calc(100svh - var(--frame-h, 56px)), 1100px);
   display: flex; flex-direction: column; justify-content: flex-end; padding: 48px 0 136px;

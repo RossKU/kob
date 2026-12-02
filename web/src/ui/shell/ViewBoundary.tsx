@@ -36,7 +36,7 @@ export class ViewBoundary extends Component<{ children?: ComponentChildren; rese
           data-testid="view-crashed"
           actions={<Button small onClick={() => this.setState({ error: null })}>{t('common.retry')}</Button>}
         >
-          {/* the sentence first, the error's own text behind "Details" (review L-08) */}
+          {/* the sentence first, the error's own text behind "Details" */}
           <span>{t('shell.view.error')}</span>
           <RawDetails text={this.state.error.message} />
         </Banner>

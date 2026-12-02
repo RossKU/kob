@@ -54,7 +54,7 @@ fn candles_keep_every_fill_beyond_the_row_cap_and_stats_say_when_they_were_cut()
     assert_eq!(one.items.len(), 1, "one candle, the newest");
     assert_eq!(one.items[0].t, newest_ts.div_euclid(60_000) * 60_000);
     // without the candle aggregates (a lean store, or rows not built yet) a chart reads at most the newest
-    // `CANDLE_SCAN_ROWS_MAX` fills of its window and says so (R6C2b-1)
+    // `CANDLE_SCAN_ROWS_MAX` fills of its window and says so (finding R6C2b-1)
     for (name, iv) in [("1h", 3_600_000i64), ("1d", 86_400_000)] {
         let cut = market::candles(&conn, &tok, Some(3), name, iv, None, None, 1500).unwrap();
         assert!(cut.truncated, "{name}: the fills beyond the cap are left out and said to be");

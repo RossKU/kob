@@ -170,7 +170,7 @@ function planLegs(env: PlanEnv, log: IssueLog, intent: LegsIntent, tip: bigint, 
   const expected = hasTp ? (hasStop ? null : tp) : legs.stopPrice;
   const worst = hasTp && hasStop ? (sell ? minBigOf(tp!, stopWorst!) : maxBigOf(tp!, stopWorst!)) : limitPrice;
   // What the order receives at least (pays at most) is at its worst price: with both legs that is
-  // the worse of the take-profit and the stop's worst fill, since it may end by its stop (R8F4-3).
+  // the worse of the take-profit and the stop's worst fill, since it may end by its stop (finding R8F4-3).
   const allInLimit = sell ? worst - tip : worst + tip;
   const allInTotal = sell ? env.kob.condAskProceeds(order, amount, worst) : env.kob.condBidSpend(order, amount, worst);
 

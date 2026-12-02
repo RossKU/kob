@@ -142,7 +142,7 @@ export function filterRows<R extends TokenRow>(o: FilterInput<R>): R[] {
 
 /**
  * How often, at most, the market list reads the wallet's holdings again as the standalone book
- * moves (R4B-L2). The book's version moves once or twice a block, and other people's orders do not
+ * moves. The book's version moves once or twice a block, and other people's orders do not
  * move the wallet's holdings. Each read is one node `getUtxosByAddresses`.
  */
 export const STANDALONE_HOLDINGS_MS = 30_000;
@@ -160,7 +160,7 @@ export function throttledKey<T>(shown: { key: T; at: number }, key: T, now: numb
 /**
  * What the token page's holding check tells the logo gate: held (gated) when any check found the
  * token, not held when every check answered without it, and nothing yet (the logo waits) when the
- * order check failed and nothing else found it (R4B-I1). A failed check never reads as "no order".
+ * order check failed and nothing else found it. A failed check never reads as "no order".
  */
 export function holdingVerdict(holds: boolean, inOrders: boolean | null, inRecords: boolean): boolean | null {
   if (holds || inOrders === true || inRecords) return true;

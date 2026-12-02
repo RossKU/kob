@@ -68,17 +68,17 @@ impl Miner {
 /// A node of the shared chain, honest unless told otherwise.
 struct Node {
     miner: Arc<Miner>,
-    /// Answers every VSPC request with nothing new (R5C1-M1).
+    /// Answers every VSPC request with nothing new (finding R5C1-M1).
     empty: AtomicBool,
-    /// Claims its sink and its virtual DAA score just past the cursor it was last asked from (R5C1-M1: "nothing more
+    /// Claims its sink and its virtual DAA score just past the cursor it was last asked from (finding R5C1-M1: "nothing more
     /// follows").
     hides: AtomicBool,
     last_start: AtomicU64,
-    /// Its `getBlock` takes this long, in ms (R5C1-M1: past the lead check's 5 s).
+    /// Its `getBlock` takes this long, in ms (past the lead check's 5 s; finding R5C1-M1).
     block_delay_ms: AtomicU64,
-    /// Serves only the chain blocks stamped at least this long ago, in ms: a lag held level (R5C1-M2, a drip).
+    /// Serves only the chain blocks stamped at least this long ago, in ms: a lag held level (a drip; finding R5C1-M2).
     hold_ms: Mutex<Option<u64>>,
-    /// Stamps every header it serves with the time now (R5C1-L2).
+    /// Stamps every header it serves with the time now.
     stamps_now: AtomicBool,
     /// Claims a sink and a virtual DAA score this far ahead, and this many made-up chain blocks past its real chain.
     claims_ahead: AtomicU64,
@@ -279,10 +279,10 @@ impl Run {
     }
 }
 
-/// R5C1-M1: from an old cursor (11 minutes) the authority answers every request with nothing new, understates its sink
+/// From an old cursor (11 minutes) the authority answers every request with nothing new, understates its sink
 /// and virtual DAA score (nothing more follows) and lets every `getBlock` take 6 s (past the lead check's timeout), while
 /// the honest cross-checking node reports the chain past the cursor: 200 chain blocks and more (the lead check runs), or
-/// fewer than 100 (it does not). Before, an idle answer from an old cursor blamed no node unless the authority itself
+/// fewer than 100 (it does not) (finding R5C1-M1). Before, an idle answer from an old cursor blamed no node unless the authority itself
 /// claimed more or the lead check showed a block, so the index stood still for good. Now it is handed over within one
 /// period plus the tolerance after its first answer.
 #[tokio::test]
@@ -308,9 +308,9 @@ async fn an_authority_that_answers_nothing_new_from_an_old_cursor_is_handed_over
     }
 }
 
-/// R5C1-M2: the store starts (a restart, a handover) with a cursor 40 minutes old, and the authority serves the chain at
+/// The store starts (a restart, a handover) with a cursor 40 minutes old, and the authority serves the chain at
 /// the rate of real time from there, so the lag stays level at 40 minutes (both mock nodes serve that chain here; the
-/// other one is only there to take over). Before, the rule only forbade the lag to grow
+/// other one is only there to take over) (finding R5C1-M2). Before, the rule only forbade the lag to grow
 /// above the least it reached since this authority leads, which a level lag never does: no handover at any lag. Now the
 /// lag must fall by half a period within each period, so it is handed over after one.
 #[tokio::test]
@@ -344,7 +344,7 @@ async fn a_drip_that_holds_the_lag_above_the_tolerance_is_handed_over() {
     assert!(took.is_some(), "never handed over; health {:?}", r.health.snapshot());
 }
 
-/// R5C1-L2: with chain proofs off (`chain_proof: None` here), the authority holds the chain 40 minutes behind and stamps
+/// With chain proofs off (`chain_proof: None` here), the authority holds the chain 40 minutes behind and stamps
 /// every header it serves with the time now. Before, the follower took the cursor's time from the last header as the
 /// node sent it: every cursor fresh, every answer progress. Now a header counts only when it hashes to its block, so the
 /// time is unknown, which is not keeping up: handed over after one period.
@@ -361,9 +361,9 @@ async fn an_authority_that_stamps_its_headers_now_with_chain_proofs_off_is_hande
     assert!(took.is_some(), "never handed over; health {:?}", r.health.snapshot());
 }
 
-/// R4C1-M2 stays closed: a hostile cross-checking node that claims a sink and a virtual DAA score far ahead and reports
+/// A hostile cross-checking node that claims a sink and a virtual DAA score far ahead and reports
 /// made-up chain blocks past the real chain never costs an honest authority at the tip its role, over many periods. Its
-/// claims do not enter the rule at all.
+/// claims do not enter the rule at all (finding R4C1-M2 stays closed).
 #[tokio::test]
 async fn a_cross_checking_node_that_claims_more_chain_never_deposes_an_honest_authority() {
     let _g = serial().await;

@@ -173,7 +173,7 @@ for (const vp of VIEWPORTS) {
       await expect(note.getByTestId('token-bridge-guardian')).toHaveAttribute('data-value', '3c4c0ef3d985fb93ebdb30c5dd8ff8d6ffffa1e411565a21cc33aa2365a89566');
       await expect(note.getByTestId('token-bridge-covenant')).toHaveCount(0);
       // A bridge's minter mints what whoever controls the bridge decides: High risk, and the mint
-      // reason says it is a bridge minter (audit 2026-11-23 A3-1).
+      // reason says it is a bridge minter (finding A3-1).
       await expect(page.getByTestId('status-fact-mint_allowance')).toHaveCount(0); // said as the High risk reason
       await expect(header.getByTestId('badge-high-risk')).toHaveAttribute('data-reasons', 'mint_unbounded');
       await expect(page.getByTestId('token-status-details')).toContainText('this token a bridge minter');

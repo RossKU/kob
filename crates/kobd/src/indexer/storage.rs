@@ -928,7 +928,7 @@ fn build(cfg: &IndexerConfig, old: &Path, new: &Path, from_schema: i64, rep: &mu
     db::backfill_activity(&conn)?;
     db::backfill_executor_txs(&conn)?;
     db::backfill_all_time(&conn)?;
-    // the actor counts of all time (R8C2b-4), as the writer keeps them
+    // the actor counts of all time, as the writer keeps them
     db::ensure_actor_counts(&conn)?;
     check_activity(&conn)?;
     // The counters the old store kept, against the ones counted from the rows.
@@ -1188,7 +1188,7 @@ fn compact(cfg: &IndexerConfig, old: &Path, new: &Path, rep: &mut Report, say: &
     say("verify:");
     verify_compact(&conn, &tables, say)?;
     rep.steps.push(("verify", t.elapsed()));
-    // The live books and the holding auto locks are derived (R4C2-2, R4C2-6): the copy was made without their triggers, so
+    // The live books and the holding auto locks are derived (finding R4C2-2): the copy was made without their triggers, so
     // they are filled again when the check below opens the store (`db::backfill_book_live`, `db::backfill_auto_live`).
     conn.execute_batch(
         "DELETE FROM main.book_live; DELETE FROM main.pair_live; DELETE FROM main.kcc23_auto_live; \
@@ -1470,7 +1470,7 @@ fn swap(path: &Path, new: &Path) -> DbResult<PathBuf> {
 
 /// `new` takes the place of `path`. The old file, with its `-wal` and `-shm`, is kept as `suffix`.
 ///
-/// Crash-safe (R3C2-3): the old store's write-ahead log is checkpointed into it first and must be
+/// Crash-safe: the old store's write-ahead log is checkpointed into it first and must be
 /// empty, so no log of the old store can sit beside a missing or new file. The new file is synced
 /// before it takes the place, and the directory after each rename (`fsync` on Unix; on Windows
 /// `sync_all` is `FlushFileBuffers` and a directory cannot be synced, NTFS journals the renames). A
@@ -1478,7 +1478,7 @@ fn swap(path: &Path, new: &Path) -> DbResult<PathBuf> {
 fn swap_as(path: &Path, new: &Path, suffix: &str) -> DbResult<PathBuf> {
     let old = suffixed(path, suffix);
     // Refused before the first rename, the new file goes: left beside a kept copy, a later start
-    // without the store would take it for a swap that stopped and restore that copy (R5C2-I2).
+    // without the store would take it for a swap that stopped and restore that copy.
     let discard = |e: DbError| {
         for s in ["", "-wal", "-shm", "-journal"] {
             let _ = std::fs::remove_file(format!("{}{s}", new.display()));
@@ -1536,15 +1536,15 @@ fn checkpoint_out(path: &Path) -> DbResult<()> {
 }
 
 /// Puts the old store back when `path` is missing beside a copy a `kobd db migrate` or `vacuum`
-/// swap set aside (`.before-migrate`, `.before-vacuum`): the swap stopped between its renames
-/// (R3C2-3). Without this, a lean store would start fresh and a store with a record log would be
+/// swap set aside (`.before-migrate`, `.before-vacuum`): the swap stopped between its renames.
+/// Without this, a lean store would start fresh and a store with a record log would be
 /// refused. The old file comes back with its `-wal` and `-shm`; the half-swapped new file stays
 /// where it was. Returns whether it did.
 ///
 /// Only a swap that stopped is undone: its new file (`.migrating`, `.vacuuming`) is still beside the
 /// copy, which proves that the last rename did not happen, and names the command. A `.before-migrate`
 /// is kept on purpose for days, so a store that is merely missing (an operator's fresh start) is
-/// left missing, with a warning that names the copies (R4C2-4).
+/// left missing, with a warning that names the copies.
 pub fn recover_interrupted_swap(path: &Path) -> DbResult<bool> {
     if path.exists() {
         return Ok(false);
@@ -1809,7 +1809,7 @@ mod swap_tests {
         Connection::open(p).unwrap().query_row("SELECT COUNT(*) FROM meta WHERE k LIKE 'zz%'", [], |r| r.get(0)).unwrap()
     }
 
-    /// R3C2-3: the swap checkpoints the old store's log into it and syncs; a start that finds the store missing between the
+    /// The swap checkpoints the old store's log into it and syncs; a start that finds the store missing between the
     /// renames puts the old one back, with its rows, instead of starting fresh.
     #[test]
     fn an_interrupted_swap_is_undone_at_the_next_start() {
@@ -1831,7 +1831,7 @@ mod swap_tests {
         assert!(!old.exists());
     }
 
-    /// R4C2-4: a store that is merely missing, beside an old `.before-migrate` kept on purpose (and no swap's new file), is
+    /// A store that is merely missing, beside an old `.before-migrate` kept on purpose (and no swap's new file), is
     /// not replaced by that copy. A migrate whose copy is kept followed by a vacuum that stopped puts back the vacuum's copy.
     #[test]
     fn a_missing_store_with_only_an_old_before_migrate_is_not_restored() {
@@ -1850,7 +1850,7 @@ mod swap_tests {
         assert!(before_migrate.exists());
     }
 
-    /// R5C2-I2: a migrate whose swap is refused (a `.before-migrate` is kept already) removes its new file, so a later
+    /// A migrate whose swap is refused (a `.before-migrate` is kept already) removes its new file, so a later
     /// fresh start (the store moved away) does not take the pair for a swap that stopped and restore the old copy.
     #[test]
     fn a_refused_swap_leaves_no_new_file_behind() {

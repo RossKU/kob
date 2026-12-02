@@ -1,4 +1,4 @@
-// Screenshots only (R3B-L1): the Portfolio's open orders with a token whose ticker reads as KAS in
+// Screenshots only: the Portfolio's open orders with a token whose ticker reads as KAS in
 // other letters, at desktop and phone width. The files go to KOB_SHOTS as
 // r3-portfolio-<KOB_SHOT_TAG>-<view>.png. Skipped without KOB_SHOTS.
 import { test } from '../fixtures';

@@ -1,4 +1,4 @@
-// The renewal of the quotes' short expiry (review finding E-L4): when it is due, that it rides on a
+// The renewal of the quotes' short expiry: when it is due, that it rides on a
 // reprice, and what it never does.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

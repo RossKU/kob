@@ -31,7 +31,7 @@
 //   amounts non-negative. A negative amount would only shrink the maker's receive UTXO before the
 //   gain.
 //
-// Delivery modes (AUD-COV, 2026-11-24): every delivery-mode require is a DM-P* entry, witnessed by
+// Delivery modes: every delivery-mode require is a DM-P* entry, witnessed by
 // pair_harness::mode_battery (shared with KobCondPair: NM01..NM88, the a / b side and the T family
 // k / r in the id prefix) and kron_t_battery (NM90..NM93). DM-P12 (the bought-custody's
 // `tFamily == FAM_KCC20`) is defence in depth: a KRON T held as a custody (NM93) is also refused by
@@ -171,7 +171,7 @@ export const mutations = [
   { id: "DM-P10", file: F, test: "pair_second_topup", expect: ["aNM20","bNM20"], note: "mode 2 top-up: output i is the receive UTXO's successor (DLV-07: a second order claims the receive UTXO another order tops up)", edits: [del("                        require(OpAuthOutputIdx(tTplIn, 0) == self);\n")] },
   { id: "DM-P11", file: F, test: DM, expect: ["atkNM85","btkNM85"], note: "mode 2 top-up: output i is the receive UTXO's successor (DLV-07, one order: the successor at a lower output, output i a copy of its state)", edits: [del("                        require(OpAuthOutputIdx(tTplIn, 0) == self);\n")] },
   { id: "DM-P9", file: F, test: DM, expect: ["atkNM42","btkNM42"], note: "mode 1 later fill: the grown custody keeps its KAS", edits: [del("                require(tx.outputs[tTplIn].value >= haveKas);\n")] },
-  // AUD-COV (2026-11-24): the delivery-mode lines no entry mutated before.
+  // The delivery-mode lines no entry mutated before.
   { id: "DM-P12", file: F, hold: { [DM]: ["atrNM93","btrNM93"] }, note: "a bought-custody is KCC-20 only: defence in depth (a KRON T held as a custody is also refused by the custody's KCC-20 state equality, a KRON state starting with its owner push, not 0x08, and in a fill by mode == 0)", edits: [rep("        if (bought > 0) {\n            require(tFamily == FAM_KCC20);\n", "        if (bought > 0) {\n")] },
   { id: "DM-P13", file: F, test: DM, expect: ["atkNM08","btkNM08"], inputOnly: ["atkNM08","btkNM08"], note: "mode 1 later fill: the bought-custody is the P2SH of the script its state is read from (a planted non-P2SH input of T's covenant id with the genuine custody redeem; on the public-mint and KaspaRocket programs the token program also refuses it)", edits: [rep("            require(tx.inputs[tTplIn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(tr)));\n            require(tr.slice(tPre, tPre + 112)", "            require(tr.slice(tPre, tPre + 112)")] },
   { id: "DM-P14", file: F, test: DM, expect: ["atkNM51","btkNM51"], note: "mode >= 0 (hostile field: mode -1 would fill as mode 0)", edits: [del("            require(mode >= 0);\n")] },
