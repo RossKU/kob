@@ -62,7 +62,7 @@ import { describeOrder } from '../kob/order-facts';
 import { fillOf, followSpend, isStreamKind, revealSpend, snapshotOfPlacement, txFacts, type StreamFill } from '../kob/stream-orders';
 import type { Hex, TxJson } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
-import { assessIndexerHealth, type HealthAssessment } from '../ui/shell/health';
+import { assessIndexerHealth, healthyLag, type HealthAssessment } from '../ui/shell/health';
 
 /**
  * The user's choices in Settings.
@@ -405,7 +405,7 @@ export class StandaloneController {
    * counts as caught up.
    */
   private isCaughtUp(a: HealthAssessment): boolean {
-    return a.level === 'ok' && !a.lagUnknown && (typeof a.lagEstimate !== 'number' || a.lagEstimate <= this.lagReturn);
+    return healthyLag(a) && !a.lagUnknown && (typeof a.lagEstimate !== 'number' || a.lagEstimate <= this.lagReturn);
   }
 
   /**

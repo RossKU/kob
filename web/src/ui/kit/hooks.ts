@@ -194,6 +194,41 @@ export function onVisibilityChange(cb: (visible: boolean) => void, doc: Visibili
   return () => doc.removeEventListener('visibilitychange', h);
 }
 
+/**
+ * Runs `run` now and then `ms` after each run ended, and returns the stop. It is `useInterval` for
+ * code outside a component. A period that runs out while the page is hidden is not run then. It is
+ * run once when the page is shown again, and the timer starts after it.
+ */
+export function everyWhileVisible(run: () => Promise<unknown>, ms: number, doc: VisibilitySource | null = pageDocument()): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let live = true;
+  let missed = false;
+  const tick = async () => {
+    try {
+      await run();
+    } catch {
+      /* The next period tries again. */
+    }
+    if (!live) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (pageVisible(doc)) void tick();
+      else missed = true;
+    }, ms);
+  };
+  const off = onVisibilityChange((visible) => {
+    if (!visible || !missed || !live) return;
+    missed = false;
+    void tick();
+  }, doc);
+  void tick();
+  return () => {
+    live = false;
+    off();
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}
+
 /** Whether the page is shown, re-rendering on every change. */
 export function usePageVisible(): boolean {
   const [visible, setVisible] = useState(() => pageVisible());

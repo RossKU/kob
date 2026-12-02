@@ -1,7 +1,7 @@
 // The summary at the top of the Activity page: all time, a time window (1D / 7D / 1M / 1Y) with its
 // volume chart, and the books now (summary-model.ts).
 //
-// It reads from the indexer every minute.
+// It reads from the indexer every minute while the page is shown.
 // - The token list, the pairs and the KAS candles of each token. Candles are daily for all time
 //   and the long windows, and hourly for 1D and 7D, only for tokens that traded in the last two
 //   weeks.
@@ -11,7 +11,7 @@
 // A figure an indexer does not report shows "—". An older indexer has no `/v1/stats`, and none
 // records executors. Nothing shows without an indexer or in standalone mode, because the node alone
 // has no history.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { useServices } from '../../app/context';
 import { kasTitleOf, sompiToUsdCompact, type Fiat } from '../../app/fiat';
 import { useFiat } from '../../app/use-fiat';
@@ -19,7 +19,7 @@ import { formatKas } from '../../kob/units';
 import type { IndexerApi } from '../../data/indexer';
 import type { ActivityStatsView, CandleView } from '../../data/indexer-types';
 import { t } from '../../i18n';
-import { formatRowTime, HelpTip, Segmented, useAsync } from '../kit';
+import { formatRowTime, HelpTip, Segmented, useAsync, useInterval } from '../kit';
 import { useStandalone } from '../shell/standalone';
 import {
   axisTop,
@@ -171,14 +171,11 @@ export function ActivitySummary() {
     },
     [indexer, off, win],
   );
-  useEffect(() => {
-    if (off) return;
-    const id = setInterval(() => {
-      data.refresh();
-      winData.refresh();
-    }, REFRESH_MS);
-    return () => clearInterval(id);
-  }, [off, data.refresh, winData.refresh]);
+  // A hidden page pauses it and reads once when shown again, if a period ran out meanwhile.
+  useInterval(() => {
+    data.refresh();
+    winData.refresh();
+  }, REFRESH_MS, !off);
   const d = data.data;
   const view = useMemo(() => {
     if (!d) return null;

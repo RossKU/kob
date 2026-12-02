@@ -235,6 +235,11 @@ export interface TicketCtx {
    * order.
    */
   delivery?: { walletDefault?: DeliveryChoice; threshold?: bigint };
+  /**
+   * The wallet's signer refuses a buy that takes asks from the book itself (ticket-notes.ts
+   * `signerRefusesTake`). A buy then defaults to the choices it signs (`fieldDefault`).
+   */
+  takeRefused?: boolean;
 }
 
 /**
@@ -298,19 +303,29 @@ const marketFills = (form: Pick<TicketForm, 'values'>, ctx: Pick<TicketCtx, 'quo
 
 /**
  * The default of a field for an order type. An IOC or market order goes to the executors and a FOK
- * fills from the book.
+ * fills from the book. A crossing limit fills from the book. A buy whose take the signer refuses
+ * (`takeRefused`) defaults to the order for executors and to the auction to its limit.
  */
-export function fieldDefault(id: string, type: OrderTypeId): string | undefined {
-  if (id === 'direct') return type === 'fok' ? 'take' : 'order';
+export function fieldDefault(id: string, type: OrderTypeId, side?: Side, ctx?: Pick<TicketCtx, 'takeRefused' | 'quoteDecimals'>): string | undefined {
+  const refused = side === 'buy' && !!ctx?.takeRefused && !isPairCtx(ctx);
+  if (id === 'direct') return type === 'fok' && !refused ? 'take' : 'order';
+  if (id === 'crossing' && refused) return 'auction';
   return FIELD_DEFAULTS[id];
 }
+
+/**
+ * Fields whose default depends on the wallet and the token (`fieldDefault` with a ctx). They are
+ * not written into a new form, so the default follows a wallet that connects later. A choice the
+ * user makes is written and kept.
+ */
+const CTX_DEFAULTS: ReadonlySet<string> = new Set(['crossing', 'direct']);
 
 export function initialForm(type: OrderTypeId = 'limit', side: Side = 'sell', kas = false): TicketForm {
   const sides = sidesOf(type);
   const values: Record<string, string> = {};
   for (const id of new Set([...layoutOf({ type, side, values: {} }).main, ...layoutOf({ type, side, values: {} }).advanced])) {
     const d = fieldDefault(id, type);
-    if (d !== undefined) values[id] = d;
+    if (d !== undefined && !CTX_DEFAULTS.has(id)) values[id] = d;
   }
   return { type, side: sides.includes(side) ? side : sides[0]!, values, ...(kas ? { kas: true } : {}) };
 }
@@ -833,15 +848,15 @@ export function buildIntent(form: TicketForm, ctx: TicketCtx): BuildResult {
     return dropUndefined({ step, gap, wait, expectedUpdates: expectedUpdates === undefined ? undefined : Number(expectedUpdates) });
   };
 
-  // A crossing limit fills from the book by default. A pair order has no such fill and uses its
-  // default, the auction.
+  // A crossing limit fills from the book by default (`fieldDefault`). A pair order has no such fill
+  // and uses its default, the auction.
   const crossingOf = () => {
-    const c = r.pick('crossing', ['take', 'auction', 'limit', 'reject'] as const) ?? 'take';
+    const c = r.pick('crossing', ['take', 'auction', 'limit', 'reject'] as const) ?? (fieldDefault('crossing', type, side, ctx) as 'take' | 'auction');
     return isPairCtx(ctx) && c === 'take' ? undefined : c;
   };
   // An IOC, FOK or market order fills from the book when chosen (a FOK by default). Otherwise it
   // is the order for executors, on a KAS market only.
-  const takeOf = (): { take?: boolean } => (isPairCtx(ctx) ? {} : { take: (r.pick('direct', ['take', 'order'] as const) ?? fieldDefault('direct', type)) === 'take' });
+  const takeOf = (): { take?: boolean } => (isPairCtx(ctx) ? {} : { take: (r.pick('direct', ['take', 'order'] as const) ?? fieldDefault('direct', type, side, ctx)) === 'take' });
 
   let intent: Record<string, unknown> | null = null;
   switch (type) {

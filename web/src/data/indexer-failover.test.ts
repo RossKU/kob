@@ -41,6 +41,11 @@ describe('judge: may this indexer serve?', () => {
     expect(judge(ok({ state: 'node_unavailable', ok: false }), backup)).toMatchObject({ usable: false, code: 'node-unavailable' });
     expect(judge(ok({ state: 'gap', ok: false }), backup)).toMatchObject({ usable: false, code: 'gap' });
   });
+  it('a lag the bell announces (over 30 s) but within 2 min is still usable: the failover bound does not move', () => {
+    expect(judge(ok({ lag_seconds: 60 }), primary)).toMatchObject({ usable: true, code: 'lagging' });
+    expect(judge(ok({ lag_seconds: 120 }), backup)).toMatchObject({ usable: true });
+    expect(judge(ok({ lag_seconds: 121 }), backup)).toMatchObject({ usable: false, code: 'lagging' });
+  });
   it('not ready: lagging, still starting, catching up beyond the tolerance', () => {
     expect(judge(ok({ lag_seconds: 300 }), backup)).toMatchObject({ usable: false, code: 'lagging' });
     expect(judge(ok({ state: 'starting', lag_seconds: 500, lag_daa: 5000 }), backup)).toMatchObject({ usable: false, code: 'starting' });

@@ -15,9 +15,10 @@
 //   read (the kept ones still apply) and no vote can be cast.
 import { sha256 } from '@noble/hashes/sha2.js';
 import { defaultStorage, type StorageLike } from '../config';
+import { everyWhileVisible, type VisibilitySource } from '../ui/kit/hooks';
 
 export const LOGO_VOTES_KEY = 'kob.logo-votes.v1';
-/** How often the totals are read again while the app is open. */
+/** How often the totals are read again while the page is shown, and once when it is shown again. */
 export const LOGO_VOTES_REFRESH_MS = 120_000;
 /** The rule's defaults, when the indexer's answer does not name them. */
 export const MIN_VOTERS = 3;
@@ -220,8 +221,11 @@ export async function castVote(url: string, body: VoteBody, o: { fetch?: typeof 
 export interface LogoVotesOptions {
   fetch?: typeof fetch;
   storage?: StorageLike | null;
+  /** The period of the reads while the page is shown. A hidden page reads once when shown again. */
   intervalMs?: number;
   timeoutMs?: number;
+  /** The page's visibility, for tests. The default is `document`. */
+  visibility?: VisibilitySource | null;
 }
 
 /** The vote totals, kept current from the indexer. */
@@ -239,8 +243,9 @@ export interface LogoVotes {
   accepted(covenantId: string, vote: VoteDir, t: LogoTotals): void;
   subscribe(fn: () => void): () => void;
   /**
-   * Reads the totals now and every `intervalMs`, and returns the stop (one timer per URL). A read
-   * is skipped while `paused()` says so (standalone mode).
+   * Reads the totals now and every `intervalMs` while the page is shown (`everyWhileVisible`), and
+   * returns the stop (one timer per URL). A read is skipped while `paused()` says so (standalone
+   * mode).
    */
   start(url: string, o?: { paused?: () => boolean }): () => void;
   refresh(url: string): Promise<boolean>;
@@ -349,20 +354,10 @@ export function createLogoVotes(o: LogoVotesOptions = {}): LogoVotes {
       if (url === '') return () => undefined;
       let entry = running.get(url);
       if (!entry) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let live = true;
-        const tick = async () => {
+        const stop = everyWhileVisible(async () => {
           if (!so.paused?.()) await refresh(url);
-          if (live) timer = setTimeout(() => void tick(), interval);
-        };
-        void tick();
-        entry = {
-          users: 0,
-          stop: () => {
-            live = false;
-            if (timer !== undefined) clearTimeout(timer);
-          },
-        };
+        }, interval, o.visibility);
+        entry = { users: 0, stop };
         running.set(url, entry);
       }
       entry.users++;

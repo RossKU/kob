@@ -19,7 +19,7 @@ import { useMarketToken } from './use-market-token';
 import { FirstOrderDecimals } from './FirstOrderDecimals';
 import { issuedDecimals } from '../../data/issued-decimals';
 import { DepthChart } from './DepthChart';
-import { useLiveRefresh } from './live';
+import { useLiveRefresh, useMinGap } from './live';
 import { basisToTokenSompi, depthFromBook, depthFromView, priceText, statsModel, tapeFromFills, tapeFromTrades } from './market-model';
 import {
   INVERTED_GROUP_MULTIPLIERS, defaultInverted, depthFromBookFlipped, depthFromViewFlipped, flipDp, flippedBookView, flippedPriceText, invertedRegrouper, marketKey, nativeBookView, oppositeSide, pairLabel, ratioText,
@@ -96,6 +96,8 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
   // because a link can name any price or amount.
   const linkFilled = useRef(prefill);
   const [liveKey, setLiveKey] = useState(0);
+  // Bumps at most every HEAVY_REFRESH_GAP_MS on a busy market: the chart and the cross-check.
+  const [heavyKey, setHeavyKey] = useState(0);
   // Bumps on a reorg or resync, when history may have changed and not only grown. The chart then
   // reloads in full instead of fetching only its newest bars.
   const [resyncKey, setResyncKey] = useState(0);
@@ -160,13 +162,25 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
   // A live notice or a poll never aborts a pull in flight. It is folded into one pull right after
   // it (`refresh`), so a slow indexer still gets its answers through and is never asked twice for
   // the same thing. Only the manual button aborts and restarts.
+  // The book and the trades follow every notice. The stats, the depth, the chart and the
+  // cross-check are read at most every HEAVY_REFRESH_GAP_MS (`useMinGap`). The manual button reads
+  // everything now.
+  const heavy = useMinGap(() => {
+    stats.refresh();
+    depth.refresh();
+    setHeavyKey((k) => k + 1);
+  });
   const refreshAll = (manual = false, full = false) => {
-    for (const r of [book, trades, stats, depth]) {
+    for (const r of manual ? [book, trades, stats, depth] : [book, trades]) {
       if (manual) r.reload();
       else r.refresh();
     }
     setLiveKey((k) => k + 1);
     if (full) setResyncKey((k) => k + 1);
+    if (manual) {
+      setHeavyKey((k) => k + 1);
+      heavy.ran();
+    } else heavy.call();
   };
   const mode = useLiveRefresh(services, [`book:${id}`, `fills:${id}`], (e) => !e.token || e.token === id, (full) => refreshAll(false, full));
   // Entering or leaving standalone mode reads everything again from the other source, in full. In
@@ -442,7 +456,7 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
               {t('market.declaration.conflict', { fields: shown.declarationConflicts.map((f) => t(`token.note.field.${f}`)).join(', ') })}
             </Banner>
           ) : null}
-          <CrossCheckBanner token={id} refreshKey={liveKey} />
+          <CrossCheckBanner token={id} refreshKey={heavyKey} />
         </>
       }
       book={
@@ -481,7 +495,7 @@ export function TokenPage(props: { covenantId: string; ticket?: TicketPreset; am
       }
       chart={
         <Section title={t('market.chart.title')} data-testid="chart-section" class="mkt-area-chart mkt-card">
-          <PriceChart indexer={indexer} token={id} decimals={decimals} ticker={name} dp={dp} refreshKey={liveKey} resyncKey={resyncKey} inverted={inverted} {...kascovChartGate(kascovStatus, [{ token: id, decimals, priced: !!headerRow?.kascov?.spot }])} />
+          <PriceChart indexer={indexer} token={id} decimals={decimals} ticker={name} dp={dp} refreshKey={heavyKey} resyncKey={resyncKey} inverted={inverted} {...kascovChartGate(kascovStatus, [{ token: id, decimals, priced: !!headerRow?.kascov?.spot }])} />
         </Section>
       }
       ticket={

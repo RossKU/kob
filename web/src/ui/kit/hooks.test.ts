@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { Coalescer, onVisibilityChange, pageVisible, type VisibilitySource } from './hooks';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Coalescer, everyWhileVisible, onVisibilityChange, pageVisible, type VisibilitySource } from './hooks';
 
 describe('Coalescer', () => {
   it('starts a run when idle; requests during a run fold into ONE follow-up after it, none when nothing came in', () => {
@@ -77,5 +77,53 @@ describe('page visibility', () => {
     f.set('hidden');
     expect(seen).toEqual([false, true]);
     expect(f.handlers.size).toBe(0);
+  });
+
+  describe('everyWhileVisible', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('runs now and every period while shown; a hidden page skips the periods and runs once when shown', async () => {
+      vi.useFakeTimers();
+      const f = fakeDoc('visible');
+      let runs = 0;
+      const stop = everyWhileVisible(async () => void runs++, 1_000, f.doc);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runs).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runs).toBe(2);
+      f.set('hidden');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(runs).toBe(2); // nothing while hidden
+      f.set('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runs).toBe(3); // the missed period, once
+      await vi.advanceTimersByTimeAsync(999);
+      expect(runs).toBe(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(runs).toBe(4); // the timer starts after that run
+      stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(runs).toBe(4);
+      expect(f.handlers.size).toBe(0);
+    });
+
+    it('a short hide inside a period reads nothing extra when shown; a failing run keeps the loop', async () => {
+      vi.useFakeTimers();
+      const f = fakeDoc('visible');
+      let runs = 0;
+      const stop = everyWhileVisible(async () => {
+        runs++;
+        throw new Error('down');
+      }, 1_000, f.doc);
+      await vi.advanceTimersByTimeAsync(0);
+      f.set('hidden');
+      await vi.advanceTimersByTimeAsync(300);
+      f.set('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runs).toBe(1);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(runs).toBe(2);
+      stop();
+    });
   });
 });

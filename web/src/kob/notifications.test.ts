@@ -5,6 +5,7 @@ import {
   reorgOf, saveNotifySettings, snapshotMap, snapshotOf, storeKey, type NotificationEvent, type NotifyKind, type OrderSnap, type WatchedInvoice,
 } from './notifications';
 import type { Clock } from './plan-types';
+import { isOwnFill } from '../ui/orders/orders-model';
 
 const ID = 'aa'.repeat(32);
 const ID2 = 'bb'.repeat(32);
@@ -245,6 +246,15 @@ describe('NotificationStore', () => {
     s.clear();
     expect(s.items()).toEqual([]);
     expect(s.ingest([ev('a')])).toEqual([]);
+  });
+  it('orderIds: the known orders, which decide whether a fill notice polls the wallet', () => {
+    const s = new NotificationStore(null, 'mainnet', 'pk');
+    expect(s.orderIds().size).toBe(0); // before the first poll no notice is the wallet's
+    s.setSnapshots(m([ID, snap()], [ID2.toUpperCase(), snap({ status: 'filled' })]));
+    expect([...s.orderIds()].sort()).toEqual([ID, ID2]);
+    expect(isOwnFill(s.orderIds(), { order: ID.toUpperCase() })).toBe(true);
+    expect(isOwnFill(s.orderIds(), { order: 'cc'.repeat(32) })).toBe(false); // another maker's fill
+    expect(isOwnFill(s.orderIds(), {})).toBe(false);
   });
   it('persists per network + wallet, including snapshots (bigint armed) and watched invoices', () => {
     const st = new MemStorage();

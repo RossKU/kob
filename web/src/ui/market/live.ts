@@ -4,12 +4,13 @@
 // shows what the indexer's REST API says, never a half-applied delta. A hidden page (background
 // tab) neither polls nor refetches. It remembers that it missed a notice and refreshes once when
 // shown again.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Services } from '../../app/services';
 import type { FeedStatus } from '../../data/indexer';
 import { onVisibilityChange, pageVisible, useInterval } from '../kit/hooks';
 import { usePollGate, type PollGateServices } from '../kit/poll-gate';
 import { useStandalone } from '../shell/standalone';
+import { Throttle } from '../shell/status';
 
 export type LiveMode = 'live' | 'polling' | 'off';
 
@@ -20,6 +21,25 @@ export const DEBOUNCE_MS = 1000;
  * tabs that an indexer restart dropped then do not all read at the same instant.
  */
 export const RESYNC_SPREAD_MS = 5000;
+
+/**
+ * The heavier parts of a market page (the 24 h stats, the depth, the candles and the mid line) are
+ * read at most once per this gap while notices keep coming. The book and the trades follow every
+ * notice. The last notice of a burst is always followed by a read of them.
+ */
+export const HEAVY_REFRESH_GAP_MS = 5000;
+
+/**
+ * `fn` at most once per `gapMs` (`Throttle`): a call inside the gap is run once at its end. It is
+ * cancelled on unmount.
+ */
+export function useMinGap(fn: () => void, gapMs: number = HEAVY_REFRESH_GAP_MS): Throttle {
+  const ref = useRef(fn);
+  ref.current = fn;
+  const throttle = useMemo(() => new Throttle(() => ref.current(), gapMs), [gapMs]);
+  useEffect(() => () => throttle.cancel(), [throttle]);
+  return throttle;
+}
 
 /** The wait before the refetch of a notice. It is pure apart from `random`. */
 export function refetchDelay(reconnect: boolean, random: () => number = Math.random): number {

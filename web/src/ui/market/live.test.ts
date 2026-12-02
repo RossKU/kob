@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { DEBOUNCE_MS, LiveGate, RESYNC_SPREAD_MS, liveMode, refetchDelay } from './live';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEBOUNCE_MS, HEAVY_REFRESH_GAP_MS, LiveGate, RESYNC_SPREAD_MS, liveMode, refetchDelay } from './live';
+import { Throttle } from '../shell/status';
 
 describe('liveMode', () => {
   it('is off without an indexer, live only while the socket is open, polling otherwise', () => {
@@ -48,5 +49,22 @@ describe('refetchDelay (the refetch after a reconnect is spread)', () => {
     expect(refetchDelay(true, () => 0.5)).toBe(DEBOUNCE_MS + RESYNC_SPREAD_MS / 2);
     expect(refetchDelay(true, () => 0.9999)).toBeLessThan(DEBOUNCE_MS + RESYNC_SPREAD_MS);
     expect(RESYNC_SPREAD_MS).toBeGreaterThanOrEqual(3_000);
+  });
+});
+
+describe('the heavier parts of a busy market (HEAVY_REFRESH_GAP_MS)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('a notice every second reads them every 5 s, and once more after the last notice', () => {
+    vi.useFakeTimers({ now: 0 });
+    const reads: number[] = [];
+    const t = new Throttle(() => reads.push(Date.now()), HEAVY_REFRESH_GAP_MS);
+    for (let s = 0; s <= 12; s++) {
+      t.call(); // the debounced refresh of a notice burst
+      vi.advanceTimersByTime(1000);
+    }
+    vi.advanceTimersByTime(60_000);
+    expect(HEAVY_REFRESH_GAP_MS).toBe(5000);
+    expect(reads).toEqual([0, 5000, 10_000, 15_000]); // the last one is the trailing read
   });
 });

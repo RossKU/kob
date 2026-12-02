@@ -29,6 +29,7 @@ import { describeEvent } from './describe';
 import { INVOICE_POLL_MS, ORDERS_POLL_MS, pollInvoices, pollWallet } from './poll';
 import { declaredToken, loadDeclaration, restoreDeclarations } from '../../data/token-declarations';
 import { useLiveRefresh } from '../market/live';
+import { isOwnFill } from '../orders/orders-model';
 import { usePollGate } from '../kit/poll-gate';
 import { addNotice, noticeOfHeldError, noticeOfSwitch, type SystemNotice } from './system-notices';
 import { toasts } from '../kit/toast-store';
@@ -162,7 +163,11 @@ export function NotifyProvider(props: { children: ComponentChildren }) {
   // background tab.
   const due = usePollGate(services, ORDERS_POLL_MS);
   useInterval(() => void (due() && poll()), ORDERS_POLL_MS, active, { background: true });
-  useLiveRefresh(services, active ? ['fills'] : [], () => active, () => void poll(), 60_000, { background: true });
+  // Only a fill of an order the store knows polls at once. An order too new to be known yet is
+  // seen by the next ORDERS_POLL_MS poll above. A reorg or a resync polls whatever it concerns.
+  const ownIds = useRef<ReadonlySet<string>>(new Set());
+  ownIds.current = store?.orderIds() ?? new Set();
+  useLiveRefresh(services, active ? ['fills'] : [], (e) => active && isOwnFill(ownIds.current, e), () => void poll(), 60_000, { background: true });
 
   const pollInv = useCallback(async () => {
     if (store) ingest(await pollInvoices(store, Date.now()));

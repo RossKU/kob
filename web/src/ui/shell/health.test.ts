@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthView } from '../../data/indexer-types';
-import { assessIndexerHealth, formatLag, LAG_STALE_SECONDS, LAG_WARN_SECONDS } from './health';
+import { assessIndexerHealth, formatLag, healthyLag, LAG_OK_SECONDS, LAG_STALE_SECONDS, LAG_WARN_SECONDS } from './health';
 
 const view = (over: Partial<HealthView> = {}): HealthView => ({
   state: 'following', ok: true, network: 'testnet-10', cursor_daa: 100, node_daa: 100, lag_daa: 0, lag_seconds: 0, settle_depth_daa: 100, ...over,
@@ -45,27 +45,45 @@ describe('assessIndexerHealth', () => {
     expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: null }) }).level).toBe('ok');
   });
 
-  it('a following indexer that says it is not ok (its chain authority failing) is lagging under the 2 min bound too', () => {
-    expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: 95 }) })).toMatchObject({ level: 'warn', code: 'lagging', lagSeconds: 95, fresh: false });
+  it('a following indexer that says it is not ok (its chain authority failing) is lagging under the warning bound too', () => {
+    expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: 20 }) })).toMatchObject({ level: 'warn', code: 'lagging', lagSeconds: 20, fresh: false, healthy: false });
     expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: LAG_WARN_SECONDS }) }).code).toBe('lagging');
-    expect(assessIndexerHealth({ ...base, health: view({ ok: true, lag_seconds: 95 }) })).toMatchObject({ level: 'ok', code: 'ok' });
+    expect(assessIndexerHealth({ ...base, health: view({ ok: true, lag_seconds: 20 }) })).toMatchObject({ level: 'ok', code: 'ok', healthy: true });
+    expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: 95 }) })).toMatchObject({ code: 'lagging', healthy: false });
     expect(assessIndexerHealth({ ...base, health: view({ ok: false, lag_seconds: LAG_STALE_SECONDS + 1 }) }).code).toBe('stale');
   });
 
-  it('announces nothing until the indexer is more than 2 min behind, in every state', () => {
-    expect(LAG_WARN_SECONDS).toBe(120);
-    expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: 120 }) })).toMatchObject({ level: 'ok', fresh: true });
-    expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: 121 }) })).toMatchObject({ level: 'warn', code: 'lagging' });
-    // A follower that says catching_up / starting but is within 2 min is fine (seconds, else the
+  it('announces nothing until the indexer is more than 30 s behind, in every state', () => {
+    expect(LAG_WARN_SECONDS).toBe(30);
+    expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: 30 }) })).toMatchObject({ level: 'ok', fresh: true });
+    expect(assessIndexerHealth({ ...base, health: view({ lag_seconds: 31 }) })).toMatchObject({ level: 'warn', code: 'lagging' });
+    // A follower that says catching_up / starting but is within 30 s is fine (seconds, else the
     // DAA lag at ~10 DAA per second).
     expect(assessIndexerHealth({ ...base, health: view({ state: 'catching_up', lag_seconds: 5, lag_daa: 52 }) })).toMatchObject({ level: 'ok', code: 'ok' });
-    expect(assessIndexerHealth({ ...base, health: view({ state: 'catching_up', lag_seconds: 36 }) }).level).toBe('ok');
+    expect(assessIndexerHealth({ ...base, health: view({ state: 'catching_up', lag_seconds: 36 }) })).toMatchObject({ level: 'warn', code: 'catching-up' });
     // an older indexer that sends no lag_seconds at all is judged by its DAA lag
-    expect(assessIndexerHealth({ ...base, health: older({ state: 'catching_up', lag_daa: 1199 }) }).level).toBe('ok');
-    expect(assessIndexerHealth({ ...base, health: older({ state: 'catching_up', lag_daa: 1201 }) })).toMatchObject({ level: 'warn', code: 'catching-up' });
+    expect(assessIndexerHealth({ ...base, health: older({ state: 'catching_up', lag_daa: 299 }) }).level).toBe('ok');
+    expect(assessIndexerHealth({ ...base, health: older({ state: 'catching_up', lag_daa: 301 }) })).toMatchObject({ level: 'warn', code: 'catching-up' });
     expect(assessIndexerHealth({ ...base, health: view({ state: 'starting', lag_seconds: 12 }) }).level).toBe('ok');
     // a node outage or a gap is not a lag question: always announced
     expect(assessIndexerHealth({ ...base, health: view({ state: 'gap', lag_seconds: 1 }) }).level).toBe('bad');
+  });
+
+  it('the switches keep their 2 min bound: healthy up to LAG_OK_SECONDS, though announced from 30 s', () => {
+    expect(LAG_OK_SECONDS).toBe(120);
+    for (const h of [view({ lag_seconds: 120 }), view({ state: 'catching_up', lag_seconds: 90 }), older({ state: 'catching_up', lag_daa: 1199 }), view({ state: 'starting', lag_seconds: 60 })]) {
+      const a = assessIndexerHealth({ ...base, health: h });
+      expect(a.level, JSON.stringify(h)).toBe('warn');
+      expect(a.healthy, JSON.stringify(h)).toBe(true);
+      expect(healthyLag(a)).toBe(true);
+    }
+    for (const h of [view({ lag_seconds: 121 }), older({ state: 'catching_up', lag_daa: 1201 }), view({ state: 'gap', lag_seconds: 1 })]) {
+      expect(assessIndexerHealth({ ...base, health: h }).healthy, JSON.stringify(h)).toBe(false);
+    }
+    expect(assessIndexerHealth({ ...base, health: null, error: new Error('x') }).healthy).toBe(false);
+    // An assessment made without the field reads as its level.
+    expect(healthyLag({ level: 'ok' })).toBe(true);
+    expect(healthyLag({ level: 'warn' })).toBe(false);
   });
 
   it('maps the follower states', () => {

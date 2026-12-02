@@ -7,11 +7,11 @@
 // is never used.
 //
 // Healthy means what the app already uses for the primary, `assessIndexerHealth`
-// (ui/shell/health.ts) over `/v1/health`. Its level must be "ok", meaning following or within the
-// lag tolerance, on the same network. A backup must also report the KOB1 payload version this
-// build writes. A backup whose store started late (`book_complete: false`) can serve the live
-// book, but its history may be partial. It ranks after the complete ones, and the bell's entry
-// says so.
+// (ui/shell/health.ts) over `/v1/health`. It must be `healthy`, meaning following or within the
+// lag tolerance LAG_OK_SECONDS, on the same network. A backup must also report the KOB1 payload
+// version this build writes. A backup whose store started late (`book_complete: false`) can serve
+// the live book, but its history may be partial. It ranks after the complete ones, and the bell's
+// entry says so.
 //
 // The status poll feeds the controller (`report`, the health read of the active indexer,
 // ui/shell/status.ts). It probes the others only when it has to.
@@ -22,7 +22,7 @@
 // - Evaluations are rate limited.
 import type { IndexerApi } from './indexer';
 import type { HealthView } from './indexer-types';
-import { assessIndexerHealth } from '../ui/shell/health';
+import { assessIndexerHealth, healthyLag } from '../ui/shell/health';
 
 /**
  * The KOB1 payload version this build writes, crates/kob-protocol `PAYLOAD_VERSION`. A test keeps
@@ -77,14 +77,15 @@ const historyOf = (h: HealthView | null): History => (h?.book_complete === true 
 
 /**
  * Whether one indexer may serve the app, from its last health probe. It is pure. The primary is
- * judged exactly as the status bar judges it, as reachable, on the same network and following
- * within the lag tolerance. A backup also has to report the payload version of this build.
+ * judged as the status bar judges it, as reachable, on the same network and following
+ * within the lag tolerance (`healthyLag`, LAG_OK_SECONDS). A backup also has to report the payload
+ * version of this build.
  */
 export function judge(probe: Probe | null | undefined, o: { network: string; primary: boolean }): Verdict {
   if (!probe) return { usable: false, code: 'loading', history: 'unknown' };
   const a = assessIndexerHealth({ health: probe.health, error: probe.error, configured: true, network: o.network });
   const history = historyOf(probe.health);
-  if (a.level !== 'ok') return { usable: false, code: a.code, history };
+  if (!healthyLag(a)) return { usable: false, code: a.code, history };
   if (!o.primary && probe.health?.payload_version !== KOB1_PAYLOAD_VERSION) return { usable: false, code: 'payload-version', history };
   return { usable: true, code: a.code, history };
 }

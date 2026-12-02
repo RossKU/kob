@@ -35,7 +35,7 @@ import { FavoriteStar } from './FavoriteStar';
 import { isFavoritePair, togglePair, useFavorites } from './favorites';
 import { kascovChartGate } from './kascov-overlay';
 import { PriceChart, type UsdChartSpec } from './PriceChart';
-import { useLiveRefresh } from './live';
+import { useLiveRefresh, useMinGap } from './live';
 import { FlipButton, MarketBar, MarketFrame, MarketShell, PairSelector } from './MarketBar';
 import { NodeDownNote } from '../shell/NodeDownNote';
 import { ForgetMarket } from './ForgetMarket';
@@ -82,6 +82,9 @@ export function PairPage(props: { base: string; quote: string }) {
   const { favorites, change: changeFavorites } = useFavorites(config.network);
   const standalone = useStandalone(services.standalone)?.active === true;
   const [liveKey, setLiveKey] = useState(0);
+  // Bumps at most every HEAVY_REFRESH_GAP_MS on a busy market: the stats and the candles.
+  const [heavyKey, setHeavyKey] = useState(0);
+  const heavy = useMinGap(() => setHeavyKey((k) => k + 1));
   // Bumps on a reorg or resync. The chart reloads in full (TokenPage).
   const [resyncKey, setResyncKey] = useState(0);
   const [prefill, setPrefill] = useState<{ price: bigint; seq: number } | undefined>(undefined);
@@ -144,6 +147,7 @@ export function PairPage(props: { base: string; quote: string }) {
       book.refresh();
       setLiveKey((k) => k + 1);
       if (full) setResyncKey((k) => k + 1);
+      heavy.call();
     },
   );
   // Keyed on what they read. An open-list token's TokenInfo is a new object after every live
@@ -167,7 +171,7 @@ export function PairPage(props: { base: string; quote: string }) {
       return { key, ...usdStats({ stats: b, decimals: baseInfo.decimals }, { stats: q, decimals: quoteInfo.decimals }), refMs: ts > 0 ? ts : Date.now(), baseLastTs: b?.last_ts ?? null, quoteLastTs: q?.last_ts ?? null };
     },
     [indexer, props.base, props.quote, baseInfo?.covenantId, quoteInfo?.covenantId, baseInfo?.decimals, quoteInfo?.decimals],
-    { refreshKey: liveKey },
+    { refreshKey: heavyKey },
   );
   // 24 h high and low come from the indexer's pair candles, derived from the two KAS series, else
   // from the client-side ratio of the two KAS candle series. A live refresh reads only the bars
@@ -195,7 +199,7 @@ export function PairPage(props: { base: string; quote: string }) {
       return { key, pair: false, candles: rc };
     },
     [indexer, props.base, props.quote, base, quote],
-    { refreshKey: liveKey },
+    { refreshKey: heavyKey },
   );
   // The pair's fills are volume only: amounts of A and B, counterparty and time. The indexer's 24 h
   // pair volume comes with them. Both orientations are merged (activity-model.ts `mergePairFills`),
@@ -437,7 +441,7 @@ export function PairPage(props: { base: string; quote: string }) {
           data-testid="chart-section"
           class="mkt-area-chart mkt-card"
         >
-          <PriceChart indexer={indexer} token={`${props.base}/${props.quote}`} decimals={baseInfo.decimals} ticker={unitOf(baseInfo)} quoteTicker={unitOf(quoteInfo)} dp={dp} refreshKey={liveKey} resyncKey={resyncKey} usd={spec} {...kascovChartGate(baseToken.kascovStatus, [{ token: props.base, decimals: baseInfo.decimals, priced: !!baseRow?.kascov?.spot }, { token: props.quote, decimals: quoteInfo.decimals, priced: !!quoteRow?.kascov?.spot }])} />
+          <PriceChart indexer={indexer} token={`${props.base}/${props.quote}`} decimals={baseInfo.decimals} ticker={unitOf(baseInfo)} quoteTicker={unitOf(quoteInfo)} dp={dp} refreshKey={heavyKey} resyncKey={resyncKey} usd={spec} {...kascovChartGate(baseToken.kascovStatus, [{ token: props.base, decimals: baseInfo.decimals, priced: !!baseRow?.kascov?.spot }, { token: props.quote, decimals: quoteInfo.decimals, priced: !!quoteRow?.kascov?.spot }])} />
           {idleNote ? <p class="small muted" style="margin:6px 0 0" data-testid="pair-chart-idle">{idleNote}</p> : null}
         </Section>
       }

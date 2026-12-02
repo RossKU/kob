@@ -291,6 +291,9 @@ export function OrderTicket(props: OrderTicketProps) {
     () => (pubkey && ext ? readThreshold({ maker: pubkey, tokenCovId: token.covenantId, extensionCommitment: ext }) : undefined),
     [pubkey, ext, token.covenantId, thresholdTick],
   );
+  // The private key signer refuses a buy that takes KRON asks itself, so a buy defaults to the
+  // choices it signs. A choice the user made stands, with the note below.
+  const takeRefused = !quote && signerRefusesTake(wallet.adapter?.id, token.program, { side: 'buy' });
   const ctx: TicketCtx = useMemo(
     () => ({
       decimals: token.decimals, scale, tick: token.tick ?? 1n, tzOffsetMin: new Date().getTimezoneOffset(), ...(rateMilli ? { rateMilli } : {}),
@@ -298,8 +301,9 @@ export function OrderTicket(props: OrderTicketProps) {
       ...(family ? { family } : {}),
       ...(quoteFamily ? { quoteFamily } : {}),
       delivery: { walletDefault: walletDelivery, ...(storedThreshold !== undefined ? { threshold: storedThreshold } : {}) },
+      ...(takeRefused ? { takeRefused } : {}),
     }),
-    [token.decimals, scale, token.tick, rateMilli, quote?.decimals, bestAsk, bestBid, family, quoteFamily, walletDelivery, storedThreshold],
+    [token.decimals, scale, token.tick, rateMilli, quote?.decimals, bestAsk, bestBid, family, quoteFamily, walletDelivery, storedThreshold, takeRefused],
   );
   // A streaming order's "price you saw" is the quote its side meets (buy: the best ask, sell: the
   // best bid). It is filled in and kept on the quote until the user types a price of their own.

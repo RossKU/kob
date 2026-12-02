@@ -813,3 +813,41 @@ describe('the direct fill defaults', () => {
     expect(take('fok', { amount: '1', price: '2', direct: 'order' }).take).toBe(false);
   });
 });
+
+describe('the defaults when the signer refuses a buy that takes from the book', () => {
+  const REFUSED: TicketCtx = { ...CTX, takeRefused: true };
+  const intentOf = (type: 'limit' | 'fok' | 'market', side: 'buy' | 'sell', values: Record<string, string>, ctx: TicketCtx = REFUSED) => {
+    const f = initialForm(type, side);
+    return buildIntent({ ...f, values: { ...f.values, ...values } }, ctx).intent as unknown as { take?: boolean; crossing?: string };
+  };
+
+  it('a crossing limit buy auctions to its limit and a FOK buy is an order for executors; the market order already is', () => {
+    expect(intentOf('limit', 'buy', { amount: '1', price: '2' }).crossing).toBe('auction');
+    expect(intentOf('fok', 'buy', { amount: '1', price: '2' }).take).toBe(false);
+    expect(intentOf('market', 'buy', { amount: '1' }).take).toBe(false);
+    expect(fieldDefault('crossing', 'limit', 'buy', REFUSED)).toBe('auction');
+    expect(fieldDefault('direct', 'fok', 'buy', REFUSED)).toBe('order');
+  });
+
+  it('sells, other wallets and pairs keep the defaults', () => {
+    expect(intentOf('limit', 'sell', { amount: '1', price: '2' }).crossing).toBe('take');
+    expect(intentOf('fok', 'sell', { amount: '1', price: '2' }).take).toBe(true);
+    expect(intentOf('limit', 'buy', { amount: '1', price: '2' }, CTX).crossing).toBe('take');
+    expect(intentOf('fok', 'buy', { amount: '1', price: '2' }, CTX).take).toBe(true);
+    expect(fieldDefault('crossing', 'limit', 'buy', { takeRefused: true, quoteDecimals: 8 })).toBe('take');
+  });
+
+  it('a choice the user made stands, the direct take included', () => {
+    expect(intentOf('limit', 'buy', { amount: '1', price: '2', crossing: 'take' }).crossing).toBe('take');
+    expect(intentOf('limit', 'buy', { amount: '1', price: '2', crossing: 'limit' }).crossing).toBe('limit');
+    expect(intentOf('fok', 'buy', { amount: '1', price: '2', direct: 'take' }).take).toBe(true);
+  });
+
+  it('a new form leaves these fields unset, so a wallet that connects later moves their default', () => {
+    const f = initialForm('limit', 'buy', true);
+    expect(f.values.crossing).toBeUndefined();
+    expect(f.values.direct).toBeUndefined();
+    expect(buildIntent({ ...f, values: { ...f.values, amount: '1', price: '2' } }, CTX).intent).toMatchObject({ crossing: 'take' });
+    expect(buildIntent({ ...f, values: { ...f.values, amount: '1', price: '2' } }, REFUSED).intent).toMatchObject({ crossing: 'auction' });
+  });
+});

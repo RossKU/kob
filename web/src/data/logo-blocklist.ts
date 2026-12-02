@@ -6,8 +6,8 @@
 // operator of the indexer reviews it and restores it. The indexer is the single source of truth
 // (`GET /v1/logo-blocklist`, `POST /v1/logo-reports`, docs/api.md 3.19 and 3.20). The GitHub
 // Issue form feeds the same list.
-// - The list is read at start and every 2 minutes. The last good one is kept in localStorage, so
-//   the first paint after a reload already hides what the last visit knew.
+// - The list is read at start and every 2 minutes while the page is shown. The last good one is
+//   kept in localStorage, so the first paint after a reload already hides what the last visit knew.
 // - The list fails open. When the indexer cannot be reached, answers anything but a well-formed
 //   list or has no such route, the last known list stays (empty on a first visit) and logos show.
 //   It never hides everything because it could not be read.
@@ -15,9 +15,10 @@
 //   A report recorded during the operator's cooldown hides nothing for anyone else, but this
 //   viewer has said what they think of the logo.
 import { defaultStorage, type StorageLike } from '../config';
+import { everyWhileVisible, type VisibilitySource } from '../ui/kit/hooks';
 
 export const LOGO_BLOCKLIST_KEY = 'kob.logo-blocklist.v1';
-/** How often the list is read again while the app is open. */
+/** How often the list is read again while the page is shown. A hidden page reads when shown. */
 export const LOGO_BLOCKLIST_REFRESH_MS = 120_000;
 const MAX_BODY = 1_000_000;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -61,8 +62,11 @@ export function parseBlocklist(doc: unknown): Set<string> | null {
 export interface BlocklistOptions {
   fetch?: typeof fetch;
   storage?: StorageLike | null;
+  /** The period of the reads while the page is shown. A hidden page reads once when shown again. */
   intervalMs?: number;
   timeoutMs?: number;
+  /** The page's visibility, for tests. The default is `document`. */
+  visibility?: VisibilitySource | null;
 }
 
 /** The hidden logos, kept current from the indexer. */
@@ -72,8 +76,8 @@ export interface LogoBlocklist {
   hideLocally(covenantId: string): void;
   subscribe(fn: () => void): () => void;
   /**
-   * Reads the list now and then every `intervalMs`, and returns the stop. Starting again with the
-   * same URL adds a user of its one timer.
+   * Reads the list now and then every `intervalMs` while the page is shown (`everyWhileVisible`),
+   * and returns the stop. Starting again with the same URL adds a user of its one timer.
    */
   start(url: string): () => void;
   /** One read. False when the list was not read, and the last known list stays. */
@@ -160,20 +164,10 @@ export function createLogoBlocklist(o: BlocklistOptions = {}): LogoBlocklist {
       if (url === '') return () => undefined;
       let entry = running.get(url);
       if (!entry) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let live = true;
-        const tick = async () => {
+        const stop = everyWhileVisible(async () => {
           await refresh(url);
-          if (live) timer = setTimeout(() => void tick(), interval);
-        };
-        void tick();
-        entry = {
-          users: 0,
-          stop: () => {
-            live = false;
-            if (timer !== undefined) clearTimeout(timer);
-          },
-        };
+        }, interval, o.visibility);
+        entry = { users: 0, stop };
         running.set(url, entry);
       }
       entry.users++;

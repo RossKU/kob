@@ -25,7 +25,10 @@ import type { HealthView } from '../data/indexer-types';
 export const DAA_PER_SECOND = 10n;
 /** How far kobd advances its present past the cursor block by the wall clock (PRESENT_AHEAD_MAX_SECS). */
 export const INDEXER_AHEAD_MAX_SECONDS = 90n;
-/** The lag at which the web's health still calls the indexer healthy (ui/shell/health.ts LAG_WARN_SECONDS). */
+/**
+ * The lag at which the web's health still calls the indexer healthy (ui/shell/health.ts
+ * LAG_OK_SECONDS).
+ */
 export const INDEXER_LAG_OK_SECONDS = 120n;
 /**
  * How far the node and the indexer may differ: the part of a healthy lag the indexer's present does

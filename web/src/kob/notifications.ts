@@ -525,6 +525,11 @@ export class NotificationStore {
     }
   }
 
+  /** The covenant ids of the stored snapshots, in lower case, without decoding them. */
+  orderIds(): Set<string> {
+    return new Set(Object.keys(this.state.snaps ?? {}).map((id) => id.toLowerCase()));
+  }
+
   setSnapshots(m: ReadonlyMap<Hex, OrderSnap>): void {
     // Keep every live order and the newest others. The map's insertion order is the indexer's
     // newest-first order.

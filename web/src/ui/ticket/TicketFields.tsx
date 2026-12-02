@@ -166,8 +166,14 @@ export function TicketFields(props: TicketFieldsProps) {
     const extra = props.helpExtra?.[id];
     return extra ? (base ? `${base} ${extra}` : extra) : base;
   };
+  // The wallet's signer refuses this buy's take, so the default moved to a choice it signs
+  // (form-state.ts `fieldDefault`). The help and the labels that name the default have a
+  // `.signer` variant then.
+  const moved = (id: string): boolean => fieldDefault(id, form.type, form.side, props.ctx) !== fieldDefault(id, form.type);
+  const signerKey = (id: string, key: string): string => (moved(id) && has(`${key}.signer`) ? `${key}.signer` : key);
   const helpOf1 = (id: string): string | undefined => {
-    const helpKey = props.quoteTicker && has(`ticket.help.${id}.pair`) ? `ticket.help.${id}.pair` : (id === 'maxFills' || id === 'direct') && has(`ticket.help.${id}.${form.type}`) ? `ticket.help.${id}.${form.type}` : props.flip && has(`ticket.help.${id}.inv`) ? `ticket.help.${id}.inv` : id.startsWith('ladder.') && has(`ticket.help.${id}.${form.type}`) ? `ticket.help.${id}.${form.type}` : `ticket.help.${id}`;
+    const helpKey0 = props.quoteTicker && has(`ticket.help.${id}.pair`) ? `ticket.help.${id}.pair` : (id === 'maxFills' || id === 'direct') && has(`ticket.help.${id}.${form.type}`) ? `ticket.help.${id}.${form.type}` : props.flip && has(`ticket.help.${id}.inv`) ? `ticket.help.${id}.inv` : id.startsWith('ladder.') && has(`ticket.help.${id}.${form.type}`) ? `ticket.help.${id}.${form.type}` : `ticket.help.${id}`;
+    const helpKey = signerKey(id, helpKey0);
     return helpKey !== 'ticket.help.amount' && has(helpKey) ? t(helpKey, { ticker, quote: props.quoteTicker ?? 'KAS', local: formatLocalTime(nextUtcMidnight(Date.now())) }) : undefined;
   };
   /**
@@ -243,8 +249,8 @@ export function TicketFields(props: TicketFieldsProps) {
                   labelledBy={labelId}
                   describedBy={describedBy}
                   invalid={invalid}
-                  value={value && !(pairNoTake && value === 'take') ? value : pairNoTake ? 'auction' : props.defaults?.[id] || fieldDefault(id, form.type) || spec.options?.[0] || ''}
-                  options={(props.options?.[id] ?? spec.options ?? []).filter((o) => !(pairNoTake && o === 'take')).map((o) => ({ value: o, label: t(has(`ticket.opt.${id}.${o}.${form.type}`) ? `ticket.opt.${id}.${o}.${form.type}` : `ticket.opt.${id}.${o}`) }))}
+                  value={value && !(pairNoTake && value === 'take') ? value : pairNoTake ? 'auction' : props.defaults?.[id] || fieldDefault(id, form.type, form.side, props.ctx) || spec.options?.[0] || ''}
+                  options={(props.options?.[id] ?? spec.options ?? []).filter((o) => !(pairNoTake && o === 'take')).map((o) => ({ value: o, label: t(signerKey(id, has(`ticket.opt.${id}.${o}.${form.type}`) ? `ticket.opt.${id}.${o}.${form.type}` : `ticket.opt.${id}.${o}`)) }))}
                   disabled={props.disabled}
                   onChange={(v) => props.onChange(id, v)}
                   data-testid={spec.testid}

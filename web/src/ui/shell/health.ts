@@ -31,17 +31,32 @@ export interface HealthAssessment {
   lagUnknown?: boolean;
   /** The trading data can be trusted as current. */
   fresh: boolean;
+  /**
+   * The level is `ok` with LAG_OK_SECONDS as the lag bound in place of LAG_WARN_SECONDS. The
+   * switches to a backup indexer and to standalone mode read this, not `level`. Absent means
+   * `level === 'ok'` (`healthyLag`).
+   */
+  healthy?: boolean;
 }
 
 /**
  * The indexer is announced (banner, "possibly out of date" mark on the book, warning in the status
  * bar) only when it is MORE than this many seconds behind the chain, whatever state it reports, or
- * when it follows and says it is not ok (its chain authority falls behind real time). A
- * `catching_up` follower a few seconds behind is not worth a banner. Above STALE it is an error
- * ("stale"), as the book cannot be trusted.
+ * when it follows and says it is not ok (its chain authority falls behind real time). An executor
+ * plans nothing once its index is this far behind, so a book older than that is not being
+ * matched. A `catching_up` follower a few seconds behind is not worth a banner. Above STALE it is
+ * an error ("stale"), as the book cannot be trusted.
  */
-export const LAG_WARN_SECONDS = 120;
+export const LAG_WARN_SECONDS = 30;
 export const LAG_STALE_SECONDS = 600;
+/**
+ * Up to this lag the indexer still counts as healthy for the failover to a backup indexer and for
+ * standalone mode (`healthy`), and for the chain present (kob/chain-present.ts).
+ */
+export const LAG_OK_SECONDS = 120;
+
+/** The indexer is healthy within LAG_OK_SECONDS (`HealthAssessment.healthy`). */
+export const healthyLag = (a: Pick<HealthAssessment, 'level' | 'healthy'>): boolean => a.healthy ?? a.level === 'ok';
 
 export interface HealthInput {
   /** The last successful answer, if any. */
@@ -55,6 +70,11 @@ export interface HealthInput {
 }
 
 export function assessIndexerHealth(i: HealthInput): HealthAssessment {
+  const a = assessAt(i, LAG_WARN_SECONDS);
+  return { ...a, healthy: assessAt(i, LAG_OK_SECONDS).level === 'ok' };
+}
+
+function assessAt(i: HealthInput, warnSeconds: number): HealthAssessment {
   // `lag_seconds` is the age of the indexer's verified cursor block. An indexer that sends the field
   // as null does not know that time yet: the lag is unknown, and the DAA lag, which is its node's
   // claim, is not read in its place. Only an older indexer that sends no `lag_seconds` at all is
@@ -73,7 +93,7 @@ export function assessIndexerHealth(i: HealthInput): HealthAssessment {
   // The lag the thresholds read: seconds, else the DAA lag (about 10 DAA per second). Null means
   // unknown.
   const lagKnown = lag ?? (!sendsSeconds && typeof h.lag_daa === 'number' ? h.lag_daa / 10 : null);
-  const withinTolerance = lagKnown !== null && lagKnown <= LAG_WARN_SECONDS;
+  const withinTolerance = lagKnown !== null && lagKnown <= warnSeconds;
   // A follower that died, or one that still says following but has not moved for 10 minutes, is
   // as unusable as an indexer that does not answer. An older indexer sends no `stale`: false.
   if (h.state === 'stopped') return mk('bad', 'stopped', lag);
@@ -82,8 +102,8 @@ export function assessIndexerHealth(i: HealthInput): HealthAssessment {
     case 'following':
       // kobd answers not ok while it follows when its chain authority does not keep up with real time
       // (`authority_pace` failing, above its 90 s tolerance): that is behind, under the bound too.
-      if (h.ok === false && lag !== null && lag <= LAG_WARN_SECONDS) return mk('warn', 'lagging', lag);
-      if (lag === null || lag <= LAG_WARN_SECONDS) return mk('ok', 'ok', lag);
+      if (h.ok === false && lag !== null && lag <= warnSeconds) return mk('warn', 'lagging', lag);
+      if (lag === null || lag <= warnSeconds) return mk('ok', 'ok', lag);
       return lag <= LAG_STALE_SECONDS ? mk('warn', 'lagging', lag) : mk('bad', 'stale', lag);
     case 'starting':
       return withinTolerance ? mk('ok', 'ok', lag) : mk('warn', 'starting', lag);

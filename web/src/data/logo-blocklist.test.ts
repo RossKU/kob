@@ -122,6 +122,27 @@ describe('the blocklist store', () => {
     expect(l.start('')()).toBeUndefined();
   });
 
+  it('a hidden tab does not read; it reads once when shown again after a missed period', async () => {
+    const handlers = new Set<() => void>();
+    const doc = { visibilityState: 'visible', addEventListener: (_t: 'visibilitychange', cb: () => void) => void handlers.add(cb), removeEventListener: (_t: 'visibilitychange', cb: () => void) => void handlers.delete(cb) };
+    const show = (s: string) => {
+      doc.visibilityState = s;
+      handlers.forEach((h) => h());
+    };
+    const f = json({ hidden: [] });
+    const l = createLogoBlocklist({ fetch: asFetch(f), storage: mem(), intervalMs: 120_000, visibility: doc });
+    const stop = l.start(URL_);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f).toHaveBeenCalledTimes(1);
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(f).toHaveBeenCalledTimes(1);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it('a viewer\'s own report hides the logo for them at once', () => {
     const l = createLogoBlocklist({ fetch: asFetch(json({ hidden: [] })), storage: mem() });
     const seen = vi.fn();
