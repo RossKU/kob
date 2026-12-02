@@ -66,11 +66,13 @@ use super::book::{BookKey, CovId, ListedOrder, Market};
 use super::candidate::*;
 use super::family::token_limits;
 
-/// Whether a pair fill whose own covenant outputs take `mass` (KIP-9, [`cov_mass`]) fits the block's storage-mass
-/// limit with the operator's outputs ([`operator_mass`]), as `candidate::kip9_limits` judges a KAS-book fill. Each
-/// output's own bound (0.08 KAS, `COV_OUTPUT_MIN`) is implied: an output below it takes the whole limit by itself.
-fn mass_ok(mass: u128) -> bool {
-    mass.saturating_add(operator_mass()) <= MASS_LIMIT
+/// Whether a pair fill whose own covenant outputs take `mass` (KIP-9, [`cov_mass`]) fits `limit`.
+///
+/// The operator's outputs ([`operator_mass`]) count, as `candidate::kip9_limits_in` judges a
+/// KAS-book fill. `limit` is [`CandCtx::fill_mass`], at most the block's limit. Each output's own
+/// bound (0.08 KAS, `COV_OUTPUT_MIN`) is implied: an output below it takes the whole limit alone.
+fn mass_ok(limit: u128, mass: u128) -> bool {
+    mass.saturating_add(operator_mass()) <= limit.min(MASS_LIMIT)
 }
 
 /// The KAS on the maker's delivery of a `KobPair` / `KobCondPair` fill that keeps a rest, as the builder makes it
@@ -777,7 +779,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                     } else {
                         cov_mass(v.saturating_add(cv) - f.tip_kas)
                     };
-                    mass_ok(mass)
+                    mass_ok(cx.fill_mass, mass)
                 }) && (s.max_fill == 0 || n <= s.max_fill)
             };
             (x.cap, x.part_cap) = cap_of(s.amount_left, s.min_fill, fits);
@@ -856,7 +858,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                             } else {
                                 0
                             };
-                            return out >= 0 && (left == 0 || out > 0) && tq > 0 && mass_ok(mass);
+                            return out >= 0 && (left == 0 || out > 0) && tq > 0 && mass_ok(cx.fill_mass, mass);
                         }
                         let (Some(pr), Some(back)) = (s.rpt_proceeds(n), s.rpt_back(n)) else { return false };
                         let out = if left > 0 { s.custody - pr - back } else { 0 };
@@ -866,7 +868,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                         } else {
                             0
                         };
-                        return so >= 0 && out >= 0 && (left == 0 || out > 0) && d_out > 0 && mass_ok(mass);
+                        return so >= 0 && out >= 0 && (left == 0 || out > 0) && d_out > 0 && mass_ok(cx.fill_mass, mass);
                     }
                     let out = s.custody - if s.is_ask() { n } else { so };
                     // The continuation of a partial fill is not dust. Else the maker's delivery is
@@ -879,7 +881,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                     } else {
                         cov_mass(v.saturating_add(cv) - tp)
                     };
-                    out >= 0 && (left == 0 || out > 0) && mass_ok(mass)
+                    out >= 0 && (left == 0 || out > 0) && mass_ok(cx.fill_mass, mass)
                 };
                 (x.cap, x.part_cap) = cap_of(x.cap, s.min_fill, ok);
                 (x.cap > 0).then_some(x)
@@ -1034,7 +1036,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                     if s.custody > 0 && b_new > 0 {
                         mass = mass.saturating_add(cov_mass(b_car));
                     }
-                    mass_ok(mass)
+                    mass_ok(cx.fill_mass, mass)
                 } else {
                     let mut left = v + a_car - s.delivery_carrier - tip;
                     let mut mass = cov_mass(s.delivery_carrier);
@@ -1043,7 +1045,7 @@ pub fn infos(o: &ListedOrder, cx: &CandCtx) -> Vec<PairInfo> {
                     } else {
                         mass = mass.saturating_add(cov_mass(b_car));
                     }
-                    mass_ok(mass.saturating_add(cov_mass(left)))
+                    mass_ok(cx.fill_mass, mass.saturating_add(cov_mass(left)))
                 }
             };
             let mut cap = s.amount_left;

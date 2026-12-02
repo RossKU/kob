@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use super::batch::{plan_batch, plan_batch_counted, work_units, BatchInput, PlanWork, WorkUnit};
 use super::book::{book_key, books, outpoint, BookKey, Clock, CovId, ListedOrder, Outpoint};
-use super::candidate::Class;
+use super::candidate::{operator_mass, Class, MASS_LIMIT};
 use super::family::{token_limits, Families, Lowered};
 use super::lower::{accounting, Accounting, LowerCtx};
 use super::planner::{Plan, PlannerConfig};
@@ -143,6 +143,58 @@ fn overrun(l: &Lowered, a: &Accounting, knob: u64) -> f64 {
     ]
     .into_iter()
     .fold(0.0, f64::max)
+}
+
+/// The least by which a refusal for storage mass lowers the storage mass one fill may take.
+///
+/// It is 1% of the block limit, so the attempts of a batch end even when the excess is a few grams.
+const FILL_MASS_STEP: u128 = MASS_LIMIT / 100;
+
+/// How a batch goes on after the builder refused a plan of two fills for its total storage mass.
+///
+/// Each fill is within the block's storage limit alone (`candidate::kip9_limits`), but the two
+/// together are not. One of them alone does not cross, so the search for the order a refusal comes
+/// from ([`bisect`]) finds nothing, and both would sit out the tick. The next attempts are:
+/// 1. The storage mass each fill may take (`CandCtx::fill_mass`) is lowered by the excess, at least
+///    by [`FILL_MASS_STEP`]. A fill planned at the edge of the limit for itself, such as a bid's
+///    partial fill that keeps the smallest continuation, is planned smaller and leaves room for the
+///    other. This repeats while the two are planned together and refused.
+/// 2. When no smaller fills of the two are planned, the second sits out, so the first may fill
+///    against another order.
+/// 3. When that plans nothing, the first sits out instead, so the second may.
+///
+/// The order that sits out is planned in the next batches of the tick, as with [`bisect`].
+struct Apart {
+    pair: [CovId; 2],
+    step: u8,
+}
+
+impl Apart {
+    /// The storage mass one fill may take after a refusal of `mass`, or None when it cannot fall.
+    fn lower(mass: u64, fill_mass: u128) -> Option<u128> {
+        let excess = u128::from(mass.saturating_sub(BLOCK_STORAGE_LIMIT)).max(FILL_MASS_STEP);
+        let lower = fill_mass.saturating_sub(excess);
+        (lower > operator_mass()).then_some(lower)
+    }
+
+    /// Plans the two apart, one step further. False when both steps are taken.
+    fn next(&mut self, probe: &mut BTreeSet<CovId>, fill_mass: &mut u128) -> bool {
+        let [first, second] = self.pair;
+        *fill_mass = MASS_LIMIT;
+        self.step += 1;
+        match self.step {
+            1 => {
+                probe.insert(second);
+                true
+            }
+            2 => {
+                probe.remove(&second);
+                probe.insert(first);
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The funding of a batch from `pool`, taken in pool order.
@@ -597,6 +649,7 @@ impl<'a> Tick<'a> {
         built: (Plan, Lowered, Accounting),
         planned_ex: &BTreeSet<CovId>,
         max_bytes: u64,
+        fill_mass: u128,
         planner: &PlannerConfig,
         build: &dyn Fn(&Plan) -> Option<(Lowered, Accounting)>,
     ) -> (Plan, Lowered, Accounting) {
@@ -646,6 +699,7 @@ impl<'a> Tick<'a> {
                     only: Some(&books),
                     deadline: self.plan_deadline(),
                     pair_ticks: Some(&ticks),
+                    fill_mass,
                 };
                 match plan_batch(&bi, planner) {
                     Some(p) if p.profit() >= want && keep.iter().all(|k| p.amount_of(&k.0) >= k.1) => {
@@ -699,6 +753,10 @@ impl<'a> Tick<'a> {
         let mut consolidate = true;
         let mut funding = select_funding(&self.pool, need, consolidate, &cfg.funding);
         let mut max_bytes = cfg.planner.tx_byte_budget();
+        // The storage mass one fill may take (`CandCtx::fill_mass`), and the two fills of the last
+        // plan refused for their total storage mass (`Apart`).
+        let mut fill_mass = MASS_LIMIT;
+        let mut apart: Option<Apart> = None;
         // Measured budgets for roles the table gives too little, the safety net below.
         let mut floor: BTreeMap<String, u16> = BTreeMap::new();
         let mut measured = false;
@@ -728,6 +786,7 @@ impl<'a> Tick<'a> {
                 only: None,
                 deadline: self.plan_deadline(),
                 pair_ticks: None,
+                fill_mass,
             };
             let own = (self.inventory_used != cfg.planner.inventory.used).then(|| {
                 let mut planner = cfg.planner.clone();
@@ -737,7 +796,13 @@ impl<'a> Tick<'a> {
             let planner = own.as_ref().unwrap_or(&cfg.planner);
             let (plan, work) = plan_batch_counted(&bi, planner);
             report.work.add(work);
-            let Some(plan) = plan else { break };
+            let Some(plan) = plan else {
+                // Two fills refused for their storage mass, and no smaller fills of them planned.
+                if apart.as_mut().is_some_and(|a| a.next(&mut probe, &mut fill_mass)) {
+                    continue;
+                }
+                break;
+            };
             *last_plan = plan.fills.iter().map(|f| f.cand.id).collect();
             let key = plan.book;
             let Some(adapter) = self.families.get(key.family) else {
@@ -816,6 +881,24 @@ impl<'a> Tick<'a> {
                     let why = format!("lowering: {e}");
                     report.anomalies.push((key, step, why.clone()));
                     last = Some((key, why));
+                    // Over the block's storage-mass limit with no output dust on its own, from two
+                    // fills that each fit alone (`Apart`). A larger plan is searched by `bisect`.
+                    if let Some(mass) = super::lower::storage_overrun(&e).filter(|_| plan.fills.len() == 2) {
+                        let pair = [plan.fills[0].cand.id, plan.fills[1].cand.id];
+                        if apart.as_ref().is_none_or(|a| a.pair != pair) {
+                            apart = Some(Apart { pair, step: 0 });
+                        }
+                        let a = apart.as_mut().expect("set above");
+                        if a.step == 0 {
+                            if let Some(lower) = Apart::lower(mass, fill_mass) {
+                                fill_mass = lower;
+                                continue;
+                            }
+                        }
+                        if a.next(&mut probe, &mut fill_mass) {
+                            continue;
+                        }
+                    }
                     // A refusal that names the order at fault, for its token programs or its family
                     // and nothing the plan chose, fails the same way every time that order is
                     // planned. So the order is quarantined like one whose planning panics, for this
@@ -932,7 +1015,7 @@ impl<'a> Tick<'a> {
                 (cfg.fees.capped(rate, l.built.fee.fee, cap_floor).is_none() && overrun(&l, &a, cfg.planner.max_tx_bytes) <= 1.0)
                     .then_some((l, a))
             };
-            let (plan, lowered, acct) = self.earliest_ticks((plan, lowered, acct), &planned_ex, max_bytes, planner, &build);
+            let (plan, lowered, acct) = self.earliest_ticks((plan, lowered, acct), &planned_ex, max_bytes, fill_mass, planner, &build);
             // The fee bound of every signing path (finding R8FX2-1): `max_tx_fee` at every rate, the floor included.
             // A batch above it is not signed: its orders wait for the next tick (a folded change shows in
             // the batch's profit, which the gate above already holds it to).
@@ -1110,6 +1193,7 @@ impl<'a> Tick<'a> {
                     only: Some(&only),
                     deadline: self.plan_deadline(),
                     pair_ticks: None,
+                    fill_mass: MASS_LIMIT,
                 };
                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plan_batch(&bi, &self.cfg.planner))).is_err() {
                     books_of.insert(k);
@@ -1288,6 +1372,7 @@ fn select_units(tk: &mut Tick, sel: &TickSelect, report: &mut TickReport) -> Opt
             only: None,
             deadline,
             pair_ticks: None,
+            fill_mass: MASS_LIMIT,
         };
         let cfg = &tk.cfg.planner;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work_units(&bi, cfg))).ok()?

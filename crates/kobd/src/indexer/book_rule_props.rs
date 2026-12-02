@@ -817,7 +817,15 @@ fn the_book_rule_holds_for_every_kind_at_every_time_of_its_window() {
                 let shown = shown_levels(&d.state, udaa, terms.price.unwrap_or(0), d.state.amount_left(), &w, t);
                 let total: i64 = shown.iter().map(|l| l.2.unwrap_or(0)).sum();
                 let (ex, by) = (std::collections::BTreeSet::new(), std::collections::BTreeMap::new());
-                let cx = CandCtx { t, utc: 0, excluded: &ex, by_id: &by, unaccepted: &ex, pair_ticks: None };
+                let cx = CandCtx {
+                    t,
+                    utc: 0,
+                    excluded: &ex,
+                    by_id: &by,
+                    unaccepted: &ex,
+                    pair_ticks: None,
+                    fill_mass: crate::matcher::candidate::MASS_LIMIT,
+                };
                 if let (AnyState::KobCurveAsk(cv), Some(first), Some(key)) = (&d.state, shown.first(), w.key) {
                     // the key is per base unit, the level per whole token
                     if (key * cv.scale as f64 - first.1 as f64).abs() > 1e-6 * (first.1 as f64).abs().max(1.0) {
@@ -970,7 +978,15 @@ fn a_curve_whose_window_passes_its_table_or_its_tip_is_refused_by_the_gate() {
     let AnyState::KobCurveAsk(cv) = &d.state else { unreachable!() };
     let shown = shown_levels(&d.state, 10, 1_000_000_000, Some(cv.amount_left), &w, 10);
     let (ex, by) = (std::collections::BTreeSet::new(), std::collections::BTreeMap::new());
-    let cx = CandCtx { t: 10, utc: 0, excluded: &ex, by_id: &by, unaccepted: &ex, pair_ticks: None };
+    let cx = CandCtx {
+        t: 10,
+        utc: 0,
+        excluded: &ex,
+        by_id: &by,
+        unaccepted: &ex,
+        pair_ticks: None,
+        fill_mass: crate::matcher::candidate::MASS_LIMIT,
+    };
     let mut fails = vec![];
     let built = check_curve_sequence(&lo, cv, &shown, &cx, true, &mut |f| fails.push(f.to_string()));
     assert!(fails.is_empty(), "{fails:?}; shown {shown:?}");

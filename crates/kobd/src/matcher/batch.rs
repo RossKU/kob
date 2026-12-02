@@ -128,6 +128,11 @@ pub struct BatchInput<'a> {
     /// The engine's earliest-tick search sets them ([`super::auction`]), and their fills carry that
     /// tick. `None` quotes every order at the lock time.
     pub pair_ticks: Option<&'a BTreeMap<CovId, i64>>,
+    /// Most KIP-9 storage mass one fill may take with the operator's outputs.
+    ///
+    /// It is [`MASS_LIMIT`] except in the engine's attempts after a refusal for storage mass
+    /// ([`CandCtx::fill_mass`]).
+    pub fill_mass: u128,
 }
 
 fn cmp_frac(a: (i128, i128), b: (i128, i128)) -> Ordering {
@@ -377,6 +382,7 @@ impl Universe {
             by_id: inp.by_id,
             unaccepted: inp.unaccepted,
             pair_ticks: inp.pair_ticks,
+            fill_mass: inp.fill_mass,
         };
         let direct_orders: Vec<&ListedOrder> = orders.iter().copied().filter(|o| !o.order.state.is_pair()).collect();
         let mut direct: Vec<Cand> = candidates_of(&direct_orders, &cx)

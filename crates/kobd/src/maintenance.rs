@@ -279,7 +279,15 @@ fn best_bid(inp: &MaintenanceInput, g: &Group, held: i64, t: i64) -> Option<(Lis
         .collect();
     let by_id: BTreeMap<CovId, ListedOrder> = mine.iter().map(|o| (o.id(), (*o).clone())).collect();
     let none = BTreeSet::new();
-    let cx = CandCtx { t, utc: inp.clock.utc, excluded: &inp.excluded, by_id: &by_id, unaccepted: &none, pair_ticks: None };
+    let cx = CandCtx {
+        t,
+        utc: inp.clock.utc,
+        excluded: &inp.excluded,
+        by_id: &by_id,
+        unaccepted: &none,
+        pair_ticks: None,
+        fill_mass: crate::matcher::candidate::MASS_LIMIT,
+    };
     let mut best: Option<(i128, i128, u64, CovId, usize, i64, i64)> = None;
     for c in candidates_of(&mine, &cx) {
         if c.side != Side::Bid || !c.is_plain() || c.trigger.is_some() {
@@ -366,7 +374,15 @@ fn ask_reference(inp: &MaintenanceInput, g: &Group, n: i64, t: i64) -> Option<(i
         .collect();
     let by_id: BTreeMap<CovId, ListedOrder> = mine.iter().map(|o| (o.id(), (*o).clone())).collect();
     let none = BTreeSet::new();
-    let cx = CandCtx { t, utc: inp.clock.utc, excluded: &inp.excluded, by_id: &by_id, unaccepted: &none, pair_ticks: None };
+    let cx = CandCtx {
+        t,
+        utc: inp.clock.utc,
+        excluded: &inp.excluded,
+        by_id: &by_id,
+        unaccepted: &none,
+        pair_ticks: None,
+        fill_mass: crate::matcher::candidate::MASS_LIMIT,
+    };
     let mut asks: Vec<_> = candidates_of(&mine, &cx)
         .into_iter()
         .filter(|c| c.side == Side::Ask && c.is_plain() && c.trigger.is_none() && c.cap > 0)

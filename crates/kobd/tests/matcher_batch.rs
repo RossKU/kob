@@ -336,6 +336,7 @@ fn the_batch_is_a_pure_function_of_the_view_t_and_the_configuration() {
                 only: None,
                 deadline: None,
                 pair_ticks: None,
+                fill_mass: kobd::matcher::candidate::MASS_LIMIT,
             },
             &PlannerConfig::default(),
         )
@@ -436,6 +437,7 @@ fn time_plan(orders: &[ListedOrder]) -> (Duration, usize) {
             only: None,
             deadline: None,
             pair_ticks: None,
+            fill_mass: kobd::matcher::candidate::MASS_LIMIT,
         },
         &PlannerConfig::default(),
     );

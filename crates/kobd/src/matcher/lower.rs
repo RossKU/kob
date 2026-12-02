@@ -336,6 +336,21 @@ pub fn insufficient_funds(err: &str) -> Option<(u64, u64)> {
     Some((need, have))
 }
 
+/// The storage mass of a transaction that the builder refused for its total storage mass.
+///
+/// The builder's error reads `the transaction's storage mass <m> exceeds the block limit ...` when
+/// no output is dust on its own but the outputs add up (`kob_protocol::tx`). Fewer or smaller legs
+/// fit.
+pub fn storage_overrun(err: &str) -> Option<u64> {
+    const MASS: &str = "the transaction's storage mass ";
+    let rest = &err[err.find(MASS)? + MASS.len()..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if !rest[digits.len()..].starts_with(" exceeds the block limit") {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 /// The exact economics of a built transaction for the operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accounting {

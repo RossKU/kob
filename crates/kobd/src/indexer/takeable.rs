@@ -90,7 +90,15 @@ pub(crate) fn kas_offer(o: &crate::matcher::book::ListedOrder, t: i64) -> Offer 
     use crate::matcher::candidate::{candidates_of, CandCtx};
     let (excluded, unaccepted) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     let by_id = std::collections::BTreeMap::new();
-    let cx = CandCtx { t, utc: 0, excluded: &excluded, by_id: &by_id, unaccepted: &unaccepted, pair_ticks: None };
+    let cx = CandCtx {
+        t,
+        utc: 0,
+        excluded: &excluded,
+        by_id: &by_id,
+        unaccepted: &unaccepted,
+        pair_ticks: None,
+        fill_mass: crate::matcher::candidate::MASS_LIMIT,
+    };
     let mut out = Offer::default();
     for c in candidates_of(&[o], &cx) {
         if out.take_min == 0 {
@@ -121,7 +129,15 @@ pub(crate) fn pair_offer(o: &crate::matcher::book::ListedOrder, t: i64) -> Optio
     use crate::matcher::candidate::CandCtx;
     let (excluded, unaccepted) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     let by_id = std::collections::BTreeMap::new();
-    let cx = CandCtx { t, utc: 0, excluded: &excluded, by_id: &by_id, unaccepted: &unaccepted, pair_ticks: None };
+    let cx = CandCtx {
+        t,
+        utc: 0,
+        excluded: &excluded,
+        by_id: &by_id,
+        unaccepted: &unaccepted,
+        pair_ticks: None,
+        fill_mass: crate::matcher::candidate::MASS_LIMIT,
+    };
     crate::matcher::pair::infos(o, &cx).into_iter().filter(|i| i.cap > 0).map(|i| (i.cap, i.price)).max()
 }
 

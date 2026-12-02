@@ -247,7 +247,9 @@ receives at least `⌈n·p/scale(A)⌉` of B, a `KobPair` bid pays exactly `⌊n
   plans a fill the builders refuse for storage mass: an order whose partial fills all would pass the limit is matched only
   in full, and a bid whose largest crossing fill would leave too small a continuation fills at its largest partial fill
   instead (an IOC against it takes that fill). The bound errs toward refusing: a fill within the operator reserve of the
-  limit may be buildable and is not planned;
+  limit may be buildable and is not planned. The bound is per fill, not per transaction: two or more fills that each fit
+  alone can pass the limit together, and the builder refuses such a transaction before signing (its message names the
+  storage mass and no leg). The engine then plans fewer or smaller fills (§3.5, "A refusal that names no order");
 - FOK: the fill consumes the whole order (ask: `n = amountLeft`; bid: less than one minimum fill of buying power left);
 - the order's UTXO appears at most once per transaction (one covenant input per id);
 - the transaction carries at most **8 token inputs** of the order's token, KRON 4 (`MAX_TOK_IN` of the family;
@@ -480,6 +482,16 @@ the other books their fills. A refusal that names no order is searched for: the 
 of the plan's fills and plans again, until a smaller plan passes (it is the batch; the fills left out are planned in the
 next batches) or a plan of one fill names the order. A fill the refusal does not come from sits out only those attempts,
 never the tick.
+A refusal of a plan of two fills for the transaction's total storage mass (`tx` "the transaction's storage mass ...
+exceeds the block limit", each fill within it alone, §2.2) is not searched that way, because neither fill crosses alone
+(`engine::Apart`). The engine first lowers the storage mass each fill may take (`CandCtx::fill_mass`, the block limit
+in every other attempt) by the excess, at least 1% of the limit, and plans again, so a fill planned at the edge of the
+limit for itself is planned smaller and leaves room for the other; this repeats while the two are planned together and
+refused. When no smaller fills of the two are planned, the second sits out and the first is planned against other orders,
+then the first sits out and the second is. The order that sits out is planned in the next batches of the tick. So two
+orders that can never share a transaction cost a few attempts a tick (within the batch's 24) and never hold back the
+other crossings of either. They are planned again, and refused again, every tick while both are listed: the engine keeps
+no memory of the refusal across ticks. A plan of more than two fills over the limit is searched by halving as above.
 The wallet funds one delivery carrier per possible fill (`ceil(amount / minFill)`, at most 64 by default) and discloses
 when fewer carriers make the rest fill only in full.
 
@@ -1157,7 +1169,9 @@ custodies (genuine holder of the token's program, owned by the exit id, exactly 
   still meets `ExceededCommittedScriptUnits` measures the inputs and commits what they use (the sighash does not commit to
   budgets) rather than skipping the batch.
 - The planner sizes a batch by an estimate of its bytes; when the built transaction exceeds a block mass limit, the
-  budget is scaled down by the overrun and the batch planned again (no fill is dropped for it).
+  budget is scaled down by the overrun and the batch planned again (no fill is dropped for it). The storage limit is the
+  exception: the builder refuses a transaction over it before returning one, so that refusal goes the way of a refusal
+  that names no order (§3.5, the two-fill case included).
 - Competing matchers race by fee; the loser's transaction is invalid, not harmful. The reference executor spreads the work
   among competing executors by a weighted random selection (§3.6), so most races are never run. The node offers replacement by fee
   (`submitTransactionReplacement`, RBF); the reference matcher never uses it: a batch stuck at a low rate stays pending

@@ -417,6 +417,12 @@ pub struct CandCtx<'a> {
     /// `t`. Only the quote of these orders moves, and their eligibility is judged at `t`. None
     /// quotes every order at `t`.
     pub pair_ticks: Option<&'a BTreeMap<CovId, i64>>,
+    /// Most KIP-9 storage mass one fill may take with the operator's outputs ([`kip9_limits_in`]).
+    ///
+    /// It is [`MASS_LIMIT`], the block's limit, except in the engine's attempts after the builder
+    /// refused a transaction for its total storage mass. There it is lower, so that a fill planned
+    /// at the edge of the limit leaves room for the other legs.
+    pub fill_mass: u128,
 }
 
 impl CandCtx<'_> {
@@ -683,7 +689,7 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 // The outputs a fill leaves must clear their KIP-9 dust bounds. These are a partial
                 // fill's payout, continuation and custody.
                 let cust = o.custody.as_ref().map(|x| x.utxo.amount.min(i64::MAX as u64) as i64).unwrap_or(0);
-                if !c.set_rules(plain_kip9(&state, v, cust, q, c.rules())) {
+                if !c.set_rules(plain_kip9_in(cx.fill_mass, &state, v, cust, q, c.rules())) {
                     continue;
                 }
                 if s.tif == TIF_FOK {
@@ -715,7 +721,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 let cust = o.custody.as_ref().map(|x| x.utxo.amount.min(i64::MAX as u64) as i64).unwrap_or(0);
                 let pay = |n: i64| s.proceeds(n);
                 let all = QtyRules { cap: s.max_fill(), min_fill: s.min_fill.max(1), rest_from: s.amount_left, part_cap: i64::MAX };
-                let Some(rules) = kip9_limits(
+                let Some(rules) = kip9_limits_in(
+                    cx.fill_mass,
                     all,
                     cov_mass(cust).saturating_add(cov_mass(v)),
                     |n| pay(n).map_or(MASS_NONE, plain_mass),
@@ -775,7 +782,7 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 // The outputs a fill leaves must clear their KIP-9 dust bounds. These are the
                 // continuation and the delivery.
                 let bought_kas = o.bought_custody.as_ref().map_or(0, |b| b.utxo.amount.min(i64::MAX as u64) as i64);
-                if !c.set_rules(plain_kip9(&state, v, bought_kas, q, c.rules())) {
+                if !c.set_rules(plain_kip9_in(cx.fill_mass, &state, v, bought_kas, q, c.rules())) {
                     continue;
                 }
                 if s.tif == TIF_FOK {
@@ -815,7 +822,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                         cv.value(n)?.checked_sub(budget)
                     };
                     let carriers = if cv.merge.is_some() { 0 } else { v.saturating_add(cust) };
-                    c.set_rules(kip9_limits(
+                    c.set_rules(kip9_limits_in(
+                        cx.fill_mass,
                         cv.rules(),
                         cov_mass(v).saturating_add(cov_mass(cust)),
                         |n| pay(n).map_or(MASS_NONE, plain_mass),
@@ -924,7 +932,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                     }
                     let cv = c.clone();
                     let left = |n: i64| s.spend(n, cv.quote).and_then(|sp| v.checked_sub(sp));
-                    c.set_rules(kip9_limits(
+                    c.set_rules(kip9_limits_in(
+                        cx.fill_mass,
                         cv.rules(),
                         cov_mass(on_d),
                         |_| 0,
@@ -1111,7 +1120,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 let left = |n: i64| s.spend(n, quote).and_then(|sp| v.checked_sub(sp)).map(|l| l.saturating_sub(dc));
                 let cont = |n: i64| left(n).map_or(MASS_NONE, |l| cov_mass(l.saturating_sub(ec)));
                 let fixed = cov_mass(dc).saturating_add(cov_mass(ec));
-                let r = kip9_limits(
+                let r = kip9_limits_in(
+                    cx.fill_mass,
                     c.rules(),
                     fixed,
                     |_| 0,
@@ -1216,7 +1226,8 @@ pub fn candidates_of(orders: &[&ListedOrder], cx: &CandCtx) -> Vec<Cand> {
                 let keep = |n: i64, extra: i64| {
                     s.prefund_of(n).map_or(MASS_NONE, |pre| cov_mass(v.saturating_sub(pre).saturating_sub(ec).saturating_add(extra)))
                 };
-                let r = kip9_limits(
+                let r = kip9_limits_in(
+                    cx.fill_mass,
                     c.rules(),
                     cov_mass(cust),
                     exit,
@@ -1425,8 +1436,20 @@ pub fn kip9_limits(
     part_down: impl Fn(i64) -> u128,
     end: impl Fn(i64) -> u128,
 ) -> Option<QtyRules> {
+    kip9_limits_in(MASS_LIMIT, r, fixed, part_up, part_down, end)
+}
+
+/// [`kip9_limits`] against `limit` in place of the block's limit ([`CandCtx::fill_mass`]).
+pub fn kip9_limits_in(
+    limit: u128,
+    r: QtyRules,
+    fixed: u128,
+    part_up: impl Fn(i64) -> u128,
+    part_down: impl Fn(i64) -> u128,
+    end: impl Fn(i64) -> u128,
+) -> Option<QtyRules> {
     let mut r = r;
-    let budget = MASS_LIMIT.saturating_sub(operator_mass());
+    let budget = limit.min(MASS_LIMIT).saturating_sub(operator_mass());
     let hi = r.cap.min(r.rest_from.saturating_sub(1)).min(r.part_cap);
     let mut part_cap = 0;
     if hi >= 1 && fixed <= budget {
@@ -1524,11 +1547,17 @@ fn first_true(lo: i64, hi: i64, f: &impl Fn(i64) -> bool) -> i64 {
 ///   its carrier (the refund split, [`closing_mass`]). A mode-1 bid holding its bought-custody
 ///   moves no carrier, and its D carries the custody's KAS `cust` instead.
 pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> Option<QtyRules> {
+    plain_kip9_in(MASS_LIMIT, s, v, cust, quote, r)
+}
+
+/// [`plain_kip9`] against `limit` in place of the block's limit ([`CandCtx::fill_mass`]).
+pub fn plain_kip9_in(limit: u128, s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> Option<QtyRules> {
     match s {
         AnyState::KobAsk(a) | AnyState::KobAskKron(a) => {
             let pay = |n: i64| a.proceeds_at(n, quote);
             let gtc = a.tif == TIF_GTC;
-            kip9_limits(
+            kip9_limits_in(
+                limit,
                 r,
                 cov_mass(cust).saturating_add(if gtc { cov_mass(v) } else { 0 }),
                 |n| pay(n).map_or(MASS_NONE, |p| plain_mass(p.saturating_add(if gtc { 0 } else { v }))),
@@ -1548,9 +1577,10 @@ pub fn plain_kip9(s: &AnyState, v: i64, cust: i64, quote: i64, r: QtyRules) -> O
             let closing = |n: i64| spend(n).map_or(MASS_NONE, |sp| closing_mass(on_d, v.saturating_sub(sp).saturating_sub(carrier)));
             if b.tif != TIF_GTC {
                 // An IOC or FOK bid never continues. Every fill delivers what its escrow keeps.
-                return kip9_limits(r, 0, |_| 0, closing, closing);
+                return kip9_limits_in(limit, r, 0, |_| 0, closing, closing);
             }
-            kip9_limits(
+            kip9_limits_in(
+                limit,
                 r,
                 0,
                 |n| match (used(n), spend(n)) {

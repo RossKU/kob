@@ -7,12 +7,16 @@
 #[path = "matcher_common/mod.rs"]
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::pair::*;
 use common::*;
-use kob_protocol::tx::SignedTx;
+use kob_protocol::state::PairState;
+use kob_protocol::tx::{SignedTx, BLOCK_COMPUTE_LIMIT, BLOCK_STORAGE_LIMIT, BLOCK_TRANSIENT_LIMIT};
 use kob_protocol::verify::{validate_signed, Validation};
-use kobd::matcher::book::{outpoint, ListedOrder};
-use kobd::matcher::engine::{tick_with, TickReport};
+use kobd::matcher::book::{outpoint, Clock, CovId, ListedOrder};
+use kobd::matcher::chain;
+use kobd::matcher::engine::{tick_with, TickInput, TickReport};
 use kobd::matcher::family::Families;
 
 /// Ten crossed books (tokens 0x60..0x69), a bid and an ask of 5 whole each.
@@ -93,4 +97,103 @@ fn a_refusal_naming_an_input_quarantines_the_order_that_input_spends() {
     assert!(owner.is_some(), "input 0 spends an order UTXO");
     let q: Vec<_> = r.quarantined.iter().map(|(id, _)| *id).collect();
     assert_eq!(q, vec![owner.unwrap()], "the quarantine lands on the order input 0 spends; {:?}", r.anomalies);
+}
+
+/// A `KobPair` of the 8 / 8 program whose order UTXO, custody and delivery carrier hold 0.2 KAS
+/// each. Two such orders that net with a partial fill are each within the block's storage limit
+/// alone, but not together (669,108 of 500,000).
+fn small_pair(id: u32, s: PairState) -> ListedOrder {
+    let carrier = KAS / 5;
+    let mut s = PairState { delivery_carrier: carrier as i64, ..s };
+    if !s.is_ask() {
+        s.custody = s.bid_escrow(s.amount_left, 4).expect("escrow");
+    }
+    let mut o = l_pair(id, T8, T8, s.clone(), 1_000);
+    o.order.utxo.amount = 5 * carrier + s.tip_kas(s.amount_left).expect("tip") as u64;
+    o.custody.as_mut().expect("a pair order has a custody").utxo.amount = carrier;
+    o
+}
+
+/// Runs `ticks` ticks over the book. Each prepared transaction is applied and accepted before the
+/// next tick.
+fn run_ticks(orders: Vec<ListedOrder>, ticks: usize) -> Vec<TickReport> {
+    let mut by_id: BTreeMap<CovId, ListedOrder> = orders.into_iter().map(|o| (o.id(), o)).collect();
+    let mut fund = funding(50 * KAS);
+    let mut out = vec![];
+    for k in 0..ticks {
+        let daa = NOW + 5 + k as u64;
+        let inp = TickInput {
+            orders: by_id.values().cloned().collect(),
+            clock: Clock { daa, utc: UTC },
+            funding: vec![fund.clone()],
+            excluded: Default::default(),
+        };
+        let r =
+            tick_with(&inp, &cfg(), &Families::default(), &signer(), &|s: &SignedTx| validate_signed(s).map_err(|e| e.to_string()));
+        for p in &r.prepared {
+            let m = p.signed.fee.mass;
+            assert!(m.storage <= BLOCK_STORAGE_LIMIT, "storage {} over the block limit", m.storage);
+            assert!(m.compute <= BLOCK_COMPUTE_LIMIT && m.transient <= BLOCK_TRANSIENT_LIMIT, "{m:?}");
+            assert!(p.validation.is_some(), "every prepared transaction passed the engine");
+            if let (_, Some(f)) = chain::apply(&mut by_id, &p.plan, &p.lowered.built, pk(MATCHER)) {
+                fund = f;
+            }
+        }
+        fund.utxo.block_daa_score = daa;
+        for o in by_id.values_mut() {
+            for u in std::iter::once(&mut o.order.utxo).chain(o.custody.as_mut().map(|c| &mut c.utxo)) {
+                if u.block_daa_score == chain::UNACCEPTED_DAA {
+                    u.block_daa_score = daa;
+                }
+            }
+        }
+        out.push(r);
+    }
+    out
+}
+
+fn storage_refusals(r: &TickReport) -> usize {
+    r.anomalies.iter().filter(|(_, _, why)| why.contains("storage mass") && why.contains("exceeds the block limit")).count()
+}
+
+/// The best crossing of a book is two orders that each fit the block's storage limit alone but
+/// not together, so no transaction can hold both. The search for one order to blame finds that
+/// neither plans alone. The bid is still matched against the next ask in the first tick, and the
+/// two orders do not sit out the tick (`engine::Apart`).
+#[test]
+fn two_fills_over_the_storage_limit_together_do_not_hold_back_other_crossings() {
+    let best_ask = small_pair(300, pask(1, T8, T8, 5 * WHOLE, RATE, PTIP));
+    let next_ask = small_pair(301, pask(2, T8, T8, 3 * WHOLE, RATE * 21 / 20, PTIP));
+    let bid = small_pair(400, pbid(20, T8, T8, 3 * WHOLE, RATE * 11 / 10, PTIP));
+    let reports = run_ticks(vec![best_ask, next_ask, bid], 3);
+    let first = &reports[0];
+    assert!(storage_refusals(first) >= 1, "the best crossing is over the storage limit: {:?}", first.anomalies);
+    assert_eq!(amount_in(first, cid(400)), 3 * WHOLE, "the bid is filled in the first tick; skipped {:?}", first.skipped);
+    assert_eq!(amount_in(first, cid(301)), 3 * WHOLE, "against the next ask");
+    assert_eq!(amount_in(first, cid(300)), 0);
+    // nothing crosses any more, so nothing is planned or refused again
+    for r in &reports[1..] {
+        assert!(r.prepared.is_empty() && storage_refusals(r) == 0, "{:?}", r.anomalies);
+    }
+}
+
+/// Two orders that can never share a transaction and have no other counterparty cost a bounded
+/// number of attempts each tick. That is one refusal, a plan with smaller fills that finds none,
+/// and each order planned without the other. A crossed book next to them is matched.
+#[test]
+fn two_fills_that_never_fit_together_cost_a_bounded_number_of_attempts() {
+    let mut v = vec![
+        small_pair(300, pask(1, T8, T8, 5 * WHOLE, RATE, PTIP)),
+        small_pair(400, pbid(20, T8, T8, 3 * WHOLE, RATE * 11 / 10, PTIP)),
+    ];
+    let other = l_bid_of(500, [0x5c; 32], T8, 6, P260, 5 * WHOLE);
+    v.push(other);
+    v.push(l_ask_of(501, [0x5c; 32], T8, 7, P250, 5 * WHOLE));
+    for (k, r) in run_ticks(v, 3).iter().enumerate() {
+        assert!(storage_refusals(r) <= 2, "tick {k}: {:?}", r.anomalies);
+        assert_eq!(amount_in(r, cid(300)) + amount_in(r, cid(400)), 0, "tick {k}");
+        if k == 0 {
+            assert_eq!(amount_in(r, cid(500)), 5 * WHOLE, "the other book is matched");
+        }
+    }
 }
