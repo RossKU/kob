@@ -415,7 +415,10 @@ A follower on a link of bandwidth `B` behind a chain producing `R` bytes/s catch
 never when `B <= R`. That is what happened on 10-01: the soak PC gets 1.2 to 1.8 MB/s from the remote node, the flood
 produced about 1.35 MB/s per indexer and two indexers shared the link, so a follower that fell behind could not catch up
 even with bounded batches. **Production indexers run on the node's host (loopback) or on its LAN**; a remote node is for
-development only. Give the link at least 3x the chain's peak byte rate.
+development only. Give the link at least 3x the chain's peak byte rate. A restart shows the cost too: an executor whose
+indexer follows a remote node plans again once it is within the lag tolerance, long before it is caught up, and under a
+heavy load loses its races meanwhile (`executor.md`, A.1, *A restart on a busy chain behind a remote node*: 24 and 26
+minutes to catch up after 2 s of downtime on TN10 at about 1,100 tx/s).
 
 **Cheaper request shapes (none available on v2.1.0)** [F: `rpc/service/src/service.rs`,
 `rpc/core/src/convert/verbosity.rs`]: `getVirtualChainFromBlockV2` takes a start hash, one verbosity level and

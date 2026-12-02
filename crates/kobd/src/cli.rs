@@ -829,7 +829,7 @@ fn start_note(a: &RunArgs) -> String {
     let plan = if x402 { Plan::Normal } else { crate::faststart::plan(&cfg) };
     match plan {
         Plan::Fresh | Plan::Resume => "Fast start: the matcher and keepers start within seconds, on the orders seen from now on. The history is indexed in the background (up to some hours on a new node), and the executor switches to the full book by itself.".into(),
-        Plan::Normal if cfg.db_path().exists() => "The indexer resumes from its stored position; the matcher and keepers start once it has caught up (usually seconds).".into(),
+        Plan::Normal if cfg.db_path().exists() => "The indexer resumes from its stored position; the matcher and keepers start once it is within the lag tolerance (usually seconds). On a busy chain behind a remote node the rest of the catch-up can take tens of minutes, and what is planned meanwhile mostly loses its races to executors that kept following.".into(),
         Plan::Normal => {
             let why = if x402 {
                 " (no fast start: the x402 facilitator is served)"

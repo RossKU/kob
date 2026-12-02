@@ -188,6 +188,16 @@ indexes the history first. Its first log lines say which applies.
   `max_lag_secs = 0` is the strict gate (only `following`, book-lag bound 300 DAA). The x402 facilitator's own book
   reads are not gated by it.
 
+**A restart on a busy chain behind a remote node.** The gate above lets a restarted executor plan as soon as its store is
+within the lag tolerance, not only once it is caught up. With the node over the WAN and the chain under heavy load, the rest
+of the catch-up can take tens of minutes, and all that time the matcher plans from a view that is behind and loses its races
+to executors that kept following. Measured on the TN10 soak during a third-party load test of about 1,100 tx/s, with the
+node over the WAN: two executors restarted after 2 s of downtime needed 24 and 26 minutes to be caught up again. They stayed
+within the soak's lag tolerance meanwhile (13 to 120 s behind), so they planned, and a restarted executor lost almost every
+race to the one that kept following: 5 transactions accepted in 26 minutes, against about 6 a minute before. Run the indexer
+next to its node (`indexer.md`, *Bandwidth: what following the chain costs per transaction*), and on a busy chain restart
+an executor when that loss of trading is acceptable.
+
 ### A.1.1 Fast start: trade within seconds, index the history meanwhile
 
 A first start on an empty data directory indexes the chain from the node's pruning point (about 30 h on testnet-10; over
@@ -1802,7 +1812,8 @@ let the hold above deal with a coin a forgotten transaction spends. `<data_dir>/
 (`kob_executor_restarts_total`). The standalone `kobd match` and `kobd keep` keep these files, and the keepers' subsidy window,
 in their `--state-dir` folder (one per process). Without `--state-dir` they keep them in memory only: a restart forgets what the
 last run left in the mempool (the node then refuses a coin planned again), and the keepers pay no subsidy, since each start
-would bring a fresh budget.
+would bring a fresh budget. What a restart costs in trading on a busy chain behind a remote node: A.1, *A restart on a busy
+chain behind a remote node*.
 
 **Exit for the supervisor.** `kobd --executor` ends with exit status 1 (`exiting so that a supervisor restarts the
 executor`) when its indexer stays stopped (`stopped`: its record log could not be written) or cannot write its database
