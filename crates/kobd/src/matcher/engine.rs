@@ -1334,8 +1334,9 @@ pub fn tick_with(inp: &TickInput, cfg: &EngineConfig, families: &Families, signe
         }
     }
     // At a share of 1 the units are classified after the reference has planned, from the view the
-    // tick started with. The plan is then exactly the reference's.
-    if let (Some(sel), Some(excluded)) = (cfg.select, start_excluded) {
+    // tick started with. The plan is then exactly the reference's. A tick that prepared nothing has
+    // nothing to mark and classifies nothing.
+    if let (Some(sel), Some(excluded)) = (cfg.select, start_excluded.filter(|_| !report.prepared.is_empty())) {
         let view = sane_view(inp, None);
         optional_orders = classify_units(&tk, &view, &excluded, sel.max_defer_daa)
             .map(|units| units.iter().filter(|(_, mandatory)| !mandatory).flat_map(|(w, _)| unit_members(&view, w)).collect());
