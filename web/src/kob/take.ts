@@ -12,7 +12,7 @@
 import type { BookOrder, BookOrderUtxo, BookView, OrderPlan, PlanEnv, PlanIssue, TakeFacts, TakeFill, TakeStep } from './plan-types';
 import type { BuiltTx, KeyUtxo, TokenUtxo } from './types';
 import { baseKind, describeOrder } from './order-facts';
-import { boughtOf } from './bought';
+import { boughtOf, deliveryModeOf } from './bought';
 import { atFloor, buildWithCap, recordFee } from './fee-policy';
 import { guardRequest } from './request-guard';
 import { KobError } from './wasm';
@@ -180,12 +180,21 @@ export interface TakeRequest {
   fee?: { feeRate?: string; feeMode?: string };
 }
 
+// A Top-up bid's fill is delivered as form 0, a plain UTXO of n to the maker. The contract lets the
+// filler pick the form, and the pre-sign check accepts no borrow-enabled output to another key.
+const deliveryOf = (p: Taken) => {
+  const st = p.utxo.order.state;
+  if (boughtOf(st) && p.utxo.boughtCustody) return { delivery: { custody: p.utxo.boughtCustody } };
+  if (deliveryModeOf(st) === '2') return { delivery: { form: 0 } };
+  return {};
+};
+
 const legOf = (p: Taken) => {
   const o = p.utxo.order;
   const order = { transactionId: o.transactionId, index: o.index, amount: o.amount, blockDaaScore: o.blockDaaScore ?? '0', covenantId: o.covenantId ?? p.utxo.covenantId, state: o.state.state };
   return p.fill.side === 'ask'
     ? { kind: 'ask', order, custody: p.utxo.custody, amount: str(p.fill.amount), t: null }
-    : { kind: 'bid', order, amount: str(p.fill.amount), t: null, ...(boughtOf(o.state) && p.utxo.boughtCustody ? { delivery: { custody: p.utxo.boughtCustody } } : {}) };
+    : { kind: 'bid', order, amount: str(p.fill.amount), t: null, ...deliveryOf(p) };
 };
 
 const INSUFFICIENT_RE = /insufficient funds: need (\d+) sompi, have (\d+) sompi/;
