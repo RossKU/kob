@@ -55,14 +55,17 @@ function orderKept(a: DecodedOrder, b: DecodedOrder): boolean {
   if (fixedTerms(x) !== fixedTerms(y) || json(a.delivery) !== json(b.delivery)) return false;
   if (y.activeFrom < x.activeFrom || (x.expiryDaa > 0n && y.expiryDaa < x.expiryDaa) || (x.expiryDaa === 0n) !== (y.expiryDaa === 0n)) return false;
   // The times also move by no more than a slow approval can explain. Without an auction, an expiry
-  // moves with the start, for a lifetime counted from it, or not at all, for an explicit date. It
-  // never moves alone by its own amount. An auction's expiry follows the length of the auction,
-  // which the price it starts from changes, so it is only capped.
+  // moves with the start, for a lifetime counted from it, or not at all, for an explicit date. An
+  // order with no start (active at once) counts its lifetime from the clock it is planned at, so
+  // its expiry moves with that clock: later, and only capped. Otherwise an expiry never moves alone
+  // by its own amount. An auction's expiry follows the length of the auction, which the price it
+  // starts from changes, so it is only capped.
   const dStart = y.activeFrom - x.activeFrom;
   if (dStart > RETIME_MAX_DELAY_DAA) return false;
   if (x.expiryDaa > 0n) {
     const dExpiry = y.expiryDaa - x.expiryDaa;
-    if (dExpiry > RETIME_MAX_DELAY_DAA || (!x.auction && dExpiry !== 0n && dExpiry !== dStart)) return false;
+    const fromClock = x.activeFrom === 0n && y.activeFrom === 0n;
+    if (dExpiry > RETIME_MAX_DELAY_DAA || (!x.auction && !fromClock && dExpiry !== 0n && dExpiry !== dStart)) return false;
   }
   const buy = x.side === 'buy';
   const better = (old: bigint, now: bigint) => (buy ? now <= old : now >= old);
