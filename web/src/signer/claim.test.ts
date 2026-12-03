@@ -14,11 +14,15 @@ import type { BuiltTx, OrderState } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
 import { MAKER, OTHER, TOKEN, goldenRequest, nodeFactsOf } from '../testing/chain-fixtures';
 import { BOUGHT, askOf, claim } from '../testing/claim-fixtures';
+import { claimWithPrevTxs } from '../testing/prev-tx-fixtures';
+import type { PrevTxs } from '../kob/prev-tx';
 
 const kob = loadKobNode();
 const HINTS = [{ covenantId: TOKEN.covenantId, ticker: 'TST', decimals: 3 }];
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const line = (s: ReturnType<typeof summarize>, label: RegExp) => s.lines.find((l) => label.test(l.label))?.value;
+/** The frame's summary of a claim built with the previous transactions of its unsigned inputs. */
+const claimSummary = (c: { built: BuiltTx; prevTxs: PrevTxs }) => summarize(kob, c.built, MAKER.pk, HINTS, undefined, undefined, { txs: c.prevTxs });
 
 /**
  * The claim's continuation re-derived from a changed price: the order would continue with other
@@ -34,8 +38,9 @@ function tampered(built: BuiltTx, os: OrderState): BuiltTx {
 
 describe('signer summary: claims', () => {
   it('a claim says what is claimed, from which order, where it goes, the carrier added and the fee', () => {
-    const { built, snap } = claim('create.bid.acc');
-    const s = summarize(kob, built, MAKER.pk, HINTS);
+    const c = claimWithPrevTxs(kob, 'create.bid.acc');
+    const { snap } = c;
+    const s = claimSummary(c);
     expect(s.problems).toBe(0);
     expect(s.title).toBe('Claim bought tokens');
     expect(line(s, /^Claims from order$/)).toBe(snap.covenantId);
@@ -49,15 +54,16 @@ describe('signer summary: claims', () => {
   });
 
   it('claim and merge, claim and place: their titles and where the tokens go', () => {
-    const merge = summarize(kob, claim('create.bid.acc', { tokens: [{ ...claimTokens()[0]! }] }).built, MAKER.pk, HINTS);
+    const merge = claimSummary(claimWithPrevTxs(kob, 'create.bid.acc', { tokens: [{ ...claimTokens()[0]! }] }));
+    expect(merge.problems).toBe(0);
     expect(merge.title).toBe('Claim bought tokens and merge');
     expect(line(merge, /^Goes to$/)).toBe('you, as one UTXO');
-    const place = summarize(kob, claim('create.bid.acc', { place: askOf(500n) }).built, MAKER.pk, HINTS);
+    const place = claimSummary(claimWithPrevTxs(kob, 'create.bid.acc', { place: askOf(500n) }));
     expect(place.problems).toBe(0);
     expect(place.title).toBe('Claim bought tokens and place an order');
     expect(line(place, /^Goes to$/)).toBe('0.5 TST into your new order, 0.2 TST to you');
     expect(place.orders).toHaveLength(1);
-    const all = summarize(kob, claim('create.bid.acc', { place: askOf(BOUGHT) }).built, MAKER.pk, HINTS);
+    const all = claimSummary(claimWithPrevTxs(kob, 'create.bid.acc', { place: askOf(BOUGHT) }));
     expect(line(all, /^Goes to$/)).toBe('your new order');
   });
 
@@ -122,12 +128,12 @@ describe('signer core: a claim request', () => {
     const send = (m: Record<string, unknown>) => core.receive(parseAppMessage(structuredClone({ p: SIGNER_PROTOCOL, ...m }))!);
     return { core, sent, send };
   };
-  const req = (built: BuiltTx, id = 'c1') => ({ type: 'sign', id, built, tokens: HINTS });
+  const req = (built: BuiltTx, id = 'c1', prevTxs?: PrevTxs) => ({ type: 'sign', id, built, tokens: HINTS, ...(prevTxs ? { prevTxs } : {}) });
 
   it('is shown decoded as a claim and signed only on approval', () => {
-    const { built } = claim('create.bid.acc');
+    const { built, prevTxs } = claimWithPrevTxs(kob, 'create.bid.acc');
     const { core, sent, send } = setup();
-    const p = send(req(built))!;
+    const p = send(req(built, 'c1', prevTxs))!;
     expect(p.summary.title).toBe('Claim bought tokens');
     expect(p.summary.problems).toBe(0);
     expect(sent.some((m) => m.type === 'signed')).toBe(false);
@@ -136,17 +142,20 @@ describe('signer core: a claim request', () => {
   });
 
   it('a tampered claim cannot be approved, and an update that tampers with a shown claim is held', () => {
-    const { built, snap } = claim('create.bid.acc');
+    const { built, prevTxs, snap } = claimWithPrevTxs(kob, 'create.bid.acc');
     const bad = tampered(built, snap.order.state);
     const a = setup();
-    a.send(req(bad));
+    const shown = a.send(req(bad, 'c1', prevTxs))!.summary.problemCodes;
+    expect(shown).toContain('claim-invalid');
+    expect(shown).not.toContain('frame-prev-tx');
     expect(a.core.approve('c1')).toBe(false);
     expect(a.sent.some((m) => m.type === 'signed')).toBe(false);
     const b = setup();
-    b.send(req(built));
-    const u = b.send({ type: 'update', id: 'c1', built: bad, tokens: HINTS })!;
+    expect(b.send(req(built, 'c1', prevTxs))!.summary.problemCodes).toEqual([]);
+    const u = b.send({ type: 'update', id: 'c1', built: bad, tokens: HINTS, prevTxs })!;
     expect(u.change).toBe('shown');
     expect(u.summary.problemCodes).toContain('claim-invalid');
+    expect(u.summary.problemCodes).not.toContain('frame-prev-tx');
     expect(b.core.approve('c1')).toBe(false);
   });
 });

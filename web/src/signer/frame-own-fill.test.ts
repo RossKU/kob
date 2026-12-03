@@ -22,7 +22,7 @@ import { golden, goldenRequest, keyUtxo, MAKER, OTHER, TOKEN, tokenState } from 
 import { unsignedNotAdmitted } from './shapes';
 import { bundle } from '../testing/hostile-tx';
 import { summarize } from './summary';
-import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { withPrevTxs, withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
@@ -39,7 +39,15 @@ const CARRIER = 1_000_000_000n;
 const REFUSED = 'This signer does not sign this transaction';
 const UNSIGNED_REFUSAL = /^Input \d+ is spent without your signature, .*this action needs a wallet extension \(KasWare or Kaspire\)\.$/;
 
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/**
+ * The frame on `b` with previous transactions that show exactly the entries it claims. For an
+ * honest request, and for the attacks here whose every claimed state is true, that is the chain.
+ * For a relabelled input it is the claim, which the shape rules still refuse.
+ */
+const frame = (b: BuiltTx) => {
+  const bound = withPrevTxs(kob, b);
+  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+};
 /** A golden take with the resting order's maker OTHER and the wallet as the taker. */
 const takeRequest = (name: string) => JSON.parse(JSON.stringify(golden().transactions.find((t) => t.name === name)!.request).split(GOLDEN_MAKER).join(OTHER.pk).split(GOLDEN_TAKER).join(MAKER.pk));
 type Leader = Extract<SigPlan, { kind: 'tokenLeader' }>;
@@ -554,6 +562,8 @@ describe('an input claimed as a UTXO of the wallet\'s signed order, or as its ow
     expect(s.lines.some((l) => /to other keys/.test(l.label))).toBe(true);
     // a KCC-20 token of the wallet's key needs its signature: unsigned, it is not admitted
     expectRefused(b, UNSIGNED_REFUSAL);
+    // the real previous transactions of the two inputs show the order and its custody
+    expectFactsRefused(b, reorder(loneOwnAskToOther(), [1, 0, 2]));
   });
 });
 

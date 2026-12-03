@@ -21,7 +21,7 @@ import { t } from '../i18n';
  * holds. Off, such an input is judged on the app's claim, under the closed list of
  * signer/shapes.ts `unsignedNotAdmitted`.
  */
-export const PREV_TX_REQUIRED = false;
+export const PREV_TX_REQUIRED = true;
 
 /** What the frame found of the inputs the wallet does not sign. */
 export type InputFacts =

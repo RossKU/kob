@@ -7,14 +7,18 @@ import { parseAppMessage } from '../signer/protocol';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { pubkeyToAddress, spkStringToAddress } from '../data/kaspa-sdk';
 import { MockNode } from '../testing/mock-node';
-import { MAKER_PK, MAKER_SK, OTHER_SK } from '../testing/token-fixtures';
-import { buildCancel, buildSend, kob } from '../testing/wallet-fixtures';
+import { MAKER_PK, MAKER_SK, OTHER_SK, sendTokensRequest } from '../testing/token-fixtures';
+import { buildSend, kob } from '../testing/wallet-fixtures';
 import { addressOfSpk, p2pkSpk } from '../../mock/address.mjs';
 import { planOrder } from '../kob/plan';
 import { MAKER_SK as TICKET_SK } from '../testing/fixtures';
 import { buildIntent } from '../ui/ticket/form-state';
 import { CTX, form, ticketEnv } from '../ui/ticket/ticket-fixtures';
 import type { BuiltTx } from '../kob/types';
+import type { PrevTxs } from '../kob/prev-tx';
+import { goldenRequest } from '../testing/golden';
+import { buildWithPrevTxs } from '../testing/prev-tx-fixtures';
+import { unsignedParents, type PrevTxSource } from './prev-txs';
 import { emptyIssueForm, planIssue } from '../kob/issue';
 import { formatKas } from '../kob/units';
 import { pubkeyOf } from '../testing/local-signer';
@@ -30,7 +34,7 @@ const NET = 'testnet-10';
  * parser). `user` decides what the person at the frame does with a request: approve, reject, or
  * nothing (the request stays open).
  */
-function pair(user: (req: PendingRequest) => 'approve' | 'reject' | 'ignore' = () => 'approve') {
+function pair(user: (req: PendingRequest) => 'approve' | 'reject' | 'ignore' = () => 'approve', prevTxs?: PrevTxSource) {
   const log: string[] = [];
   let host!: SignerHost;
   const core = createSignerCore({ sdk, kob, post: (m) => queueMicrotask(() => host.receive(structuredClone(m))) });
@@ -47,13 +51,20 @@ function pair(user: (req: PendingRequest) => 'approve' | 'reject' | 'ignore' = (
       }),
     { onConnected: (pk) => log.push(`connected ${pk}`), onRequest: (a) => log.push(`request ${a}`), onForgotten: () => log.push('forgotten') },
   );
-  const adapter = createLocalKeyAdapter({ host: () => host, sdk });
+  const adapter = createLocalKeyAdapter({ host: () => host, sdk, ...(prevTxs ? { prevTxs } : {}) });
   const connect = async (sk = MAKER_SK) => {
     core.importKey(sk);
     await new Promise((r) => setTimeout(r, 0));
   };
   return { core, host, adapter, log, connect };
 }
+
+/** A source of previous transactions: a request gets those of `pool` its unsigned inputs name. */
+const sourceOf = (pool: PrevTxs): PrevTxSource => ({
+  remember: () => undefined,
+  collect: async (b) => Object.fromEntries([...unsignedParents(b).keys()].filter((id) => pool[id]).map((id) => [id, pool[id]!])),
+  held: () => Object.keys(pool).length,
+});
 
 const seeded = (built: BuiltTx) => {
   const n = new MockNode({ network: NET, addressOf: (spk) => spkStringToAddress(sdk, spk, NET) });
@@ -81,13 +92,14 @@ describe('private-key adapter (the app side of the signer frame)', () => {
   });
 
   it('runs the whole pipeline (build -> frame signs after approval -> finalize -> validate -> submit) for a token send and a cancel', async () => {
-    for (const build of [buildSend, buildCancel]) {
+    // the cancel's custody input is unsigned: it goes with its previous transaction
+    for (const request of [sendTokensRequest(), goldenRequest('cancel.ask', MAKER_PK)]) {
       const { adapter, connect, log } = pair();
       await connect();
       await adapter.connect(NET);
-      const built = build();
+      const { built, prevTxs } = buildWithPrevTxs(kob, request);
       const node = seeded(built);
-      const res = await signAndSubmit({ kob, node, adapter, built, network: NET });
+      const res = await signAndSubmit({ kob, node, adapter, built, network: NET, prevTxs });
       expect(res.txid).toBe(built.tx.id);
       expect(node.submissions).toHaveLength(1);
       expect(log.filter((l) => l.startsWith('request'))).toEqual(['request true', 'request false']);
@@ -96,11 +108,12 @@ describe('private-key adapter (the app side of the signer frame)', () => {
 
   it('an update of the request shown in the frame is what Approve signs and what is sent (the open confirmation follows the market)', async () => {
     let shownId = '';
-    const { adapter, connect, core } = pair((req) => ((shownId = req.id), 'ignore'));
+    // the update is a cancel: the page's source gives it the previous transaction of its custody
+    const { built: second, prevTxs } = buildWithPrevTxs(kob, goldenRequest('cancel.ask', MAKER_PK));
+    const { adapter, connect, core } = pair((req) => ((shownId = req.id), 'ignore'), sourceOf(prevTxs));
     await connect();
     await adapter.connect(NET);
     const first = buildSend();
-    const second = buildCancel();
     const node = seeded(first);
     node.seedFromInputs(second.tx);
     let replace: ((b: BuiltTx) => void) | null = null;

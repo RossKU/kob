@@ -23,12 +23,20 @@ import { MAKER, TOKEN, golden, goldenRequest, keyUtxo, placeGolden, tokenState, 
 import { claim } from '../testing/claim-fixtures';
 import { frameShape, unsignedNotAdmitted } from './shapes';
 import { summarize } from './summary';
-import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { withPrevTxs, withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/**
+ * The frame on `b` with previous transactions that show exactly the entries it claims. For an
+ * honest request that is the chain. For a relabelled outpoint it is the claim, which the shape and
+ * decoder rules still refuse.
+ */
+const frame = (b: BuiltTx) => {
+  const bound = withPrevTxs(kob, b);
+  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+};
 const REFUSED = 'This signer does not sign this transaction';
 const UNSIGNED_REFUSAL = /^Input \d+ is spent without your signature, .*this action needs a wallet extension \(KasWare or Kaspire\)\.$/;
 /** The KAS the app claims for the stray, and what the claimed fee adds for the extra input. */

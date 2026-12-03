@@ -8,6 +8,7 @@ import {
 import { decodeSigning } from './decode';
 import { summarize } from '../signer/summary';
 import { holding } from '../testing/claim-fixtures';
+import { buildWithPrevTxs } from '../testing/prev-tx-fixtures';
 import { parseRegistry } from './registry';
 import type { ResolvedRecord } from './records';
 import type { CancelPositionRequest, Hex, OrderState } from './types';
@@ -605,7 +606,13 @@ describe('snapshots', () => {
 });
 
 describe('the planners leave every stray for the private-key signer (leaveStrays)', () => {
-  const frameOf = (plan: CancelPlan) => summarize(kob, plan.built!, MAKER.pk, []);
+  // The frame's screen of the plan, with the previous transactions of the inputs it does not sign.
+  // The request is built again over the moved outpoints, as a new order's covenant id derives from
+  // them.
+  const frameOf = (plan: CancelPlan) => {
+    const { built, prevTxs } = buildWithPrevTxs(kob, plan.request);
+    return summarize(kob, built, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  };
   const left = (plan: CancelPlan) => plan.issues.filter((i) => i.code === 'cancel.strays-left').reduce((a, i) => a + Number(i.params?.count ?? 0), 0);
 
   it('a cancel of an ask with strays ends it without them, says how many stay, and the frame signs it', () => {

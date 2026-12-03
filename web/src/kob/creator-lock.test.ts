@@ -18,6 +18,7 @@ import { buildIssuanceModel } from '../ui/confirm/issuance-model';
 import { creationSummary, summarize } from '../signer/summary';
 import { genesisClaimOf } from '../wallet/create';
 import { t } from '../i18n';
+import { withPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const KAS = 100_000_000n;
@@ -199,8 +200,9 @@ describe('the unlock', () => {
     expect([tok.unlocked, tok.fromWallet, tok.toMaker, tok.walletDelta, tok.toOthers]).toEqual([400n * 10n ** 8n, 0n, 400n * 10n ** 8n, 400n * 10n ** 8n, 0n]);
     expect(s.net.kas.walletDelta).toBe(-s.net.kas.fee);
     expect(s.info.map((i) => i.code)).toContain('unlock-tokens');
-    // the frame's summary
-    const sum = summarize(kob, unlock, maker, []);
+    // the frame's summary, with the previous transaction of the locked share it does not sign
+    const bound = withPrevTxs(kob, unlock);
+    const sum = summarize(kob, bound.built, maker, [], undefined, undefined, { txs: bound.prevTxs });
     expect(sum.problems).toBe(0);
     expect(sum.title).toBe('Unlock your creator lock');
   });

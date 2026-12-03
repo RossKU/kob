@@ -139,6 +139,9 @@ test('connect with a private key in the signer frame, place and cancel an order 
   const subs = await mock.submitted(false);
   expect(subs).toHaveLength(2);
   expect(subs[1]!.closed).toEqual([{ covenantId: id, entry: 'cancel', status: 'cancelled' }]);
+  // the cancel spends the order and its custody without the key's signature: the frame got the
+  // place this tab signed as their previous transaction, so the index was never asked
+  expect(await mock.prevTxStats(), 'no previous transaction asked of the index').toMatchObject({ calls: 0, refused: 0 });
 
   const readable = await pageReadable(page);
   expect(readable).not.toContain(SECRET);
@@ -448,6 +451,32 @@ test('a late Approve (9 s in the frame) on a market order: the frame is not show
   expect(Number(state.activeFrom)).toBeGreaterThanOrEqual(shownStart);
   expect(Number(state.activeFrom) - shownStart).toBeLessThanOrEqual(40);
   expect(Number(state.expiryDaa)).toBeGreaterThan(Number(state.activeFrom));
+  // the asks it buys from are spent without the key's signature: their previous transactions came
+  // from the index, each of them id-true
+  expect((await mock.prevTxStats()).calls, 'the index gave the previous transactions').toBeGreaterThan(0);
+});
+
+test('a previous transaction the index does not keep: the app says so and what to do, the frame is never shown, nothing is sent', async ({ appPage: page, mock }) => {
+  await fund(mock);
+  await openMarket(page, mock, { connect: false });
+  await connectKey(page);
+  await expect(page.getByTestId('wallet-address')).toBeVisible();
+  await expect(page.getByTestId('signer-overlay')).toBeHidden();
+  // a market buy spends resting asks of other keys, none of them signed by this key
+  await mock.prevTxs('not_kept');
+  await chooseOption(page.getByTestId('order-type'), 'market');
+  await page.getByTestId('order-side-buy').click();
+  await page.getByTestId('order-amount').fill('1');
+  await waitReviewable(page);
+  await page.getByTestId('order-place').click();
+  const read = await expectStopped(page, 'failed', { code: 'prev-tx-unkept' });
+  const words = 'the index keeps no copy of one of those transactions';
+  await expect(page.getByTestId('toast-error')).toContainText(words);
+  await expect(page.getByTestId('toast-error')).toContainText('Use a wallet extension (KasWare or Kaspire) for this action.');
+  if (read.text) expect(read.text).toContain(words);
+  await expect(page.getByTestId('signer-overlay')).toBeHidden();
+  expect(await mock.submitted(false), 'nothing was sent').toHaveLength(0);
+  expect((await mock.prevTxStats()).calls).toBeGreaterThan(0);
 });
 
 test.describe('the app\'s hints in the signer frame (a phone, 390 px)', () => {

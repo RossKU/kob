@@ -9,6 +9,7 @@ import type { BuiltTx } from './types';
 import { loadKobNode } from './wasm.node';
 import { MAKER, keyUtxo, nodeFactsOf, placeGolden, tradableRegistryJson } from '../testing/chain-fixtures';
 import { summarize } from '../signer/summary';
+import { buildWithPrevTxs, withPrevTxs } from '../testing/prev-tx-fixtures';
 import { sweepTakingCustody } from '../testing/hostile-tx';
 
 const kob = loadKobNode();
@@ -63,11 +64,15 @@ describe('an order-ending cancel must spend the custody its state holds', () => 
       expect(codes(decodeSigning({ kob, built: evil, maker: MAKER.pk, registry, nodeInputs: nodeFactsOf(evil) }))).toContain('custody-unreleased');
       // the frame: no node facts, no registry, no expectations
       expect(codes(decodeSigning({ kob, built: evil, maker: MAKER.pk, registry: null }))).toContain('custody-unreleased');
-      // the frame's summary: today it said only 'Closes order' with no token line; now it names the problem and Approve stays off
-      const frame = summarize(kob, evil, MAKER.pk, []);
+      // The frame's summary names the problem and Approve stays off. Both are given the previous
+      // transactions of the inputs they do not sign.
+      const bound = withPrevTxs(kob, evil);
+      const frame = summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
       expect(frame.problemCodes).toContain('custody-unreleased');
+      expect(frame.problemCodes).not.toContain('frame-prev-tx');
       expect(frame.problems).toBeGreaterThan(0);
-      expect(summarize(kob, plan.built!, MAKER.pk, []).problems).toBe(0);
+      const fair = buildWithPrevTxs(kob, plan.request);
+      expect(summarize(kob, fair.built, MAKER.pk, [], undefined, undefined, { txs: fair.prevTxs }).problems).toBe(0);
     });
   }
 });
@@ -112,8 +117,10 @@ describe('a spend that keeps the order alive must leave its custody (finding R8F
     const evil = sweepTakingCustody(kob, honest.built!, snap, stray);
     expect(codes(decodeSigning({ kob, built: evil, maker: MAKER.pk, registry, nodeInputs: nodeFactsOf(evil) }))).toContain('sweep-custody-spent');
     expect(codes(decodeSigning({ kob, built: evil, maker: MAKER.pk, registry: null }))).toContain('sweep-custody-spent');
-    const frame = summarize(kob, evil, MAKER.pk, []);
+    const bound = withPrevTxs(kob, evil);
+    const frame = summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
     expect(frame.problemCodes).toContain('sweep-custody-spent');
+    expect(frame.problemCodes).not.toContain('frame-prev-tx');
     // the "keeps its id, terms and custody" line is not said for it
     expect(decodeSigning({ kob, built: evil, maker: MAKER.pk, registry: null }).info.map((i) => i.code)).not.toContain('swept-in-place');
   });

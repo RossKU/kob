@@ -15,10 +15,15 @@ import { snapshotOfRecovered } from '../testing/chain-fixtures';
 import { bundle, continuationAsGenesis } from '../testing/hostile-tx';
 import { summarize } from './summary';
 import { decodeSigning } from '../kob/decode';
+import { withPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const build = (name: string): BuiltTx => kob.build(goldenRequest(name, MAKER.pk) as never);
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/** The frame on a request that is honest about its inputs, given their previous transactions. */
+const frame = (b: BuiltTx) => {
+  const bound = withPrevTxs(kob, b);
+  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+};
 /**
  * The golden fills of a resting order. `goldenRequest` gives the resting order's maker and the
  * taker the same key, which makes each a fill of the wallet's own order, and no app flow builds
@@ -289,7 +294,8 @@ it('the frame lines of each action', async () => {
   ];
   const text: string[] = [];
   for (const [name, make] of cases) {
-    const s = summarize(kob, make(), MAKER.pk, [{ covenantId: '70'.repeat(32), ticker: 'EXKCC', decimals: 3, source: 'declared' }]);
+    const bound = withPrevTxs(kob, make());
+    const s = summarize(kob, bound.built, MAKER.pk, [{ covenantId: '70'.repeat(32), ticker: 'EXKCC', decimals: 3, source: 'declared' }], undefined, undefined, { txs: bound.prevTxs });
     text.push(`### ${name}: ${s.title}${s.problems ? ` (PROBLEMS: ${s.problemCodes.join(', ')})` : ''}`);
     for (const l of s.lines) text.push(`  ${l.label}: ${l.value}${l.dir ? ` [${l.dir}]` : ''}`);
     text.push(`  Network fee: ${s.fee}`);

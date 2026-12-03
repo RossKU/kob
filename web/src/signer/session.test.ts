@@ -15,7 +15,10 @@ import { tableHash, type RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { MAX_MERGE_TXS, buildMergeLink, mergeCarry, planMerge, type MergeLink, type MergePlan, type MergeToken } from '../kob/merge';
 import { keyState } from '../kob/token-state';
+import type { PrevTxs } from '../kob/prev-tx';
 import type { BuiltTx, Kcc20State, TokenUtxo } from '../kob/types';
+import { t } from '../i18n';
+import { bindPrevTxs, forgedPrevTxs, prevTxOf } from '../testing/prev-tx-fixtures';
 import { loadKobNode } from '../kob/wasm.node';
 import { MAKER, OTHER, TOKEN, goldenRequest, keyUtxo, tokenUtxo } from '../testing/chain-fixtures';
 
@@ -261,7 +264,7 @@ function setup(at = { now: 0 }) {
   return { core, sent, send, app, last, at };
 }
 const open = (p: MergePlan, id = 'o1') => ({ type: 'session-open', id, plan: p.links.map((l) => l.built), tokens: HINTS, registry: TABLE });
-const step = (built: BuiltTx, id: string, session?: string) => ({ type: 'sign', id, built, tokens: HINTS, ...(session ? { session } : {}) });
+const step = (built: BuiltTx, id: string, session?: string, prevTxs?: PrevTxs) => ({ type: 'sign', id, built, tokens: HINTS, ...(session ? { session } : {}), ...(prevTxs ? { prevTxs } : {}) });
 type Signed = Extract<SignerToApp, { type: 'signed' }>;
 const finalId = (built: BuiltTx, m: SignerToApp): string => kob.finalize(built, (m as Signed).signatures, { tightenBudgets: true }).tx.id;
 
@@ -384,6 +387,41 @@ describe('signer core: one-approval session', () => {
     expect(c.last().type).toBe('signed');
     expect(c.send(step(p.links[0]!.built, 's0b', sid))?.id).toBe('s0b');
     expect(c.sent.at(-1)).toEqual({ p: P, type: 'session-closed', sid, reason: 'refused' });
+  });
+
+  it('a step with the id-true previous transaction of an input it signs is signed without a prompt', () => {
+    // A merge signs every input it spends. The previous transaction of its first input is made, and
+    // the plan is planned again over the UTXOs moved to that transaction's id.
+    const { moved, prevTxs } = bindPrevTxs(kob, clone(plan7().links[0]!.built), [0]);
+    const move = <U extends { transactionId: string }>(u: U): U => ({ ...u, transactionId: moved.get(u.transactionId) ?? u.transactionId });
+    const p = planMerge(env(FUNDING.map(move)), STD, utxos(7).map(move));
+    expect(p.ok).toBe(true);
+    const first = p.links[0]!.built;
+    expect(first.tx.inputs[0]!.transactionId).toBe(Object.keys(prevTxs)[0]);
+    const c = setup();
+    const sid = allowed(c, p);
+    expect(c.send(step(first, 's0', sid, prevTxs))).toBeNull();
+    expect(c.core.pending()).toBeNull();
+    expect(c.last().type).toBe('signed');
+    expect(c.core.session()?.sid).toBe(sid);
+  });
+
+  it('a step whose previous transaction does not match ends the session, is shown refused and is never signed', () => {
+    const p = plan7();
+    const first = p.links[0]!.built;
+    const otherEntry = prevTxOf([{ index: first.tx.inputs[0]!.index, utxo: first.tx.inputs[1]!.utxo }], first.tx.inputs[1]!.transactionId);
+    for (const prevTxs of [forgedPrevTxs(first, [0]), { [first.tx.inputs[0]!.transactionId]: otherEntry }]) {
+      const c = setup();
+      const sid = allowed(c, p);
+      const req = c.send(step(first, 's0', sid, prevTxs));
+      expect(req?.id).toBe('s0');
+      expect(c.sent.at(-1)).toEqual({ p: P, type: 'session-closed', sid, reason: 'refused' });
+      expect(c.core.session()).toBeNull();
+      expect(req!.summary.problemCodes).toContain('frame-prev-tx');
+      expect(req!.summary.lines.find((l) => l.label === t('signer.shape.refused'))?.value).toMatch(/^Input 0: the previous transaction the app gives for it has the id /);
+      expect(c.core.approve('s0')).toBe(false);
+      expect(c.sent.some((m) => m.type === 'signed')).toBe(false);
+    }
   });
 
   it('a wrong session id, a request without one, an expired session: each prompts and ends the session', () => {

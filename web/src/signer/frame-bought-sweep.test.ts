@@ -16,16 +16,25 @@ import { boughtOf, decodeSigning } from '../kob/decode';
 import type { BuiltTx, Kcc20State, OrderState, TokenUtxo } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
 import { MAKER, keyUtxo, nodeFactsOf, strayFor, tokenUtxo } from '../testing/chain-fixtures';
-import { BOUGHT, askOf, claim, holding } from '../testing/claim-fixtures';
+import { BOUGHT, askOf, holding } from '../testing/claim-fixtures';
 import { frameShape } from './shapes';
 import { summarize } from './summary';
-import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { claimWithPrevTxs, withPrevTxs, withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
 const KAS = 100_000_000n;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/** The frame on a request that is honest about its inputs, given their previous transactions. */
+const frame = (b: BuiltTx) => {
+  const { built, prevTxs } = withPrevTxs(kob, b);
+  return summarize(kob, built, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+};
+/**
+ * The frame on the app's claim alone, with no previous transactions and none required: the
+ * decoder's and the shapes' rules, which stay a backstop behind the previous-transaction check.
+ */
+const onClaim = (b: BuiltTx) => summarize(kob, b, MAKER.pk, [], undefined, undefined, { required: false });
 const codes = (xs: { code: string }[]) => xs.map((x) => x.code);
 type Entry = Extract<BuiltTx['plans'][number], { kind: 'entry' }>;
 type TokenPlan = Extract<BuiltTx['plans'][number], { kind: 'tokenLeader' | 'tokenDelegator' }>;
@@ -156,9 +165,10 @@ describe.each(attacks)('%s of the wallet\'s own mode-1 bid that moves its bought
     expect(() => signClaimedRunReal(claimed, real)).not.toThrow();
   });
 
-  it('the frame refuses it: what reaches the wallet is not less than what the bid has bought', () => {
+  it('the frame refuses it on the claim alone: what reaches the wallet is not less than what the bid has bought', () => {
     const { claimed } = make();
-    const s = frame(claimed);
+    const s = onClaim(claimed);
+    expect(s.problemCodes).not.toContain('frame-prev-tx');
     const d = s.decoded!;
     expect(d.kind).toBe(kind);
     expect(codes(d.blocking)).toContain('sweep-custody-spent');
@@ -168,7 +178,7 @@ describe.each(attacks)('%s of the wallet\'s own mode-1 bid that moves its bought
 
   it('the shape refuses it as well, for its inputs claimed as strays', () => {
     const { claimed } = make();
-    expect(frameShape(frame(claimed).decoded!, claimed, MAKER.pk, kob).ok).toBe(false);
+    expect(frameShape(onClaim(claimed).decoded!, claimed, MAKER.pk, kob).ok).toBe(false);
   });
 
   it('the true states are refused by the bought-custody check, with and without node facts', () => {
@@ -182,14 +192,15 @@ describe.each(attacks)('%s of the wallet\'s own mode-1 bid that moves its bought
 describe('the other ways out of a continuing mode-1 bid are refused as well', () => {
   it('an amend of a bid that holds bought tokens: its terms are checked as a new order\'s', () => {
     const { claimed } = amendMovingTheCustody();
-    expect(codes(frame(claimed).decoded!.blocking)).toContain('order-terms-invalid');
+    expect(codes(onClaim(claimed).decoded!.blocking)).toContain('order-terms-invalid');
   });
 
   it('less than bought to the wallet and the rest to a new UTXO owned by the bid: valid on chain, refused', () => {
     const { real, claimed } = sweepLeavingPartAtTheBid();
     expect(() => signClaimedRunReal(claimed, real)).not.toThrow();
-    const s = frame(claimed);
+    const s = onClaim(claimed);
     expect(codes(s.decoded!.blocking)).toContain('token-to-unknown-owner');
+    expect(s.problemCodes).not.toContain('frame-prev-tx');
     expect(s.problems).toBeGreaterThan(0);
   });
 });
@@ -222,8 +233,9 @@ describe('the honest spends of a mode-1 order in the frame', () => {
   });
 
   it.each(['create.bid.acc', 'create.condBid', 'pair.create.bid'])('%s: a claim, a claim with a merge and (a bid) a claim that places and ends', (name) => {
-    for (const c of [claim(name), claim(name, { tokens: [tokenUtxo(300n, MAKER.pk, 150)] }), ...(name.startsWith('pair') ? [] : [claim(name, { place: askOf(BOUGHT), end: true })])]) {
-      expect(frame(c.built).problemCodes, name).toEqual([]);
+    const claims = [claimWithPrevTxs(kob, name), claimWithPrevTxs(kob, name, { tokens: [tokenUtxo(300n, MAKER.pk, 150)] }), ...(name.startsWith('pair') ? [] : [claimWithPrevTxs(kob, name, { place: askOf(BOUGHT), end: true })])];
+    for (const c of claims) {
+      expect(summarize(kob, c.built, MAKER.pk, [], undefined, undefined, { txs: c.prevTxs }).problemCodes, name).toEqual([]);
     }
   });
 });

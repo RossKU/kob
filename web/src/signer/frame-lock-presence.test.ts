@@ -17,7 +17,7 @@ import { loadKobNode } from '../kob/wasm.node';
 import { golden, goldenRequest, keyUtxo, MAKER, OTHER, TOKEN, tokenUtxo } from '../testing/chain-fixtures';
 import { kronByPresence, lockOutsideUnlock } from './shapes';
 import { summarize } from './summary';
-import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { forgedPrevTxs, unsignedInputs, withPrevTxs, withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -33,7 +33,25 @@ const COIN = { transactionId: 'c0'.repeat(32), index: 0, amount: LOCK_COIN.toStr
 const REFUSAL = /^It spends the coin of a creator lock in more than that lock's unlock \(see input \d+\)\..*this action needs a wallet extension\.$/;
 const REFUSED = 'This signer does not sign this transaction';
 
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/**
+ * The frame on `b` with previous transactions that show exactly the entries it claims. For an
+ * honest request that is the chain. For a swapped outpoint it is the claim the frame could not tell
+ * from the chain without them, and the shape rule still refuses it.
+ */
+const frame = (b: BuiltTx) => {
+  const bound = withPrevTxs(kob, b);
+  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+};
+/**
+ * The frame refuses `b` with previous transactions that show its claimed entries under its own
+ * outpoints: their ids are not those outpoints' ids.
+ */
+function expectForgedRefused(b: BuiltTx): void {
+  const s = summarize(kob, b, MAKER.pk, [], undefined, undefined, { txs: forgedPrevTxs(b) });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  expect(s.lines.find((l) => l.label === REFUSED)!.value).toMatch(new RegExp(`^Input ${unsignedInputs(b)[0]}: the previous transaction the app gives for it has the id `));
+}
 const takeRequest = (name: string) => JSON.parse(JSON.stringify(golden().transactions.find((t) => t.name === name)!.request).split(GOLDEN_MAKER).join(OTHER.pk).split(GOLDEN_TAKER).join(MAKER.pk));
 const withOutpoint = (o: { transactionId: string; index: number }, at: { transactionId: string; index: number }) => Object.assign(o, { transactionId: at.transactionId, index: at.index });
 const custodyAt = (b: BuiltTx) => b.plans.findIndex((p) => p.kind === 'tokenLeader' || p.kind === 'tokenDelegator');
@@ -82,13 +100,16 @@ describe('a KCC-20 buy whose ask custody is the wallet\'s locked share, next to 
     expect(kronByPresence(s.decoded!, b, MAKER.pk)).toBeNull();
     expect(s.problemCodes).toEqual(['frame-shape']);
     expectRefused(b);
+    expectForgedRefused(b);
   });
 
   it('a full take of the share is refused', () => {
     const req = takeRequest('take.ask.partial');
     withOutpoint(req.legs[0].custody, SHARE);
     req.legs[0].amount = '10000';
-    expectRefused(withLockCoin(kob.build(req)));
+    const b = withLockCoin(kob.build(req));
+    expectRefused(b);
+    expectForgedRefused(b);
   });
 });
 
@@ -102,6 +123,7 @@ describe('a KCC-20 cancel whose custody input is the wallet\'s locked share, wit
     expect(s.decoded!.blocking).toEqual([]);
     expect(s.problemCodes).toEqual(['frame-shape']);
     expectRefused(b);
+    expectForgedRefused(b);
   });
 });
 
@@ -142,6 +164,7 @@ describe('an unlock with anything else is refused', () => {
     const s = frame(b);
     expect(lockOutsideUnlock(s.decoded!, b, MAKER.pk, kob)?.index).toBe(2);
     expectRefused(b);
+    expectFactsRefused(b, base());
   });
 
   it('the lock\'s coin called a P2PK coin: the decoder matches the script and blocks, and the locked tokens are no longer the wallet\'s', () => {
@@ -178,6 +201,7 @@ describe('an unlock with anything else is refused', () => {
     expect(s.decoded!.blocking.map((x) => x.code)).toContain('unlock-invalid');
     expect(lockOutsideUnlock(s.decoded!, b, MAKER.pk, kob)?.index).toBe(2);
     expect(s.problems).toBeGreaterThan(0);
+    expectFactsRefused(b, base());
   });
 
   it('a payment from a coin of the key and a new order next to the lock\'s coin', () => {
