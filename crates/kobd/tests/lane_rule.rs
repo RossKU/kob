@@ -105,8 +105,10 @@ async fn an_order_of_a_retired_template_filled_on_a_user_lane_is_closed_with_its
 async fn a_user_lane_spend_that_cannot_exist_changes_no_order() {
     let c = Ctx::new();
     let (create, cov, _, fill) = ask_and_fill(&c).await;
+    let ignored = kobd::indexer::processor::impossible_other_lane_total();
     push_on_lane(&c, &fill).await;
     assert_eq!(c.hs.status(&cov), "open", "a pinned order is not spent on a user lane");
+    assert!(kobd::indexer::processor::impossible_other_lane_total() > ignored, "the ignored spend is counted for /v1/health");
     assert!(custody_live(&c, &create));
 
     // the custody alone, without the order's output, on an order whose template does not pin the lane

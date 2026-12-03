@@ -38,10 +38,11 @@
 //!
 //! - A lane other than the native and coinbase lanes that the batch does not show at all. Its
 //!   proof is asked for only when the batch has a transaction in it.
-//! - A user lane (KIP-21) on which the batch shows no spend of an output the store tracks (R9-K,
-//!   `docs/spec/indexer-lanes.md`). KOB state is created only by native-lane transactions, and a
-//!   user-lane transaction can only end something tracked, so a lane with nothing tracked on it holds
-//!   nothing KOB reads: proving it would add no safety beyond the line above, only two lane proofs.
+//! - A user lane (KIP-21) on which the batch shows no spend of an order output whose template does
+//!   not pin the native lane (`docs/spec/indexer-lanes.md`). KOB state is created only by
+//!   native-lane transactions. Every entry of a pinned order template refuses a user lane, so a
+//!   user-lane spend of such an order or of its custody cannot exist and is ignored; a holding or a
+//!   stray ended on a user lane is read on the node's word.
 //! - The spent outputs attached to inputs. No hash the indexer can check covers them. A spend
 //!   of a tracked output is read from the store's own output, looked up by outpoint
 //!   (`indexer::record::tracked_in`). An input signed by a lone signature whose entry is P2PK must
@@ -325,6 +326,10 @@ pub struct ChainProofStatus {
     /// User lanes (KIP-21) proven: those on which a window spent an output the store tracks (R9-K). A user lane with
     /// nothing tracked on it is not proven.
     pub user_lanes_proven_total: u64,
+    /// User-lane transactions the processor ignored because they cannot exist on chain: a spend of an order
+    /// of a template that pins the native lane, or of its custody (`docs/spec/indexer-lanes.md`). Above 0,
+    /// the chain authority served what no chain holds. Counted since the process started.
+    pub impossible_user_lane_spends_total: u64,
     #[serde(skip)]
     cpu_ns_total: u128,
 }

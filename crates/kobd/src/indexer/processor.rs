@@ -259,12 +259,23 @@ fn cannot_exist_on_other_lane(conn: &Connection, rec: &TxRecord) -> DbResult<Opt
     Ok(None)
 }
 
-/// Logs, at most once a minute, the user-lane transactions ignored because they cannot exist on
-/// chain ([`cannot_exist_on_other_lane`]), with the count since the last line.
+/// The user-lane transactions ignored since the process started because they cannot exist on chain.
+static IMPOSSIBLE_OTHER_LANE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The user-lane transactions ignored since the process started because they cannot exist on chain
+/// ([`cannot_exist_on_other_lane`]). `/v1/health` reports it: above 0, the chain authority served
+/// what no chain holds, or an order template accepts a user lane after all.
+pub fn impossible_other_lane_total() -> u64 {
+    IMPOSSIBLE_OTHER_LANE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Counts a user-lane transaction ignored because it cannot exist on chain
+/// ([`cannot_exist_on_other_lane`]) and logs, at most once a minute, the count since the last line.
 fn note_impossible_other_lane(txid: &Hash32, why: &str) {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     static IGNORED: AtomicU64 = AtomicU64::new(0);
     static LOGGED_AT: AtomicU64 = AtomicU64::new(0);
+    IMPOSSIBLE_OTHER_LANE.fetch_add(1, Relaxed);
     IGNORED.fetch_add(1, Relaxed);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let last = LOGGED_AT.load(Relaxed);

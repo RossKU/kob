@@ -1224,6 +1224,8 @@ outpoint.
   - `lane_budget` (lanes a piece takes, from the measured call time: 4,096 against a fast node, down to 64 against a slow
     one);
   - `user_lanes_proven_total`;
+  - `impossible_user_lane_spends_total` stays 0 on an honest node: it counts user-lane spends of pinned orders or their
+    custody, which no chain holds and the indexer ignores. Above 0, change the node (the log names the last transaction).
   - the status line says `proving lanes: N pending, M answered, K a piece` while it lasts.
   - A slow node instead shows failures or timeouts and an `authority_pace` of `failing`.
 

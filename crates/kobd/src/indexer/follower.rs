@@ -1705,7 +1705,10 @@ impl<S: ChainSource> Follower<S> {
             h.cross_check_alone_secs_total += alone_secs;
             h.cross_check_reason = cross.reason;
             h.chain_proofs_off = proof.is_none();
-            h.chain_proof = proof;
+            h.chain_proof = proof.map(|mut p| {
+                p.impossible_user_lane_spends_total = super::processor::impossible_other_lane_total();
+                p
+            });
             if !nodes.is_empty() || source.is_some() {
                 // Behind a failover the list is the active node's. It may be empty for a single
                 // node.
