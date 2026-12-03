@@ -11,12 +11,13 @@
 import type { KaspaSdk, SdkPrivateKey } from '../data/kaspa-sdk';
 import type { BuiltTx, Hex, InputSignature } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
-import { toApp, type AppToSigner, type RejectReason, type SessionCloseReason, type SignerNote, type SignerToApp, type TokenHint } from './protocol';
+import { toApp, type AppToSigner, type LaunchProofs, type RejectReason, type SessionCloseReason, type SignerNote, type SignerToApp, type TokenHint } from './protocol';
 import { creationSummary, sessionSummary, summarize, type SignerSummary } from './summary';
 import { admitStep, mergeFacts, openState, recordStep, sessionTerms, stepsLeft, type MergeFacts, type SessionState, type SessionTerms } from './session';
 import { RETIME_MAX_COUNT, RETIME_WINDOW_MS, retimable, sameOrBetter, signedOutpoints } from './retime';
 import type { RegistryRow } from './table';
 import { trustedHints } from './trusted-hints';
+import { verifiedDeclarations } from './declarations';
 
 /** The error for key text that is not a private key. Its message never contains the input. */
 export class SignerKeyError extends Error {
@@ -128,9 +129,12 @@ const KEY_TEXT = /^(?:0x)?([0-9a-fA-F]{64})$/;
 /** Creates the signer core. It holds no key until `importKey`. */
 export function createSignerCore(deps: SignerCoreDeps): SignerCore {
   const { sdk, kob, post } = deps;
-  // The hints of a request as the frame may show them. A registry label shows only when the app's
-  // table is the pinned one (table.ts).
-  const hintsOf = (m: { tokens: TokenHint[]; registry?: RegistryRow[] }): TokenHint[] => trustedHints(m.tokens, m.registry, deps.registryHash);
+  // The hints of a request as the frame may show them (trusted-hints.ts). A registry label shows
+  // only when the app's table is the pinned one (table.ts), a declaration only when this frame
+  // verified its launch proof (declarations.ts). A proof that does not verify throws, and the
+  // request is refused.
+  const hintsOf = (m: { tokens: TokenHint[]; registry?: RegistryRow[]; declarations?: LaunchProofs }): TokenHint[] =>
+    trustedHints(m.tokens, m.registry, deps.registryHash, verifiedDeclarations(kob, m.declarations));
   let key: FullPrivateKey | null = null;
   let pub: Hex | null = null;
   let pending: PendingRequest | null = null;

@@ -15,8 +15,8 @@
 // - `session-closed {sid, reason}`
 //
 // App to signer:
-// - `sign {id, built, tokens, notes?, prep?, session?, prevTxs?}`
-// - `update {id, built, tokens, prevTxs?}`
+// - `sign {id, built, tokens, notes?, prep?, session?, prevTxs?, declarations?}`
+// - `update {id, built, tokens, prevTxs?, declarations?}`
 // - `clock {daa}`
 // - `cancel {id}`
 // - `forget`
@@ -52,6 +52,11 @@
 // a request whose previous transaction does not read or does not match. Without the field a
 // request is judged as without previous transactions.
 //
+// `declarations` are KCC-23 launch proofs of tokens of the transaction, keyed by covenant id. The
+// frame verifies each itself (signer/declarations.ts) and refuses the request when one does not
+// verify for its key. Only a verified declaration gives a token unlisted in the pinned table its
+// ticker and decimals in the frame; without one the frame shows the token's raw amounts.
+//
 // Nothing secret ever crosses. The app to signer direction must use target '*', because the
 // frame's origin is opaque ("null"), so it carries only the unsigned transaction. The signer
 // returns public keys and signatures only. Both sides drop every message that does not parse here,
@@ -60,6 +65,7 @@
 import type { BuiltTx, Hex, InputSignature } from '../kob/types';
 import { MAX_PREV_TXS, type PrevTxs } from '../kob/prev-tx';
 import type { RegistryRow } from './table';
+import { isTokenDecimals } from '../kob/units';
 
 export const SIGNER_PROTOCOL = 'kob-signer/1';
 
@@ -77,15 +83,18 @@ export interface TokenHint {
    */
   inverted?: boolean;
   /**
-   * Where the hint comes from when the registry does not list the token. The frame marks the token
-   * by it (app/token-display.ts).
+   * Where the app takes the hint from when the registry does not list the token
+   * (app/token-display.ts). The frame takes none of these as a fact: it shows the ticker and the
+   * decimals as the app's word and the amounts raw (signer/trusted-hints.ts).
    * - `declared`: its decimals and ticker come from its KCC-23 declaration on chain.
    * - `issued`: they come from this browser's issuance of it.
    * - `program`: the decimals are its token program's default and the ticker is empty. This is a
    *   launchpad's convention, which `convention` names.
-   * - `scale`: the decimals come from the price scale of the transaction's own orders and the
-   *   ticker is empty.
+   * - `scale`: the decimals come from the price scale of its market and the ticker is empty.
    * - `assumed`: the decimals are the assumed 8 and the ticker is empty.
+   *
+   * In the frame, after trusted-hints.ts, `declared` means a declaration the frame verified itself,
+   * `scale` a scale an order of the transaction states, and no source a row of the pinned table.
    */
   source?: 'declared' | 'issued' | 'program' | 'scale' | 'assumed';
   /**
@@ -99,7 +108,20 @@ export interface TokenHint {
    * never uses it as a unit.
    */
   appName?: string;
+  /**
+   * The decimals the app gives a token the frame cannot vouch for. The frame sets it, and the
+   * parser refuses it from the app. The frame says them as the app's word and never scales an
+   * amount by them.
+   */
+  appDecimals?: number;
 }
+
+/** KCC-23 launch proofs (`kob-kcc23-proof/1`) by covenant id, which the frame verifies itself. */
+export type LaunchProofs = Record<Hex, unknown>;
+/** The most launch proofs of a request. */
+export const MAX_DECLARATIONS = 16;
+/** The most JSON characters the launch proofs of one message take. */
+export const MAX_DECLARATIONS_JSON = 1_000_000;
 
 /**
  * A creation's claim of its genesis token outputs. It names the program, the extension commitment
@@ -208,7 +230,7 @@ export type AppToSigner =
    * with a later clock. It is signed without asking again when nothing they approved got worse
    * (retime.ts).
    */
-  | { p: typeof SIGNER_PROTOCOL; type: 'sign'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; notes?: SignerNote[]; retimeOf?: string; prep?: BuiltTx; genesis?: GenesisClaim; session?: string; locks?: LockHint[]; prevTxs?: PrevTxs }
+  | { p: typeof SIGNER_PROTOCOL; type: 'sign'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; notes?: SignerNote[]; retimeOf?: string; prep?: BuiltTx; genesis?: GenesisClaim; session?: string; locks?: LockHint[]; prevTxs?: PrevTxs; declarations?: LaunchProofs }
   /**
    * A merge plan to allow on one screen. The frame derives and enforces the terms itself
    * (signer/session.ts).
@@ -220,7 +242,7 @@ export type AppToSigner =
    * The same request planned again while the user reads it, with a later clock or the market now.
    * It is shown in its place (core.ts `receive`).
    */
-  | { p: typeof SIGNER_PROTOCOL; type: 'update'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; prevTxs?: PrevTxs }
+  | { p: typeof SIGNER_PROTOCOL; type: 'update'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; prevTxs?: PrevTxs; declarations?: LaunchProofs }
   /**
    * The node's DAA score now. It is display only. The times of the table are said from it, and
    * nothing is signed from it.
@@ -284,7 +306,7 @@ export function isBuiltTx(v: unknown): v is BuiltTx {
 }
 
 const isTokenHint = (v: unknown): v is TokenHint =>
-  isObj(v) && hasKeys(v, ['covenantId', 'ticker', 'decimals', 'inverted', 'source', 'convention', 'appName']) && HEX32.test(String(v.covenantId)) && typeof v.ticker === 'string' && isIndex(v.decimals, 19) &&
+  isObj(v) && hasKeys(v, ['covenantId', 'ticker', 'decimals', 'inverted', 'source', 'convention', 'appName']) && HEX32.test(String(v.covenantId)) && typeof v.ticker === 'string' && isTokenDecimals(v.decimals) &&
   (v.appName === undefined || (typeof v.appName === 'string' && TICKER.test(v.appName))) &&
   (v.inverted === undefined || typeof v.inverted === 'boolean') &&
   (v.source === undefined || v.source === 'declared' || v.source === 'issued' || v.source === 'program' || v.source === 'scale' || v.source === 'assumed') &&
@@ -322,7 +344,7 @@ const isLocks = (v: unknown): v is LockHint[] =>
  */
 const isTable = (v: unknown): v is RegistryRow[] =>
   Array.isArray(v) && v.length <= MAX_TABLE &&
-  v.every((r) => isObj(r) && hasKeys(r, ['covenantId', 'ticker', 'decimals']) && HEX32.test(String(r.covenantId)) && typeof r.ticker === 'string' && TICKER.test(r.ticker) && isIndex(r.decimals, 19)) &&
+  v.every((r) => isObj(r) && hasKeys(r, ['covenantId', 'ticker', 'decimals']) && HEX32.test(String(r.covenantId)) && typeof r.ticker === 'string' && TICKER.test(r.ticker) && isTokenDecimals(r.decimals)) &&
   new Set(v.map((r: RegistryRow) => r.covenantId)).size === v.length;
 
 /**
@@ -331,6 +353,14 @@ const isTable = (v: unknown): v is RegistryRow[] =>
  */
 const isPrevTxs = (v: unknown): v is PrevTxs =>
   isObj(v) && Object.keys(v).length > 0 && Object.keys(v).length <= MAX_PREV_TXS && Object.entries(v).every(([k, x]) => HEX32.test(k) && isObj(x)) && sized(v);
+
+/**
+ * Launch proofs by covenant id. There are at most MAX_DECLARATIONS, each key is a lower-case
+ * covenant id, each value an object, and MAX_DECLARATIONS_JSON characters in all. The frame
+ * verifies each one.
+ */
+const isDeclarations = (v: unknown): v is LaunchProofs =>
+  isObj(v) && Object.keys(v).length > 0 && Object.keys(v).length <= MAX_DECLARATIONS && Object.entries(v).every(([k, x]) => HEX32.test(k) && isObj(x)) && sized(v, MAX_DECLARATIONS_JSON);
 
 const sompiNote = (v: unknown): string | null => {
   const s = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : v;
@@ -382,8 +412,9 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
   if (!isObj(data) || data.p !== SIGNER_PROTOCOL || typeof data.type !== 'string') return null;
   switch (data.type) {
     case 'sign':
-      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'notes', 'retimeOf', 'prep', 'genesis', 'session', 'locks', 'prevTxs']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
+      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'notes', 'retimeOf', 'prep', 'genesis', 'session', 'locks', 'prevTxs', 'declarations']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
       if (data.prevTxs !== undefined && !isPrevTxs(data.prevTxs)) return null;
+      if (data.declarations !== undefined && !isDeclarations(data.declarations)) return null;
       // Lock hints come with a plain request only, never with a creation or a session step.
       if (data.locks !== undefined && (!isLocks(data.locks) || data.prep !== undefined || data.session !== undefined)) return null;
       // A session step is a plain request. It is never re-timed, a creation or one with notes.
@@ -406,6 +437,7 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
         ...(data.session !== undefined ? { session: data.session as string } : {}),
         ...(data.locks !== undefined ? { locks: (data.locks as LockHint[]).map((l) => ({ until: String(l.until), key: l.key })) } : {}),
         ...(data.prevTxs !== undefined ? { prevTxs: data.prevTxs } : {}),
+        ...(data.declarations !== undefined ? { declarations: data.declarations } : {}),
       };
     case 'session-open':
       if (!hasKeys(data, ['p', 'type', 'id', 'plan', 'tokens', 'registry']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
@@ -416,14 +448,16 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
     case 'session-close':
       return hasKeys(data, ['p', 'type', 'sid']) && typeof data.sid === 'string' && SID.test(data.sid) ? { p: SIGNER_PROTOCOL, type: 'session-close', sid: data.sid } : null;
     case 'update':
-      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'prevTxs']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
+      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'prevTxs', 'declarations']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
       if (!Array.isArray(data.tokens) || data.tokens.length > 32 || !data.tokens.every(isTokenHint)) return null;
       if (!sized(data.built) || !isBuiltTx(data.built)) return null;
       if (data.registry !== undefined && !isTable(data.registry)) return null;
       if (data.prevTxs !== undefined && !isPrevTxs(data.prevTxs)) return null;
+      if (data.declarations !== undefined && !isDeclarations(data.declarations)) return null;
       return {
         p: SIGNER_PROTOCOL, type: 'update', id: data.id, built: data.built, tokens: data.tokens, ...(data.registry !== undefined ? { registry: data.registry as RegistryRow[] } : {}),
         ...(data.prevTxs !== undefined ? { prevTxs: data.prevTxs } : {}),
+        ...(data.declarations !== undefined ? { declarations: data.declarations } : {}),
       };
     case 'clock':
       return hasKeys(data, ['p', 'type', 'daa']) && typeof data.daa === 'string' && /^[0-9]{1,20}$/.test(data.daa) ? { p: SIGNER_PROTOCOL, type: 'clock', daa: data.daa } : null;
