@@ -523,6 +523,22 @@ Use an extension wallet when you can. The private key entry exists for places wh
   needs none of this. A phone's browser has no extension wallets, so there the action waits for the index, or is done on a desktop.
   In standalone mode an output made before the mode started, for example an order of yours that someone else filled while the index
   was down, has no previous transaction here unless this browser signed it.
+* **Token amounts in the frame.** The frame counts a token's base units from the transaction itself, and it turns them into whole
+  tokens, and names a ticker as their unit, only from something it checked itself. The label after the token's full covenant id
+  says which:
+  * "from the pinned token table": a token of the registry this frame was built with (its table hash is fixed in the frame; the
+    app sends the rows and the frame checks them against it);
+  * "from its declaration, verified by this signer": the token's KCC-23 declaration, from a launch proof the app already verified
+    and passes on (the frame recomputes both transaction ids and the covenant id itself, and a proof that does not verify refuses
+    the request);
+  * "from its price scale": the scale an order in the same transaction states.
+
+  Anything else, such as decimals the app found for a token the table does not list (its declaration when the app has no proof at
+  hand, this browser's record of a token it created, a launchpad's convention such as KaspaRocket's 3, the market's scale), is
+  shown as the app's word ("the app calls it NACHO, 8 decimals by the app's word (not verified by this signer)") and the amounts
+  are then **raw**: "raw amounts: nothing this signer verified states its decimals", for example "−1000000000000" for what the app
+  shows as 10,000 NACHO. Check a raw amount against the decimals you know before you approve. A ticker that reads as KAS is never
+  used as a unit; the frame writes "token" instead.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
 
