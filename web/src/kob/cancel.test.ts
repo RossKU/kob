@@ -237,6 +237,10 @@ describe('planCancelReplace: one atomic tx', () => {
     expect(bs.request!.action).toBe('cancelOrder');
     const rescaled = planCancelReplace(env(), bid, { order: same(bid, (st) => { st.scale = '100'; }), value: BigInt(bid.order.amount) });
     expect(rescaled.request?.action ?? 'none').not.toBe('amendOrder');
+    // a bid that holds bought tokens is never amended in place, whatever the replacement keeps
+    const holding = { ...bid, order: { ...bid.order, state: { ...bid.order.state, state: { ...bid.order.state.state, bought: '700' } } } } as typeof bid;
+    expect(amendsInPlace(holding, same(holding, (st) => { st.price = '230000000'; }))).toBe(false);
+    expect(amendsInPlace(bid, same(bid, (st) => { st.price = '230000000'; }))).toBe(true);
   });
 
   it('the pre-sign decoder blocks an amend whose record does not prove the continuation', () => {

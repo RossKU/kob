@@ -874,8 +874,11 @@ export function amendsInPlace(order: OrderSnapshot, rep: OrderState, extraTokens
   const a = old.state as unknown as Record<string, string>;
   const b = rep.state as unknown as Record<string, string>;
   // A bid follows the same safety rules as an ask without the custody, because there is nothing to
-  // keep exact. Strays stay where they are, so only a cancel-replace sweeps them.
+  // keep exact. Strays stay where they are, so only a cancel-replace sweeps them. A bid that holds
+  // bought tokens is replaced: the builder amends in place only an order with nothing bought, and
+  // the cancel-replace returns the bought tokens to the maker.
   const foreign = (order.foreign ?? []).length > 0;
+  if (isKind(old, 'KobBid') && BigInt(a.bought ?? '0') !== 0n) return false;
   if (isKind(old, 'KobBid')) return !order.strays.length && !foreign && !order.straysUnknown && (extraTokens?.length ?? 0) === 0 && AMEND_KEEPS_BID.every((k) => a[k] === b[k]);
   // A curve is amended in place whatever its strays, because its custody never moves. An unbound
   // one is bound to its custody's token.
