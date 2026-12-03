@@ -486,12 +486,15 @@ A refusal of a plan of two fills for the transaction's total storage mass (`tx` 
 exceeds the block limit", each fill within it alone, §2.2) is not searched that way, because neither fill crosses alone
 (`engine::Apart`). The engine first lowers the storage mass each fill may take (`CandCtx::fill_mass`, the block limit
 in every other attempt) by the excess, at least 1% of the limit, and plans again, so a fill planned at the edge of the
-limit for itself is planned smaller and leaves room for the other; this repeats while the two are planned together and
-refused. When no smaller fills of the two are planned, the second sits out and the first is planned against other orders,
-then the first sits out and the second is. The order that sits out is planned in the next batches of the tick. So two
-orders that can never share a transaction cost a few attempts a tick (within the batch's 24) and never hold back the
-other crossings of either. They are planned again, and refused again, every tick while both are listed: the engine keeps
-no memory of the refusal across ticks. A plan of more than two fills over the limit is searched by halving as above.
+limit for itself is planned smaller and leaves room for the other. This repeats while the two are planned together and
+refused with less storage mass than the refusal before, at most 3 times (`MAX_LOWERINGS`). When no smaller fills of the
+two are planned, when a refusal shows no less mass than the one before (fills whose mass does not fall with the
+allowance, such as full-only fills), or after the third lowering, the second sits out and the first is planned against
+other orders, then the first sits out and the second is. The order that sits out is planned in the next batches of the
+tick. So two orders that can never share a transaction cost at most 6 attempts of the batch's 24 a tick (at most 4
+refusals, then each planned without the other), and never hold back the other crossings of either. They are planned
+again, and refused again, every tick while both are listed: the engine keeps no memory of the refusal across ticks. A
+plan of more than two fills over the limit is searched by halving as above.
 The wallet funds one delivery carrier per possible fill (`ceil(amount / minFill)`, at most 64 by default) and discloses
 when fewer carriers make the rest fill only in full.
 

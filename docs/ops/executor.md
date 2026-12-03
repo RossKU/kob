@@ -941,9 +941,10 @@ facilitator's intent executions are not keeper jobs and never count. A race lost
 every executor builds that work whatever its share, so the loss says nothing about the share the others take. A step that
 sent only mandatory work changes nothing. This holds at a share of 1 too, where a race lost on optional work is how a rival
 shows at all: the executor tells the units apart after it has planned the tick, from the view the tick started with, so its
-plan stays exactly the reference planner's. That costs one standalone allocation of the view per tick that prepared a
-transaction, while the selection is on. A transaction restored from the journal at a start counts as mandatory, since its origin is not kept. The log line
-`lost a race` says `optional=true` or `false`.
+plan stays exactly the reference planner's. While the selection is on, each tick that prepared a transaction runs this
+pass before its transactions are sent, and the pass copies and sanity-checks the view a second time and computes its
+standalone allocation. A transaction restored from the journal at a start counts as mandatory, since its origin is not
+kept. The log line `lost a race` says `optional=true` or `false`.
 
 Mandatory work is raced by design. Every executor builds it in the same tick, so with `n` executors each mandatory
 transaction is refused at the other `n − 1`, on every node each of them submits to. The selection does not remove these

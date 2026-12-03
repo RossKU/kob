@@ -150,6 +150,13 @@ fn overrun(l: &Lowered, a: &Accounting, knob: u64) -> f64 {
 /// It is 1% of the block limit, so the attempts of a batch end even when the excess is a few grams.
 const FILL_MASS_STEP: u128 = MASS_LIMIT / 100;
 
+/// Most lowerings of the storage mass one fill may take for one pair of fills (`Apart`).
+///
+/// Fills whose masses do not fall with the allowance, such as full-only fills, are refused with
+/// the same mass after each lowering. The cap bounds the attempts of fills whose masses fall by
+/// only a little each time.
+const MAX_LOWERINGS: u8 = 3;
+
 /// How a batch goes on after the builder refused a plan of two fills for its total storage mass.
 ///
 /// Each fill is within the block's storage limit alone (`candidate::kip9_limits`), but the two
@@ -158,18 +165,46 @@ const FILL_MASS_STEP: u128 = MASS_LIMIT / 100;
 /// 1. The storage mass each fill may take (`CandCtx::fill_mass`) is lowered by the excess, at least
 ///    by [`FILL_MASS_STEP`]. A fill planned at the edge of the limit for itself, such as a bid's
 ///    partial fill that keeps the smallest continuation, is planned smaller and leaves room for the
-///    other. This repeats while the two are planned together and refused.
-/// 2. When no smaller fills of the two are planned, the second sits out, so the first may fill
-///    against another order.
+///    other. This repeats while the two are planned together and refused, each time with less
+///    storage mass than the refusal before, at most [`MAX_LOWERINGS`] times.
+/// 2. When no smaller fills of the two are planned, when a refusal shows no less mass than the one
+///    before, or after the last lowering, the second sits out, so the first may fill against
+///    another order.
 /// 3. When that plans nothing, the first sits out instead, so the second may.
 ///
 /// The order that sits out is planned in the next batches of the tick, as with [`bisect`].
 struct Apart {
     pair: [CovId; 2],
     step: u8,
+    /// The lowerings taken while `step` is 0.
+    lowerings: u8,
+    /// The storage mass of the last refusal of the two while `step` is 0.
+    last_mass: Option<u64>,
 }
 
 impl Apart {
+    fn new(pair: [CovId; 2]) -> Apart {
+        Apart { pair, step: 0, lowerings: 0, last_mass: None }
+    }
+
+    /// Goes on after a refusal of the two for `mass`. False when every step is taken.
+    fn refused(&mut self, mass: u64, probe: &mut BTreeSet<CovId>, fill_mass: &mut u128) -> bool {
+        if self.step == 0 {
+            // A refusal with no less mass than the last one shows that the lowering changed
+            // nothing, and further ones would not either.
+            let falling = self.last_mass.is_none_or(|last| mass < last);
+            self.last_mass = Some(mass);
+            if falling && self.lowerings < MAX_LOWERINGS {
+                if let Some(lower) = Apart::lower(mass, *fill_mass) {
+                    *fill_mass = lower;
+                    self.lowerings += 1;
+                    return true;
+                }
+            }
+        }
+        self.next(probe, fill_mass)
+    }
+
     /// The storage mass one fill may take after a refusal of `mass`, or None when it cannot fall.
     fn lower(mass: u64, fill_mass: u128) -> Option<u128> {
         let excess = u128::from(mass.saturating_sub(BLOCK_STORAGE_LIMIT)).max(FILL_MASS_STEP);
@@ -893,16 +928,9 @@ impl<'a> Tick<'a> {
                     if let Some(mass) = super::lower::storage_overrun(&e).filter(|_| plan.fills.len() == 2) {
                         let pair = [plan.fills[0].cand.id, plan.fills[1].cand.id];
                         if apart.as_ref().is_none_or(|a| a.pair != pair) {
-                            apart = Some(Apart { pair, step: 0 });
+                            apart = Some(Apart::new(pair));
                         }
-                        let a = apart.as_mut().expect("set above");
-                        if a.step == 0 {
-                            if let Some(lower) = Apart::lower(mass, fill_mass) {
-                                fill_mass = lower;
-                                continue;
-                            }
-                        }
-                        if a.next(&mut probe, &mut fill_mass) {
+                        if apart.as_mut().expect("set above").refused(mass, &mut probe, &mut fill_mass) {
                             continue;
                         }
                     }
@@ -1599,5 +1627,44 @@ mod tests {
         let e = kob_protocol::Error::InsufficientFunds { need: 47_308_760_000, have: 46_766_411_000 }.to_string();
         assert_eq!(super::super::lower::insufficient_funds(&format!("lowering: {e}")), Some((47_308_760_000, 46_766_411_000)));
         assert_eq!(super::super::lower::insufficient_funds("engine rejected: input 3"), None);
+    }
+
+    /// Feeds `Apart` one refusal of the pair per mass. Returns, for each, the step it left the
+    /// pair at (0 while lowering) or None when every step was taken, and the allowance after it.
+    fn drive(masses: &[u64]) -> Vec<(Option<u8>, u128)> {
+        let mut apart = Apart::new([[1; 32], [2; 32]]);
+        let mut probe = BTreeSet::new();
+        let mut fill_mass = MASS_LIMIT;
+        masses.iter().map(|&m| (apart.refused(m, &mut probe, &mut fill_mass).then_some(apart.step), fill_mass)).collect()
+    }
+
+    #[test]
+    fn a_pair_refused_with_the_same_mass_is_lowered_once_then_planned_apart() {
+        let limit = BLOCK_STORAGE_LIMIT;
+        let out = drive(&[limit + 5_000, limit + 5_000, limit + 5_000, limit + 5_000]);
+        assert_eq!(out[0], (Some(0), MASS_LIMIT - FILL_MASS_STEP), "the first refusal lowers by the step");
+        assert_eq!(out[1], (Some(1), MASS_LIMIT), "no less mass: the second sits out");
+        assert_eq!(out[2], (Some(2), MASS_LIMIT), "then the first");
+        assert_eq!(out[3].0, None, "every step is taken");
+    }
+
+    #[test]
+    fn a_pair_whose_mass_falls_by_a_few_grams_is_lowered_at_most_the_cap() {
+        let limit = BLOCK_STORAGE_LIMIT;
+        let masses: Vec<u64> = (0..24).map(|k| limit + 5_000 - 3 * k).collect();
+        let out = drive(&masses);
+        let lowerings = out.iter().take_while(|(step, _)| *step == Some(0)).count();
+        assert_eq!(lowerings, usize::from(MAX_LOWERINGS));
+        assert_eq!(out[lowerings], (Some(1), MASS_LIMIT), "after the cap the second sits out");
+        assert_eq!(out[lowerings + 1].0, Some(2));
+        assert_eq!(out[lowerings + 2].0, None, "{} refusals in all", lowerings + 3);
+    }
+
+    #[test]
+    fn a_large_excess_is_lowered_by_itself() {
+        let limit = BLOCK_STORAGE_LIMIT;
+        let out = drive(&[limit + 169_108, limit + 40_000]);
+        assert_eq!(out[0], (Some(0), MASS_LIMIT - 169_108));
+        assert_eq!(out[1], (Some(0), MASS_LIMIT - 169_108 - 40_000), "a falling mass lowers again");
     }
 }

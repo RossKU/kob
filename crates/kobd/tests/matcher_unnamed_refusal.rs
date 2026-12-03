@@ -197,3 +197,38 @@ fn two_fills_that_never_fit_together_cost_a_bounded_number_of_attempts() {
         }
     }
 }
+
+/// A `KobPair` of the 8 / 8 program that fills only in full, whose order UTXO, custody and
+/// delivery carrier hold 0.105 KAS each. Two such orders of 3 whole each are each within the
+/// block's storage limit alone, but not together (504,929 of 500,000). Their fills keep that mass
+/// at any allowance below the limit, until one of them no longer fits it alone.
+fn full_only_pair(id: u32, s: PairState) -> ListedOrder {
+    let carrier = 10_500_000;
+    let mut s = PairState { delivery_carrier: carrier as i64, min_fill: s.amount_left, ..s };
+    if !s.is_ask() {
+        s.custody = s.bid_escrow(s.amount_left, 4).expect("escrow");
+    }
+    let mut o = l_pair(id, T8, T8, s.clone(), 1_000);
+    o.order.utxo.amount = 5 * carrier + s.tip_kas(s.amount_left).expect("tip") as u64;
+    o.custody.as_mut().expect("a pair order has a custody").utxo.amount = carrier;
+    o
+}
+
+/// Two fills over the storage limit together by less than the least lowering, whose masses do not
+/// fall with the allowance. A lowering that leaves the refused mass as it was ends the lowering,
+/// so the two are planned apart within a few attempts and the bid fills against the next ask in
+/// the first tick.
+#[test]
+fn two_fills_whose_mass_does_not_fall_are_planned_apart_after_a_few_refusals() {
+    let best_ask = full_only_pair(300, pask(1, T8, T8, 3 * WHOLE, RATE, PTIP));
+    let bid = full_only_pair(400, pbid(20, T8, T8, 3 * WHOLE, RATE * 11 / 10, PTIP));
+    let next_ask = l_pair(301, T8, T8, pask(2, T8, T8, 3 * WHOLE, RATE * 21 / 20, PTIP), 1_000);
+    let first = &run_ticks(vec![best_ask, bid, next_ask], 1)[0];
+    let refusals = storage_refusals(first);
+    assert!(refusals >= 1, "the best crossing is over the storage limit: {:?}", first.anomalies);
+    // the first refusal, at most 3 lowerings, then each planned without the other
+    assert!(first.anomalies.len() <= 4, "{} refusals: {:?}", first.anomalies.len(), first.anomalies);
+    assert_eq!(amount_in(first, cid(400)), 3 * WHOLE, "the bid is filled in the first tick; skipped {:?}", first.skipped);
+    assert_eq!(amount_in(first, cid(301)), 3 * WHOLE, "against the next ask");
+    assert_eq!(amount_in(first, cid(300)), 0);
+}
