@@ -36,6 +36,7 @@ import type { KobWasm } from '../kob/wasm';
 import { RAW_TOKEN_DECIMALS, t } from '../i18n';
 import { formatRowTime } from '../ui/kit/format';
 import { frameShape } from './shapes';
+import { changedTerms, termsOverCap } from './terms';
 import { issueText } from '../i18n/issue-text';
 import { auctionSeconds, orderRows, orderTitle, orderTypeCode, type Fmt, type MarketFillsFacts } from '../ui/confirm/confirm-model';
 import type { GenesisClaim, LockHint, TokenHint } from './protocol';
@@ -245,10 +246,16 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   const exit = d.entry?.exit ? orderSummary(d.entry.exit, { value: null, locked: null, deadline: null }, hints, registry, terms) : null;
   // a pair order names both its tokens in full, in the order its lines use them (token A, token B)
   const pairToken = terms && d.pair ? t('signer.token.pair', { a: frameTokenName(d.pair.base.covId, hints.find((h) => h.covenantId === d.pair!.base.covId)), b: frameTokenName(d.pair.quote.covId, hints.find((h) => h.covenantId === d.pair!.quote.covId)) }) : null;
+  const rows: SummaryOrder['rows'] = orderRows(d, extra, f).map((r) => ({ id: r.id, label: r.label, value: r.detail && terms && SIGNED_TERM_DETAIL.has(r.id) ? `${r.value} (${r.detail})` : r.value, ...timeOf(r, d) }));
+  // The frame has no clock of its own, so it cannot tell whether a set expiry has passed. It says
+  // below the expiry what a refund then leaves to the refunder. An expiry of 0 says so in its own
+  // row, and an if-done exit's open expiry starts only when the exit is created.
+  const at = rows.findIndex((r) => r.id === 'expiry' || r.id === 'deadline');
+  if (terms && at >= 0 && d.expiryDaa > 0n && d.expiryDaa < 1n << 60n) rows.splice(at + 1, 0, { id: 'refundOpen', label: t('signer.order.refundOpen'), value: t('signer.order.refundOpenValue', { tip: `${formatKas(d.refundTip)} KAS` }) });
   return {
     title: orderTitle(d, extra.deadline, f),
     token: pairToken ?? f.ref.display,
-    rows: orderRows(d, extra, f).map((r) => ({ id: r.id, label: r.label, value: r.detail && terms && SIGNED_TERM_DETAIL.has(r.id) ? `${r.value} (${r.detail})` : r.value, ...timeOf(r, d) })),
+    rows,
     exit: exit ? { ...exit, title: t('confirm.exitOf', { title: exit.title }) } : null,
   };
 }
@@ -604,6 +611,8 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
         d.price !== n.price ? t('signer.net.changePrice', { was: price(d.price), now: price(n.price) }) : null,
         d.amountLeft !== n.amountLeft ? t('signer.net.changeAmount', { was: amt(d.amountLeft), now: amt(n.amountLeft) }) : null,
         d.expiryDaa !== n.expiryDaa ? t('signer.net.changeExpiry', { was: String(d.expiryDaa), now: String(n.expiryDaa) }) : null,
+        // every other signed term that changes, so none changes behind an unmarked row
+        ...(terms ? changedTerms(d, n) : []),
       ].filter((x): x is string => !!x);
       const terms0 = `${d.kind}, ${d.side}${parts.length ? `; ${parts.join('; ')}` : ''}`;
       lines.push({ label: t('signer.net.changes'), value: terms ? t('signer.net.orderTerms', { id: sp.covenantId!, terms: terms0 }) : `${sp.covenantId!}: ${terms0}`, dir: null, mono: true });
@@ -672,9 +681,13 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
       return t('signer.shape.rawUnitsShort', { amount: String(v) });
     };
     const v = frameShape(s, built, s.maker, kob, fmtToken);
+    const overCap = v.ok ? termsOverCap(s) : null;
     if (!v.ok) {
       found.push({ code: 'frame-shape' });
       lines.push({ label: t('signer.shape.refused'), value: v.reason, dir: null });
+    } else if (overCap) {
+      found.push({ code: 'frame-terms' });
+      lines.push({ label: t('signer.shape.refused'), value: overCap, dir: null });
     } else {
       // a take's claimed fills and price give way to the bound lines of its shape
       if (v.shape === 'take') for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.label === t('signer.take.fills') || lines[i]!.label === t('signer.take.price')) lines.splice(i, 1);

@@ -648,6 +648,10 @@ function timingRows(d: OrderDescription, extra: { value: bigint | null; deadline
       const at = approxTime(d.expiryDaa, f);
       rows.push(row('expiry', tr('confirm.f.expiry'), at ? tr('confirm.f.expiryAround', { time: at }) : tr('confirm.f.daa', { daa: d.expiryDaa.toString() }), 'muted', tr('confirm.f.expiryHint')));
     }
+  } else if (!d.curve) {
+    // An expiry of 0 has passed at once: the refund is due as soon as the order is on chain. A
+    // curve ask has no expiry.
+    rows.push(row('expiry', tr('confirm.f.expiry'), tr('confirm.f.expiryNow', { tip: kas(d.refundTip) }), 'warn'));
   }
   // The refund tip is paid only to whoever refunds the order after its expiry. A cancel or the last
   // fill returns it to the maker.

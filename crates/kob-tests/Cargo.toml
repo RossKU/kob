@@ -206,6 +206,10 @@ name = "bid_custody_swept"
 path = "tests/audit/bid_custody_swept.rs"
 
 [[test]]
+name = "bid_refund_tip_escrow"
+path = "tests/audit/bid_refund_tip_escrow.rs"
+
+[[test]]
 name = "kusdt_bridge_tests"
 path = "tests/programs/kusdt_bridge_tests.rs"
 

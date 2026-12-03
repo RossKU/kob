@@ -194,6 +194,7 @@ export default {
   'confirm.f.expiryAround': 'around {time}',
   'confirm.f.expiryExit': 'when the exit is created (then 90 days idle)',
   'confirm.f.expiryHint': 'then anyone may refund it',
+  'confirm.f.expiryNow': 'none: anyone may refund it as soon as it is on chain and keep up to {tip}',
   'confirm.f.daa': 'DAA score {daa}',
   'confirm.f.timeAtDaa': '{time} (DAA {daa})',
   'confirm.f.timeUnverified': '{time}, chain time unverified',
