@@ -165,3 +165,11 @@ test('fetchInvoice: a body that never ends is cut off at the deadline and cancel
   assert.equal(f.cancelled, 1);
   assert.ok(ms < BOUND_MS, `${ms} ms`);
 });
+
+test('a deadline further away than one timer can wait does not fire at once', PER_TEST, async () => {
+  const { startDeadline } = await import('../src/deadline.ts');
+  const far = startDeadline(2 ** 31 + 60_000);
+  const late = new Promise<string>((resolve) => setTimeout(() => resolve('answered'), 60));
+  assert.equal(await far.race(late), 'answered');
+  assert.equal(far.signal.aborted, false);
+});

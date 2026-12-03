@@ -10,6 +10,10 @@
 
 const TIMEOUT_MESSAGE = 'The operation was aborted due to timeout';
 
+// The longest delay a timer takes: a longer one fires at once. A deadline further away is this far
+// away.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 export interface Deadline {
   /** The signal to pass to fetch: the timeout, combined with the caller's signal when given. */
   readonly signal: AbortSignal;
@@ -19,8 +23,9 @@ export interface Deadline {
   read<R>(reader: ReadableStreamDefaultReader<R>): ReturnType<ReadableStreamDefaultReader<R>['read']>;
 }
 
-/** A deadline `ms` from now. `AbortSignal.timeout` validates `ms` and throws as it does. */
-export function startDeadline(ms: number, callerSignal?: AbortSignal | null): Deadline {
+/** A deadline `requested` ms from now, at most `MAX_TIMER_MS`. `AbortSignal.timeout` validates it and throws as it does. */
+export function startDeadline(requested: number, callerSignal?: AbortSignal | null): Deadline {
+  const ms = Math.min(requested, MAX_TIMER_MS);
   const timeout = AbortSignal.timeout(ms);
   const at = performance.now() + ms;
   const caller = callerSignal ?? undefined;
