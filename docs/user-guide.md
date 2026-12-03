@@ -500,12 +500,19 @@ Use an extension wallet when you can. The private key entry exists for places wh
 * **Approve** stays locked until you have seen the whole request: "Keep this window fully on screen and scroll through every line.
   Anything over it, a zoomed page or a cut-off window keeps it locked."
 * **Inputs you do not sign.** A transaction can spend UTXOs your key does not sign, such as an order you take or a custody. Your
-  signature binds only where such a UTXO is (its outpoint), not what it holds, and the frame reads no node. So the app may give the
-  frame the **previous transaction** that created it. The frame computes that transaction's id itself (kob-wasm `prevOutput`, the
-  hashing consensus names transactions with) and requires it to be the id the outpoint names. The output there then fixes the
-  UTXO's KAS, script and covenant id, and a claim of the app that differs refuses the request. A previous transaction does not fix
-  the DAA score of the UTXO, nor which entry of its script the app spends it through, nor whether it is still unspent. The frame
-  says under the fee whether every input you do not sign was checked this way, or which were not and are the app's report.
+  signature binds only where such a UTXO is (its outpoint), not what it holds, and the frame reads no node. So for every such input
+  the app gives the frame the **previous transaction** that created it, and the frame signs nothing without it. The frame computes
+  that transaction's id itself (kob-wasm `prevOutput`, the hashing consensus names transactions with) and requires it to be the id
+  the outpoint names. The output there then fixes the UTXO's KAS, script and covenant id, and a claim of the app that differs
+  refuses the request. A previous transaction does not fix the DAA score of the UTXO, nor which entry of its script the app spends
+  it through, nor whether it is still unspent. The frame says under the fee that every input you do not sign was checked this way.
+* **Where the previous transactions come from.** The app takes them from the transactions it signed in this tab (so a cancel right
+  after the place, or the next step of a chain, needs nothing more) and otherwise from the index (`GET /v1/txs`, one request for up
+  to 64 transactions, asked again at most twice for the ones it defers); it asks no node or other service for them. The index learns
+  a transaction a few seconds after the network accepts it, and it keeps none created before it started keeping them. When one
+  cannot be had, the app says so before the frame opens and nothing is signed: try again in a few seconds, or use a wallet extension
+  (KasWare or Kaspire), which reads the inputs from its own node. While the app runs on the node alone (standalone mode, when the
+  index is down) no previous transaction can be had, so an action that spends an input you do not sign needs an extension then.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
 
