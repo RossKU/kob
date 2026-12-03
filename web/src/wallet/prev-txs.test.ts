@@ -131,8 +131,17 @@ describe('the previous transactions of a request', () => {
     const e = await failure(createPrevTxSource({ kob, index: () => always.api }).collect(spending([a, b])));
     expect(always.calls).toEqual([[a.id, b.id], ...Array.from({ length: DEFERRED_ROUNDS }, () => [b.id])]);
     expect(always.calls.length).toBe(1 + DEFERRED_ROUNDS);
-    expect(e.code).toBe('prev-tx-pending');
+    // The index has it: the words say so, not that it does not have it yet.
+    expect(e.code).toBe('prev-tx-deferred');
     expect(e.missing).toEqual([{ txid: b.id, code: 'deferred' }]);
+    expect(e.message).toContain('The index has one of those transactions, but its answers were too large to return it in time');
+    expect(e.message).not.toContain('does not have');
+    // the ones it gave are held, so a new try asks only for the deferred one
+    const src2 = createPrevTxSource({ kob, index: () => always.api });
+    await failure(src2.collect(spending([a, b])));
+    always.calls.length = 0;
+    await failure(src2.collect(spending([a, b])));
+    expect(always.calls[0]).toEqual([b.id]);
   });
 
   it('each missing code of the index is a failure with its own words, and nothing is given', async () => {
@@ -165,7 +174,7 @@ describe('the previous transactions of a request', () => {
   });
 
   it('every failure has its own words: what happened, that nothing was signed or sent, and what this device can do', () => {
-    const codes = ['prev-tx-pending', 'prev-tx-unkept', 'prev-tx-spent', 'prev-tx-unreachable', 'prev-tx-mismatch', 'prev-tx-too-many'] as const;
+    const codes = ['prev-tx-pending', 'prev-tx-deferred', 'prev-tx-unkept', 'prev-tx-spent', 'prev-tx-unreachable', 'prev-tx-mismatch', 'prev-tx-too-many'] as const;
     const texts = codes.map((c) => prevTxText(c));
     expect(new Set(texts).size).toBe(codes.length);
     for (const [i, text] of texts.entries()) {

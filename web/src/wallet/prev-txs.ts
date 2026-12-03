@@ -41,7 +41,7 @@ export const HELD_MAX = 512;
 export const HELD_OTHER_MAX = 256;
 
 /** Why a previous transaction could not be had, as `WalletError.code`. */
-export type PrevTxFailure = 'prev-tx-pending' | 'prev-tx-unkept' | 'prev-tx-spent' | 'prev-tx-unreachable' | 'prev-tx-mismatch' | 'prev-tx-too-many';
+export type PrevTxFailure = 'prev-tx-pending' | 'prev-tx-deferred' | 'prev-tx-unkept' | 'prev-tx-spent' | 'prev-tx-unreachable' | 'prev-tx-mismatch' | 'prev-tx-too-many';
 
 /**
  * The parameters of a failure's words. `other` names the way that needs no previous transaction,
@@ -125,7 +125,8 @@ export function unsignedParents(built: Pick<BuiltTx, 'tx' | 'sign'>): Map<Hex, n
 /**
  * The failure the user can act on first. A coin already spent needs a new plan. A transaction the
  * index keeps no copy of needs another wallet. A wrong answer, or no index, is not cured by asking
- * again at once. The rest may pass a few seconds later.
+ * again at once. A transaction the index still defers after the rounds is one it has, and a new try
+ * asks for fewer, because the ones it gave are held. The rest may pass a few seconds later.
  */
 function failureOf(missing: readonly { code: string }[]): PrevTxFailure {
   const has = (code: string) => missing.some((m) => m.code === code);
@@ -133,6 +134,7 @@ function failureOf(missing: readonly { code: string }[]): PrevTxFailure {
   if (has('not_kept')) return 'prev-tx-unkept';
   if (has('false')) return 'prev-tx-mismatch';
   if (missing.some((m) => m.code !== 'not_found' && m.code !== 'deferred')) return 'prev-tx-unreachable';
+  if (has('deferred')) return 'prev-tx-deferred';
   return 'prev-tx-pending';
 }
 
