@@ -986,4 +986,26 @@ describe('the transactions of tracked outputs (GET /v1/txs, as kobd serves them)
     await post('/mock/reset', {});
     expect((await get('/mock/prev-txs')).body).toMatchObject({ all: null, ids: {}, calls: 0 });
   });
+
+  it('with an index lag, a transaction the chain accepted is not_found for that long, then kept; a seeded one is kept at once', async () => {
+    const seeded = (await trackedOutpoints())[0]!.txid;
+    expect((await post('/mock/prev-txs', { lagMs: 60_000 })).body).toMatchObject({ lagMs: 60_000, all: null });
+    await post('/mock/utxo', { key: 'alice', kas: '5000000000' });
+    const placed = await buildSubmit(await adaptGolden('create.bid'));
+    expect(placed.res.status).toBe(200);
+    const lagged = (await get(`/v1/txs?ids=${placed.tx.id},${seeded}`)).body;
+    expect(lagged.missing[placed.tx.id]).toMatchObject({ code: 'not_found' });
+    expect(Object.keys(lagged.txs)).toEqual([seeded]);
+    expect((await get(`/v1/txs/${placed.tx.id}`)).status).toBe(404);
+    // a code set beside the lag is kept when the lag changes alone
+    await post('/mock/prev-txs', { code: 'not_kept', txids: [seeded] });
+    await post('/mock/prev-txs', { lagMs: 0 });
+    const after = (await get(`/v1/txs?ids=${placed.tx.id},${seeded}`)).body;
+    expect(Object.keys(after.txs)).toEqual([placed.tx.id]);
+    expect(after.missing[seeded].code).toBe('not_kept');
+    expect((await post('/mock/prev-txs', { lagMs: -1 })).status).toBe(400);
+    await post('/mock/prev-txs', { lagMs: 5 });
+    await post('/mock/reset', {});
+    expect((await get('/mock/prev-txs')).body).toMatchObject({ lagMs: 0 });
+  });
 });

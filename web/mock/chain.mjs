@@ -126,6 +126,8 @@ export class MockChain {
      * that every outpoint names a transaction whose id recomputes
      */
     this.proofTxs = new Map();
+    /** txid -> wall time in ms the chain accepted it (the index lag of `GET /v1/txs`, server.mjs) */
+    this.proofTxAt = new Map();
     /** accepted transactions whose fields did not hash to their id, so not kept */
     this.proofTxsRefused = 0;
     this.submissions = [];
@@ -579,8 +581,10 @@ export class MockChain {
     } catch {
       proof = null;
     }
-    if (proof) this.proofTxs.set(txid, proof);
-    else this.proofTxsRefused++;
+    if (proof) {
+      this.proofTxs.set(txid, proof);
+      this.proofTxAt.set(txid, Date.now());
+    } else this.proofTxsRefused++;
     for (const l of this.txListeners) l(tx, daa, this.nowMs());
     this.captureDeclarations(tx);
 

@@ -195,8 +195,15 @@ export class MockClient {
   prevTxs(code: 'not_found' | 'not_kept' | 'spent' | 'deferred' | null, txids?: string[]) {
     return this.post('/mock/prev-txs', { code, ...(txids ? { txids } : {}) });
   }
+  /**
+   * `GET /v1/txs` answers a transaction the chain accepted `not_found` for `ms` after it, as a real
+   * index learns it some seconds after the node. 0 turns the lag off.
+   */
+  prevTxLag(ms: number) {
+    return this.post('/mock/prev-txs', { lagMs: ms });
+  }
   /** How many requests `GET /v1/txs` had, and how many transactions the mock keeps. */
-  prevTxStats(): Promise<{ calls: number; kept: number; refused: number }> {
+  prevTxStats(): Promise<{ calls: number; kept: number; refused: number; lagMs: number; all: string | null }> {
     return this.get('/mock/prev-txs');
   }
   /** The next `count` submissions fail with `message` (HTTP 400 `{error}`). */

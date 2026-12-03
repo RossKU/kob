@@ -154,12 +154,15 @@ export async function startMockServer(opts = {}) {
   // (a real node lists it once a block holds it)
   const ctl = { latencyMs: 0, jitterMs: 0, scope: 'all', indexerDown: false, mempoolMs: 0, pastMedianMs: null };
   // `GET /v1/txs`: codes forced over what the chain holds (`POST /mock/prev-txs`): `all` for every
-  // id, `ids` per id; `calls` counts the requests of either route
-  const prevTxCtl = { all: null, ids: new Map(), calls: 0 };
+  // id, `ids` per id; `calls` counts the requests of either route; `lagMs`: a transaction the chain
+  // accepted is `not_found` for this long, as a real index learns it some seconds after the node
+  const prevTxCtl = { all: null, ids: new Map(), calls: 0, lagMs: 0 };
   /** One id of `GET /v1/txs`: `{ tx }` or `{ code, message }`, as kobd answers it. */
   const prevTxOf = (id) => {
     const forced = prevTxCtl.ids.get(id) ?? prevTxCtl.all;
     if (forced) return { code: forced, message: `mock: ${forced}` };
+    const at = chain.proofTxAt.get(id);
+    if (prevTxCtl.lagMs > 0 && at !== undefined && Date.now() - at < prevTxCtl.lagMs) return { code: 'not_found', message: 'mock: the index has not learned this transaction yet' };
     return chain.prevTxLookup(id);
   };
   /**
@@ -422,6 +425,7 @@ export async function startMockServer(opts = {}) {
       prevTxCtl.all = null;
       prevTxCtl.ids.clear();
       prevTxCtl.calls = 0;
+      prevTxCtl.lagMs = 0;
       walletPushed.clear();
       blockLog.reset();
       feeEstimate = { ...DEFAULT_FEE_ESTIMATE };
@@ -458,9 +462,14 @@ export async function startMockServer(opts = {}) {
     // an order placed with a real transaction (a block the node announces): { key, side: 'ask' |
     // 'bid', price, amount, token? }
     // `GET /v1/txs` answers `code` (`not_found`, `not_kept`, `spent`, `deferred`) for `txids`, or
-    // for every id without them; `code: null` answers from the chain again. GET reads the knobs and
-    // how many requests the routes had.
+    // for every id without them; `code: null` answers from the chain again. `lagMs` alone sets the
+    // index lag and leaves the codes. GET reads the knobs and how many requests the routes had.
     if (post && path === '/mock/prev-txs') {
+      if (body.lagMs !== undefined) {
+        if (!Number.isSafeInteger(body.lagMs) || body.lagMs < 0) throw badRequest('lagMs must be a non-negative integer');
+        prevTxCtl.lagMs = body.lagMs;
+        if (body.code === undefined && body.txids === undefined) return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls, lagMs: prevTxCtl.lagMs });
+      }
       const code = body.code ?? null;
       if (code !== null && !['not_found', 'not_kept', 'spent', 'deferred'].includes(code)) throw badRequest('code must be not_found, not_kept, spent, deferred or null');
       const ids = Array.isArray(body.txids) ? body.txids : null;
@@ -472,7 +481,7 @@ export async function startMockServer(opts = {}) {
       else prevTxCtl.all = code;
       return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls });
     }
-    if (get && path === '/mock/prev-txs') return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls, kept: chain.proofTxs.size, refused: chain.proofTxsRefused });
+    if (get && path === '/mock/prev-txs') return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls, lagMs: prevTxCtl.lagMs, kept: chain.proofTxs.size, refused: chain.proofTxsRefused });
     if (post && path === '/mock/logo-votes') return ok(logoVotes.seed(body));
     if (get && path === '/mock/logo-votes') return ok({ votes: logoVotes.votes });
     if (post && path === '/mock/place') return ok(placeReal(chain, body));
