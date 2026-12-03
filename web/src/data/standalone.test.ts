@@ -600,6 +600,27 @@ describe('the book from the node', () => {
     h.c.setPrefs({ manual: true });
     expect(Object.keys((await ix.txs!([ask.txid])).txs)).toEqual([ask.txid]);
   });
+
+  it("keeps only the transactions it reads as KOB, and the connected key's apart from the others", async () => {
+    const h = harness({ manual: true });
+    await vi.advanceTimersByTimeAsync(0);
+    h.c.setOwnKey(MAKER.pk.toUpperCase());
+    const note = vi.spyOn(h.c.prevTxs, 'note');
+    const mine = placeGolden(kob, 'create.ask');
+    const theirs = placeGolden(kob, 'create.bid', OTHER);
+    // Any other traffic with an output spent without a signature, here a P2SH payment.
+    const other: TxJson = { ...theirs.signed.tx, id: 'ab'.repeat(32), payload: '', outputs: [{ value: '100000000', scriptPublicKey: `0000aa20${'cc'.repeat(32)}87`, covenant: null }] };
+    h.block([other, mine.signed.tx, theirs.signed.tx]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(note.mock.calls.map(([tx, tier]) => [tx.id, tier])).toEqual([
+      [mine.txid, 'own'],
+      [theirs.txid, 'tracked'],
+    ]);
+    const ix = modeIndexer({ health: async () => health('following') } as unknown as IndexerApi, h.c);
+    const answer = await ix.txs!([mine.txid, theirs.txid, other.id]);
+    expect(Object.keys(answer.txs).sort()).toEqual([mine.txid, theirs.txid].sort());
+    expect(answer.missing).toEqual({ [other.id]: expect.objectContaining({ code: 'not_seen' }) });
+  });
 });
 
 describe('the book starts from the resting orders the indexer gave', () => {

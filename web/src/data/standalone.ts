@@ -285,6 +285,8 @@ export class StandaloneController {
    * are kept across the modes, because a transaction under an id never changes.
    */
   readonly prevTxs: StreamPrevTxs;
+  /** The connected wallet's key, lower case. Its transactions are kept apart in `prevTxs`. */
+  private ownKey: Hex | null = null;
   /** When a view last read each market's book. A full book forgets the others' orders first. */
   private readonly looked = new Map<string, number>();
   private readonly listeners = new Set<(s: StandaloneState) => void>();
@@ -540,6 +542,14 @@ export class StandaloneController {
    * The orders of `maker` the book lists, optionally of one token, as indexer views. The ticket's
    * own-order check reads them.
    */
+  /**
+   * Names the connected wallet's key, or none. The transactions of its orders and holdings that
+   * the mode reads from now on are kept apart from everyone else's (data/stream-prev-txs.ts).
+   */
+  setOwnKey(pubkey: Hex | null): void {
+    this.ownKey = pubkey ? pubkey.toLowerCase() : null;
+  }
+
   ownOrders(maker: Hex, token?: Hex): OrderView[] {
     const ctx = this.ctx();
     const out: OrderView[] = [];
@@ -863,9 +873,10 @@ export class StandaloneController {
         let changed = false;
         for (const tx of b.transactions) {
           if (this.seenTx(tx.id)) continue;
-          this.prevTxs.note(tx);
-          if (await this.readTx(tx, b, gen)) changed = true;
+          const read = await this.readTx(tx, b, gen);
+          if (read.makers.size > 0) this.prevTxs.note(tx, this.isOwnTx(tx, read.makers) ? 'own' : 'tracked');
           if (gen !== this.gen) return;
+          if (read.changed) changed = true;
         }
         if (changed) {
           this.scheduleVerify(VERIFY_DELAY_MS);
@@ -898,15 +909,31 @@ export class StandaloneController {
   }
 
   /**
+   * Whether `tx`, which places, continues or ends orders of `makers`, is the connected key's. It is
+   * when one of the orders is the key's, or when it pays the key: its change, a fill's payout or a
+   * take's delivery.
+   */
+  private isOwnTx(tx: TxJson, makers: ReadonlySet<Hex>): boolean {
+    const key = this.ownKey;
+    if (!key) return false;
+    if (makers.has(key)) return true;
+    const pay = `000020${key}ac`;
+    return tx.outputs.some((o) => !o.covenant && o.scriptPublicKey.toLowerCase() === pay);
+  }
+
+  /**
    * Reads one transaction. Its placements join the book, to be confirmed. Every input that spends a
    * KOB order moves that order to its continuation, or out of the book, and records its fill.
-   * Returns true when anything changed.
+   * Returns whether anything changed, and the makers of the orders it placed, continued or ended.
    */
-  private async readTx(tx: TxJson, b: StreamBlock, gen: number): Promise<boolean> {
+  private async readTx(tx: TxJson, b: StreamBlock, gen: number): Promise<{ changed: boolean; makers: Set<Hex> }> {
     const daa = b.daaScore;
     const now = this.now();
     let changed = false;
+    const makers = new Set<Hex>();
+    const makerOf = (snap: OrderSnapshot) => makers.add(snap.order.state.state.maker.toLowerCase());
     const put = (snap: OrderSnapshot, origin: StreamOrigin, genesis?: { txid: Hex | null; out: number | null; daa: bigint }) => {
+      makerOf(snap);
       const e = this.book.put(snap, { origin, nowMs: now, ...(genesis ? { genesis } : {}) });
       this.noteScale(snap);
       this.due.set(e.snap.covenantId, now + VERIFY_DELAY_MS);
@@ -921,6 +948,7 @@ export class StandaloneController {
     for (let i = 0; i < tx.inputs.length; i++) {
       const key = outpointKey(tx.inputs[i]!.transactionId, tx.inputs[i]!.index);
       const known = this.book.orderAt(key);
+      if (known) makerOf(known.snap);
       const spend = revealSpend(this.kob, tx, i);
       if (!spend) {
         // The input spends a followed order but does not read as one. It is not believed to be the
@@ -933,7 +961,7 @@ export class StandaloneController {
         continue;
       }
       const next = await followSpend(this.kob, spend, tx, daa, this.network, known?.snap ?? null);
-      if (gen !== this.gen) return false;
+      if (gen !== this.gen) return { changed: false, makers };
       if (known && !next) {
         this.book.remove(known.snap.covenantId);
         this.due.delete(known.snap.covenantId);
@@ -949,12 +977,13 @@ export class StandaloneController {
     // A custody was spent by a transaction that does not spend its order. The order is asked again
     // before it is listed again.
     for (const e of this.book.touched(tx.inputs.map((x) => outpointKey(x.transactionId, x.index)))) {
+      makerOf(e.snap);
       if (!e.confirmed || e.snap.order.transactionId === tx.id) continue;
       this.book.miss(e.snap.covenantId, VERIFY_RETRY_MS.length + 1);
       this.due.set(e.snap.covenantId, now);
       changed = true;
     }
-    return changed;
+    return { changed, makers };
   }
 
   private addPendingFill(fill: StreamFill, tx: TxJson, b: StreamBlock): void {

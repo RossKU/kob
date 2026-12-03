@@ -8,6 +8,11 @@
 // give it. It is kept only when its id recomputes to the id the node named, and only when one of
 // its outputs may be spent without a signature (kob/prev-tx.ts `unsignedOutputs`).
 //
+// The mode notes only the transactions it reads as KOB: those that place, continue or end an
+// order it follows. Other traffic of the network is never kept. Of those, the transactions of the
+// connected key's own orders and holdings are kept apart (`own`), with bounds of their own, so no
+// transaction of anyone else pushes one out. The others (`tracked`) go oldest first.
+//
 // Nothing is asked of the node for this. The blocks are those the mode reads anyway. A transaction
 // of a block the mode did not see, such as one before it started, is not here, and the answer says
 // so with the code `not_seen`.
@@ -16,46 +21,111 @@ import type { Hex, ProofTx, TxJson } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
 import type { TxsBatchView } from './indexer';
 
-/** How many transactions are kept at most. The oldest go first. */
+/** How many transactions of other keys' orders are kept at most. The oldest go first. */
 export const STREAM_PREV_TXS_MAX = 2_048;
 
-/** How many characters of JSON are kept at most, about 8 MB. The oldest go first. */
+/** How many characters of JSON of other keys' transactions are kept at most, about 8 MB. */
 export const STREAM_PREV_TXS_CHARS = 8_000_000;
+
+/** How many transactions of the connected key's orders and holdings are kept at most. */
+export const STREAM_OWN_PREV_TXS_MAX = 512;
+
+/** How many characters of JSON of the connected key's transactions are kept at most, about 2 MB. */
+export const STREAM_OWN_PREV_TXS_CHARS = 2_000_000;
+
+/**
+ * Whose a noted transaction is. `own` places, continues or ends an order of the connected key, or
+ * pays it. `tracked` is any other the mode follows.
+ */
+export type StreamTxTier = 'own' | 'tracked';
+
+interface Kept {
+  tx: ProofTx;
+  chars: number;
+}
+
+/** One tier: insertion order, the oldest out first. */
+class Tier {
+  readonly kept = new Map<Hex, Kept>();
+  private chars = 0;
+  constructor(
+    private readonly max: number,
+    private readonly maxChars: number,
+  ) {}
+  fits(chars: number): boolean {
+    return chars <= this.maxChars;
+  }
+  add(id: Hex, e: Kept): void {
+    this.kept.set(id, e);
+    this.chars += e.chars;
+    while (this.kept.size > this.max || this.chars > this.maxChars) {
+      const [oldest, o] = this.kept.entries().next().value!;
+      this.remove(oldest, o);
+    }
+  }
+  take(id: Hex): Kept | undefined {
+    const e = this.kept.get(id);
+    if (e) this.remove(id, e);
+    return e;
+  }
+  private remove(id: Hex, e: Kept): void {
+    this.kept.delete(id);
+    this.chars -= e.chars;
+  }
+}
 
 /** The transactions standalone mode read, by id. */
 export class StreamPrevTxs {
-  private readonly kept = new Map<Hex, { tx: ProofTx; chars: number }>();
-  private chars = 0;
-  /** Transactions whose fields did not recompute to their id, so not kept. */
+  private readonly own = new Tier(STREAM_OWN_PREV_TXS_MAX, STREAM_OWN_PREV_TXS_CHARS);
+  private readonly tracked = new Tier(STREAM_PREV_TXS_MAX, STREAM_PREV_TXS_CHARS);
+  /**
+   * Transactions not kept because their fields, as the node's notification gave them, did not
+   * recompute to the id it named. Above 0, a node sent a transaction that is not the one its id
+   * names, or a field was read wrongly. It is shown nowhere. A developer reads it on
+   * `window.__kob.services.standalone.prevTxs` with `features.test` on.
+   */
   refused = 0;
+  /** Transactions not kept because their fields could not be read at all. */
+  unreadable = 0;
 
   constructor(private readonly kob: Pick<KobWasm, 'prevOutput'>) {}
 
-  /** Keeps `tx` when it can be spent without a signature and its id recomputes. */
-  note(tx: TxJson): void {
+  /**
+   * Keeps `tx` in `tier` when it can be spent without a signature and its id recomputes. A
+   * transaction kept as `tracked` and noted again as `own` moves to `own`. One kept as `own` stays
+   * there.
+   */
+  note(tx: TxJson, tier: StreamTxTier): void {
     const id = tx.id.toLowerCase();
-    if (this.kept.has(id) || tx.outputs.length === 0) return;
+    if (this.own.kept.has(id)) return;
+    const had = this.tracked.kept.get(id);
+    if (had) {
+      if (tier === 'own' && this.own.fits(had.chars)) this.own.add(id, this.tracked.take(id)!);
+      return;
+    }
+    if (tx.outputs.length === 0) return;
     let proof: ProofTx;
     try {
       proof = proofTxOf(tx);
       if (unsignedOutputs(proof).length === 0) return;
-      if (this.kob.prevOutput(proof, 0).transactionId.toLowerCase() !== id) {
-        this.refused++;
-        return;
-      }
+    } catch {
+      this.unreadable++;
+      return;
+    }
+    let recomputed: Hex;
+    try {
+      recomputed = this.kob.prevOutput(proof, 0).transactionId.toLowerCase();
     } catch {
       this.refused++;
       return;
     }
-    const chars = JSON.stringify(proof).length;
-    if (chars > STREAM_PREV_TXS_CHARS) return;
-    this.kept.set(id, { tx: proof, chars });
-    this.chars += chars;
-    while (this.kept.size > STREAM_PREV_TXS_MAX || this.chars > STREAM_PREV_TXS_CHARS) {
-      const [oldest, e] = this.kept.entries().next().value!;
-      this.kept.delete(oldest);
-      this.chars -= e.chars;
+    if (recomputed !== id) {
+      this.refused++;
+      return;
     }
+    const chars = JSON.stringify(proof).length;
+    const into = tier === 'own' ? this.own : this.tracked;
+    if (into.fits(chars)) into.add(id, { tx: proof, chars });
   }
 
   /** The answer of `GET /v1/txs?ids=` from what was kept. */
@@ -63,15 +133,15 @@ export class StreamPrevTxs {
     const out: TxsBatchView = { txs: {}, missing: {} };
     for (const raw of ids) {
       const id = raw.toLowerCase();
-      const e = this.kept.get(id);
+      const e = this.own.kept.get(id) ?? this.tracked.kept.get(id);
       if (e) out.txs[id] = e.tx;
       else out.missing[id] = { code: 'not_seen', message: 'standalone mode did not see this transaction in the blocks it followed' };
     }
     return out;
   }
 
-  /** How many transactions are kept. */
+  /** How many transactions are kept, of both tiers. */
   size(): number {
-    return this.kept.size;
+    return this.own.kept.size + this.tracked.kept.size;
   }
 }

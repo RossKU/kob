@@ -234,6 +234,13 @@ export function WalletProvider(props: { services: Services; children: ComponentC
     });
   }, [adapter, config.network]);
 
+  // Standalone mode keeps the transactions of this key's orders and holdings apart from everyone
+  // else's (data/stream-prev-txs.ts).
+  const ownKey = info?.pubkey ?? null;
+  useEffect(() => {
+    services.standalone?.setOwnKey?.(ownKey);
+  }, [services, ownKey]);
+
   const dismissNotice = useCallback(() => setNotice(null), []);
 
   const records = useMemo<RecordStore>(
