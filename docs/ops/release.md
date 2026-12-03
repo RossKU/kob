@@ -129,9 +129,10 @@ operator may set `config.json` next to the app (`indexerUrl`, `nodeUrl`, ...). T
 `.github/workflows/deploy-pages.yml`, config from repository variables, post-deploy header and hash check, rollback) is
 `docs/ops/web-hosting.md`; its public read server (`kobd --indexer` behind the tunnel) is `docs/ops/chart-server.md`.
 
-The private-key signer frame pins the SHA-256 of the token table (covenant id, ticker, decimals) of `registry/tokens.json` at build time
-(`web/src/signer/table.ts`; AUDIT-2026-10, section 15). A deployment that serves another registry builds with `KOB_SIGNER_REGISTRY=<path to that file>`;
-otherwise the frame shows every token as unverified ("decimals assumed 8"). `npm run build:release` pins the release registry.
+The private-key signer frame holds the token table (covenant id, ticker, decimals) of `registry/tokens.json` in its bundle, built in at build
+time (`web/src/signer/table.ts`; AUDIT-2026-10, section 15); the build fails on a row the frame could not show. A deployment that serves another
+registry builds with `KOB_SIGNER_REGISTRY=<path to that file>`; otherwise the frame shows the tokens the built-in table does not list in smallest
+units. `npm run build:release` builds in the release registry.
 
 The page's link preview (title, description, Open Graph and Twitter tags, icons, `manifest.webmanifest`, `og.png`) is in `web/index.html` and `web/public/`.
 Two build-time variables complete it (`web/head-meta.mjs`): `KOB_PUBLIC_URL=https://kob.example.org` (the public origin; `og:url` and `og:image` need absolute

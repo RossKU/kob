@@ -537,19 +537,24 @@ Use an extension wallet when you can. The private key entry exists for places wh
 * **Token amounts in the frame.** The frame counts a token's base units from the transaction itself, and it turns them into whole
   tokens, and names a ticker as their unit, only from something it checked itself. The label after the token's full covenant id
   says which:
-  * "from the pinned token table": a token of the registry this frame was built with (its table hash is fixed in the frame; the
-    app sends the rows and the frame checks them against it);
+  * "from the pinned token table": a token of the registry this frame was built with. Its rows are built into the frame, so the
+    app can neither change nor leave them out. If the token's verified declaration states other decimals, the label says so and
+    the table is used.
   * "from its declaration, verified by this signer": the token's KCC-23 declaration, from a launch proof the app already verified
     and passes on (the frame recomputes both transaction ids and the covenant id itself, and a proof that does not verify refuses
-    the request);
-  * "from its price scale": the scale an order in the same transaction states.
+    the request). A declared ticker that the table gives another token is not used as a unit: the label says the token "is not
+    the listed" one of that name.
 
-  Anything else, such as decimals the app found for a token the table does not list (its declaration when the app has no proof at
-  hand, this browser's record of a token it created, a launchpad's convention such as KaspaRocket's 3, the market's scale), is
-  shown as the app's word ("the app calls it NACHO, 8 decimals by the app's word (not verified by this signer)") and the amounts
-  are then **raw**: "raw amounts: nothing this signer verified states its decimals", for example "−1000000000000" for what the app
-  shows as 10,000 NACHO. Check a raw amount against the decimals you know before you approve. A ticker that reads as KAS is never
-  used as a unit; the frame writes "token" instead.
+  An order's price scale is never read as a token's decimals: the maker of the order picks it (the app for your order, another
+  key for an order you fill). For a verified token an order at another scale than the standard one of its decimals cannot be
+  approved. Anything else, such as decimals the app found for a token the table does not list (its declaration when the app has
+  no proof at hand, this browser's record of a token it created, a launchpad's convention such as KaspaRocket's 3, the market's
+  scale), is shown as the app's word ("the app calls it NACHO, 8 decimals by the app's word (not verified by this signer)"), and
+  every amount of the token is in **smallest units**: "raw amounts: nothing this signer verified states its decimals", for example
+  "−1000000000000 smallest units" for what the app shows as 10,000 NACHO. Its prices are per the number of smallest units the
+  order's own price scale names, for example "0.027 KAS per 100000000 smallest units" for 0.027 KAS per whole token of 8
+  decimals. Check such amounts and prices against the decimals you know before you approve. A ticker that reads as KAS is never
+  used as a unit, also on the creation screen; the frame writes "token" instead.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
 
