@@ -506,13 +506,23 @@ Use an extension wallet when you can. The private key entry exists for places wh
   the outpoint names. The output there then fixes the UTXO's KAS, script and covenant id, and a claim of the app that differs
   refuses the request. A previous transaction does not fix the DAA score of the UTXO, nor which entry of its script the app spends
   it through, nor whether it is still unspent. The frame says under the fee that every input you do not sign was checked this way.
-* **Where the previous transactions come from.** The app takes them from the transactions it signed in this tab (so a cancel right
-  after the place, or the next step of a chain, needs nothing more) and otherwise from the index (`GET /v1/txs`, one request for up
-  to 64 transactions, asked again at most twice for the ones it defers); it asks no node or other service for them. The index learns
-  a transaction a few seconds after the network accepts it, and it keeps none created before it started keeping them. When one
-  cannot be had, the app says so before the frame opens and nothing is signed: try again in a few seconds, or use a wallet extension
-  (KasWare or Kaspire), which reads the inputs from its own node. While the app runs on the node alone (standalone mode, when the
-  index is down) no previous transaction can be had, so an action that spends an input you do not sign needs an extension then.
+* **Where the previous transactions come from.** The app takes them, in this order, from:
+  * what this browser holds: the transactions the key signed here, and those the app had before. They are kept in this browser's
+    storage (`kob.prev-txs.v1:<network>`, at most 256 transactions and about 1 MB, the oldest first out, each dropped once the
+    outputs it was kept for are known spent), so a cancel right after the place, the next step of a chain, or a cancel of an order
+    placed here before a reload needs nothing more. The store holds public transactions only, never the key. Anyone who can read
+    this browser's storage learns which orders and coins it acts on. Each one is checked by its id again when it is used.
+  * the index (`GET /v1/txs`, one request for up to 64 transactions, asked again at most twice for the ones it defers).
+  * in standalone mode, the blocks the app read from the node since the mode started. This adds no node request and no data on
+    the wire: they are the block notifications the mode reads anyway.
+
+  It asks no other service for them. The index learns a transaction a few seconds after the network accepts it, and it keeps none
+  created before it started keeping them. When one cannot be had, the app says why before the frame opens, and nothing is signed:
+  the index does not have it yet (try again in a minute), keeps no copy, cannot be reached, answered another transaction, or reports
+  the coin already spent (refresh and plan again). An extension wallet (KasWare or Kaspire) reads the inputs from its own node and
+  needs none of this. A phone's browser has no extension wallets, so there the action waits for the index, or is done on a desktop.
+  In standalone mode an output made before the mode started, for example an order of yours that someone else filled while the index
+  was down, has no previous transaction here unless this browser signed it.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
 
