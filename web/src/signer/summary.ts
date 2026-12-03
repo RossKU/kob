@@ -586,7 +586,11 @@ function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[], te
   const dl = o.delivery;
   if (!dl) return sum;
   const d = o.description;
-  const token = d.pair ? (d.pair.side === 'buy' ? d.pair.base.covId : d.pair.quote.covId) : d.tokenCovId;
+  // The token the delivery hands the maker. A pair buy delivers A and a pair sell delivers B. An
+  // if-done pair's exit trades the other way, so it delivers B after a buy-first entry and A after
+  // a sell-first one (kob-protocol `IfdPairState::exit_delivered`).
+  const deliversA = d.pair ? (d.pair.side === 'buy') !== dl.exit : false;
+  const token = d.pair ? (deliversA ? d.pair.base.covId : d.pair.quote.covId) : d.tokenCovId;
   const hint = hints.find((h) => h.covenantId === token);
   const mode = dl.mode === 1n ? 'collected' : dl.mode === 2n ? 'topup' : 'each';
   const rows: SummaryOrder['rows'] = [{ id: 'delivery', label: t('signer.delivery.label'), value: t(`signer.delivery.${mode}`) }];

@@ -101,6 +101,22 @@ describe('signer summary and re-time: delivery terms', () => {
     expect(acc.some((r) => r.id === 'topupTip')).toBe(false);
   });
 
+  // The exit of a buy-first pair if-done sells A and delivers B. The exit of a sell-first one buys
+  // A back and delivers A (kob-protocol `IfdPairState::exit_delivered`).
+  it("a pair if-done exit's top-up threshold is in the token the exit delivers", () => {
+    const pairHints = [{ covenantId: '70'.repeat(32), ticker: 'AAA', decimals: 3 }, { covenantId: '71'.repeat(32), ticker: 'BBB', decimals: 3 }];
+    const exitRows = (name: string) => {
+      const req = goldenRequest(name, MAKER.pk) as unknown as { order: { state: Record<string, string> } };
+      Object.assign(req.order.state, { exitMode: '2', exitRecvThreshold: '5', exitTopupTip: '100000' });
+      const s = summarize(kob, kob.build(req as never), MAKER.pk, pairHints);
+      expect(s.orders[0]!.rows.some((r) => r.id === 'recvThreshold')).toBe(false);
+      return s.orders[0]!.exit!.rows.filter((r) => r.id === 'delivery' || r.id === 'topupTip' || r.id === 'recvThreshold').map((r) => `${r.label}: ${r.value}`);
+    };
+    const rows = (unit: string) => ['Delivery: Added to one UTXO', 'Tip per added fill: 0.001 KAS', `Receive UTXO threshold: 0.005 ${unit}`];
+    expect(exitRows('pair.create.ifdBid')).toEqual(rows('BBB'));
+    expect(exitRows('pair.create.ifdAsk')).toEqual(rows('AAA'));
+  });
+
   it('another tip reads differently and is never taken as a re-time of the approved one', () => {
     const a = summarize(kob, topup, MAKER.pk, HINTS);
     const b = summarize(kob, otherTip, MAKER.pk, HINTS);
