@@ -499,6 +499,10 @@ Use an extension wallet when you can. The private key entry exists for places wh
 * Use a **dedicated key with a small balance**, not your main wallet.
 * **Approve** stays locked until you have seen the whole request: "Keep this window fully on screen and scroll through every line.
   Anything over it, a zoomed page or a cut-off window keeps it locked."
+* **Token amounts.** The KAS lines, the fee, the keys that receive funds and an order's KAS total are exact. A token amount is
+  turned into whole tokens with decimals the frame is told. Only a label that says "from the pinned token table" is the frame's
+  own. Any other unit comes from the app, so a changed app page can show 1 token where 10 or 1,000,000 move. Check the KAS lines
+  and the fee, and send a small amount first when the label does not say "from the pinned token table".
 * **Inputs you do not sign.** A transaction can spend UTXOs your key does not sign, such as an order you take or a custody. Your
   signature binds only where such a UTXO is (its outpoint), not what it holds, and the frame reads no node. So for every such input
   the app gives the frame the **previous transaction** that created it, and the frame signs nothing without it. The frame computes
