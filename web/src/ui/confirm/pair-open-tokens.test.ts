@@ -16,6 +16,7 @@ import { loadKobNode } from '../../kob/wasm.node';
 import type { ActionRequest, BuiltTx, Hex, TokenProgram } from '../../kob/types';
 import { decimalsOfScale, formatTokenAmount } from '../../kob/units';
 import { summarize } from '../../signer/summary';
+import { trustedHints } from '../../signer/trusted-hints';
 import { MAKER, goldenRequest, nodeFactsOf, tradableRegistryJson } from '../../testing/chain-fixtures';
 import { MockNode } from '../../testing/mock-node';
 import type { WalletAdapter } from '../../wallet/types';
@@ -135,9 +136,12 @@ describe('the confirmation table of a pair whose tokens have no ticker', () => {
     expect(s.orders[0]!.rows.find((r) => r.id === 'pairEscrowA')!.value).toBe(`${formatTokenAmount(held, decimalsOfScale(pair.base.scale)!, { group: ',' })} token A`);
   });
 
-  it('a declared or program-default decimals hint comes first, as on the ticket', () => {
-    const s = summarize(kob, built, MAKER.pk, [{ covenantId: A, ticker: 'AAA', decimals: decimalsOfScale(pair.base.scale)!, source: 'declared' }]);
-    expect(s.orders[0]!.token).toContain('AAA');
-    expect(s.orders[0]!.token).toContain('AAA, 3 decimals, declared on chain'.replace('3', String(decimalsOfScale(pair.base.scale))));
+  it('a declaration the frame verified comes first, as on the ticket; the app\'s declared hint alone is its word', () => {
+    const decimals = decimalsOfScale(pair.base.scale)!;
+    const s = summarize(kob, built, MAKER.pk, trustedHints([], undefined, undefined, new Map([[A, { ticker: 'AAA', decimals }]])));
+    expect(s.orders[0]!.token).toContain(`token A: ${A} (AAA, ${decimals} decimals, from its declaration, verified by this signer)`);
+    // the app's word: its decimals are not taken, the order's scale is
+    const told = summarize(kob, built, MAKER.pk, trustedHints([{ covenantId: A, ticker: 'AAA', decimals: decimals + 2, source: 'declared' }], undefined, undefined));
+    expect(told.orders[0]!.token).toContain(`token A: ${A} (${decimals} decimals, from its price scale) the app calls it AAA (not verified by this signer)`);
   });
 });

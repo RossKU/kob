@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_REGISTRY_PATH } from '../../registry-pin.mjs';
 import { SIGNER_PROTOCOL, parseAppMessage, type TokenHint } from './protocol';
 import { canonicalTable, rowsOfRegistryJson, tableHash, type RegistryRow } from './table';
-import { trustedHints } from './trusted-hints';
+import { TableDeclarationConflict, trustedHints } from './trusted-hints';
 import { buildSend } from '../testing/wallet-fixtures';
 
 const A = 'a'.repeat(64);
@@ -64,8 +64,8 @@ describe('the signer frame trusts a listed token only through the pinned registr
     const pinned = tableHash(rows());
     const out = trustedHints([hint(rows()[1]!, { decimals: 12, ticker: 'AAA', source: 'declared' }), hint({ covenantId: C, ticker: 'CCC', decimals: 3 }, { source: 'program' })], rows(), pinned);
     expect(out[0]).toEqual({ covenantId: A, ticker: 'AAA', decimals: 8 });
-    // a token the table does not list keeps its marked hint
-    expect(out[1]).toMatchObject({ covenantId: C, source: 'program' });
+    // a token the table does not list: raw amounts, the app's ticker and decimals as its word only
+    expect(out[1]).toEqual({ covenantId: C, ticker: '', decimals: 0, source: 'assumed', appName: 'CCC', appDecimals: 3 });
   });
 
   it('no table, an empty table, no pin: nothing is trusted', () => {
@@ -91,10 +91,33 @@ describe('the signer frame trusts a listed token only through the pinned registr
     ]);
   });
 
-  it('a hint that carries its own unverified source keeps it', () => {
+  it('a hint that carries its own source is the app\'s word: raw amounts, its ticker and decimals kept only to be said as the app\'s', () => {
     const issued = hint({ covenantId: C, ticker: 'MINE', decimals: 3 }, { source: 'issued' });
-    const declared = hint({ covenantId: C, ticker: 'DECL', decimals: 3 }, { source: 'declared' });
-    expect(trustedHints([issued, declared], undefined, undefined)).toEqual([issued, declared]);
+    const declared = hint({ covenantId: C, ticker: 'DECL', decimals: 12 }, { source: 'declared', inverted: true });
+    const program = hint({ covenantId: C, ticker: '', decimals: 3 }, { source: 'program', convention: 'KaspaRocket convention' });
+    const scale = hint({ covenantId: C, ticker: '', decimals: 6 }, { source: 'scale', appName: 'TUSD' });
+    expect(trustedHints([issued, declared, program, scale], undefined, undefined)).toEqual([
+      { covenantId: C, ticker: '', decimals: 0, source: 'assumed', appName: 'MINE', appDecimals: 3 },
+      { covenantId: C, ticker: '', decimals: 0, source: 'assumed', inverted: true, appName: 'DECL', appDecimals: 12 },
+      { covenantId: C, ticker: '', decimals: 0, source: 'assumed', appDecimals: 3 },
+      { covenantId: C, ticker: '', decimals: 0, source: 'assumed', appName: 'TUSD', appDecimals: 6 },
+    ]);
+    // the same with the pinned table, for a token it does not list
+    expect(trustedHints([declared], rows(), tableHash(rows()))).toEqual([{ covenantId: C, ticker: '', decimals: 0, source: 'assumed', inverted: true, appName: 'DECL', appDecimals: 12 }]);
+  });
+
+  it('a verified declaration gives its ticker and decimals; the table wins for a token it lists, and one that disagrees with it refuses', () => {
+    const pinned = tableHash(rows());
+    const declared = new Map([[C, { ticker: 'CCC', decimals: 5 }]]);
+    // a hint of the app for it, of any source, gives way
+    expect(trustedHints([hint({ covenantId: C, ticker: 'XXX', decimals: 12 }, { source: 'declared', inverted: true })], undefined, undefined, declared)).toEqual([{ covenantId: C, ticker: 'CCC', decimals: 5, source: 'declared', inverted: true }]);
+    // no hint: added
+    expect(trustedHints([], undefined, undefined, declared)).toEqual([{ covenantId: C, ticker: 'CCC', decimals: 5, source: 'declared' }]);
+    // a declaration without decimals scales nothing
+    expect(trustedHints([], undefined, undefined, new Map([[C, { ticker: 'CCC', decimals: null }]]))).toEqual([]);
+    // a listed token keeps its row; the same decimals agree, others refuse
+    expect(trustedHints([hint(rows()[1]!)], rows(), pinned, new Map([[A, { ticker: 'OTHER', decimals: 8 }]]))).toEqual([{ covenantId: A, ticker: 'AAA', decimals: 8 }]);
+    expect(() => trustedHints([hint(rows()[1]!)], rows(), pinned, new Map([[A, { ticker: 'AAA', decimals: 2 }]]))).toThrow(TableDeclarationConflict);
   });
 
   it('the app message carries the table, and the frame drops a malformed one', () => {

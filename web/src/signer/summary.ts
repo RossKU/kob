@@ -31,7 +31,7 @@ const wholeId = (h: string): string => h;
  */
 const signUnit = (ticker: string, _covenantId?: string): string => (tickerNeedsId(ticker) ? t('signer.token.unit') : ticker);
 import type { BuiltTx, Hex } from '../kob/types';
-import { decimalsOfScale, formatKas, formatTokenAmount } from '../kob/units';
+import { decimalsOfScale, formatKas, formatTokenAmount, standardScale } from '../kob/units';
 import type { KobWasm } from '../kob/wasm';
 import { RAW_TOKEN_DECIMALS, t } from '../i18n';
 import { formatRowTime } from '../ui/kit/format';
@@ -42,6 +42,7 @@ import { auctionSeconds, orderRows, orderTitle, orderTypeCode, type Fmt, type Ma
 import type { GenesisClaim, LockHint, TokenHint } from './protocol';
 import { div, kasWords, tokensPerKasWords, tokenWords, type Rounding } from './words';
 import { inputFacts, PREV_TX_REQUIRED, type InputFacts } from './input-facts';
+import { appWord } from './trusted-hints';
 import type { PrevTxs } from '../kob/prev-tx';
 
 /** One line of the summary, such as a net amount, a lock or a payment to other keys. */
@@ -161,30 +162,34 @@ const tokenName = (covenantId: Hex, hint: TokenHint | undefined, frame = false):
 };
 
 /**
- * Whether the frame can vouch for a ticker: the pinned registry table's row (a hint without a
- * source, trusted-hints.ts) or the token's own declaration on chain. Any other ticker is the app's.
+ * The ticker the frame vouches for as a unit: a row of the pinned table (a hint without a source,
+ * trusted-hints.ts) or a declaration this frame verified (`declared`), and only one that does not
+ * read as KAS and is plain ASCII (`tickerNeedsId`). Any other ticker is the app's.
  */
-const verifiedTicker = (h: TokenHint | undefined): string | null => (h && h.ticker && (!h.source || h.source === 'declared') ? h.ticker : null);
+const verifiedTicker = (h: TokenHint | undefined): string | null => (h && h.ticker && (!h.source || h.source === 'declared') && !tickerNeedsId(h.ticker) ? h.ticker : null);
 
 /**
  * A token in the frame: its whole covenant id, then what is known of it and from where, and a name
  * the app gives it that the frame cannot vouch for, said to be the app's.
  */
-function frameTokenName(covenantId: Hex, h: TokenHint | undefined): string {
+function frameTokenName(covenantId: Hex, hint: TokenHint | undefined): string {
+  const h = hint && (hint.source === 'program' || hint.source === 'issued') ? appWord(hint) : hint;
+  // the ticker the label states: a vouched one, else the word "token"
+  const ticker = verifiedTicker(h);
   const known = !h || h.source === 'assumed'
     ? t('signer.token.assumed')
     : h.source === 'scale'
       ? t('signer.token.scale', { decimals: h.decimals })
-      : h.source === 'program'
-        ? t('signer.token.program', { decimals: h.decimals, source: h.convention ?? '' })
-        : h.source === 'issued'
-          ? t('signer.token.issued', { decimals: h.decimals })
-          : h.source === 'declared'
-            ? t('signer.token.declared', { ticker: h.ticker, decimals: h.decimals })
-            : t('signer.token.listed', { ticker: h.ticker, decimals: h.decimals });
-  const named = h?.appName ?? (h && h.ticker && !verifiedTicker(h) ? h.ticker : null);
-  const appName = named ? ` ${t('signer.token.appCalls', { ticker: named })}` : '';
-  return `${covenantId} (${known})${appName}`;
+      : h.source === 'declared'
+        ? ticker ? t('signer.token.declared', { ticker, decimals: h.decimals }) : t('signer.token.declaredNoTicker', { decimals: h.decimals })
+        : t('signer.token.listed', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals });
+  // Only the app's word is said as the app's. A vouched ticker that cannot be a unit is left out.
+  const named = h?.appName ?? null;
+  const stated = h?.appDecimals;
+  const app = named && stated !== undefined
+    ? t('signer.token.appCallsDecimals', { ticker: named, decimals: stated })
+    : named ? t('signer.token.appCalls', { ticker: named }) : stated !== undefined ? t('signer.token.appDecimals', { decimals: stated }) : null;
+  return `${covenantId} (${known})${app ? ` ${app}` : ''}`;
 }
 
 /**
@@ -201,12 +206,14 @@ function refOfHint(covenantId: Hex, hints: TokenHint[], frame = false, role?: 'A
 
 /**
  * Adds to the hints the scale the transaction's own orders name, for a token whose decimals nothing
- * else states. Such a token has no declaration, no program default and no table of this frame.
+ * else states. In the frame that is a token with no row of the pinned table and no declaration the
+ * frame verified (an `assumed` hint, trusted-hints.ts).
  *
  * The order quotes per that whole token, as the ticket that planned it did. The scale is read from
  * the decoded transaction, in the frame too, so it is not the app's word.
  */
 function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenHint[] {
+  // Only the decoded orders state a scale here: their states are bound by their scripts.
   const scales = new Map<Hex, bigint>();
   const add = (d: OrderDescription | null | undefined): void => {
     if (!d) return;
@@ -220,8 +227,9 @@ function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenH
   for (const [covenantId, scale] of scales) {
     const decimals = decimalsOfScale(scale);
     if (decimals === null || out.some((h) => h.covenantId === covenantId)) continue;
-    const inverted = hints.find((h) => h.covenantId === covenantId)?.inverted ? { inverted: true } : {};
-    out.push({ covenantId, ticker: '', decimals, source: 'scale', ...inverted });
+    const was = hints.find((h) => h.covenantId === covenantId);
+    // the app's name stays the app's; its decimals give way to the order's own scale
+    out.push({ covenantId, ticker: '', decimals, source: 'scale', ...(was?.inverted ? { inverted: true } : {}), ...(was?.appName ? { appName: was.appName } : {}) });
   }
   return out;
 }
@@ -518,7 +526,7 @@ function scaleMismatches(s: SigningSummary, hints: TokenHint[]): { code: string 
   const check = (token: Hex, scale: bigint): void => {
     const h = hints.find((x) => x.covenantId === token);
     if (!h || h.source === 'assumed' || scale <= 0n) return;
-    if (scale !== 10n ** BigInt(Math.min(h.decimals, 9))) out.push({ code: 'token-scale' });
+    if (scale !== standardScale(h.decimals)) out.push({ code: 'token-scale' });
   };
   // The orders it creates, the orders it spends (a cancel's token line uses the same decimals) and
   // the orders a take fills (its token line), so app decimals cannot misstate any of them by a power
@@ -562,7 +570,10 @@ function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[]): S
  * - the fee.
  */
 export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: KobWasm, terms = false, built?: BuiltTx, facts?: InputFacts): SignerSummary {
-  const hints = withOrderScales(s, appHints);
+  // In the frame a scale, program or issuance hint is the app's word: only an order of the
+  // transaction states a scale (`withOrderScales`). The core gives the frame trusted hints only
+  // (trusted-hints.ts); this holds for any other caller too.
+  const hints = withOrderScales(s, terms ? appHints.map((h) => (h.source === 'scale' || h.source === 'program' || h.source === 'issued' ? appWord(h) : h)) : appHints);
   const lines: SummaryLine[] = [];
   const k = s.net.kas;
   const kas = (v: bigint) => `${formatKas(v)} KAS`;

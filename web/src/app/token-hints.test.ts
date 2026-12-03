@@ -54,20 +54,20 @@ describe('signerTokenHints: a token the registry does not list (never "base unit
     store({ [TOKEN_COV_ID]: { decimals: 3, ticker: 'XYZ', name: 'Xyz' } });
     const issued = signerTokenHints(kob, ask, MAKER_PK, empty, 'testnet-10');
     expect(issued).toEqual([{ covenantId: TOKEN_COV_ID, ticker: 'XYZ', decimals: 3, source: 'issued' }]);
-    expect(summarize(kob, ask, MAKER_PK, issued).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from this browser's creation of it\) the app calls it XYZ \(not verified by this signer\)$/);
+    expect(summarize(kob, ask, MAKER_PK, issued).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\) the app calls it XYZ \(not verified by this signer\)$/);
     // a registry entry wins over the issuing browser's record
     expect(signerTokenHints(kob, ask, MAKER_PK, registry, 'testnet-10')).toEqual([{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3 }]);
     m.clear();
   });
 
-  it('a token of a program with default decimals: no ticker, its decimals and their source (KaspaRocket convention), named so in the frame', () => {
+  it('a token of a program with default decimals: no ticker, its decimals and their source (KaspaRocket convention); the frame does not take them and reads the order on its own scale', () => {
     const ask = kob.build(goldenRequest('create.ask', MAKER_PK));
     m.clear();
     resetDeclarationsForTests();
     noteTokenProgram('mainnet', TOKEN_COV_ID, 'KaspaRocketToken11458');
     const hints = signerTokenHints(kob, ask, MAKER_PK, empty, 'mainnet');
     expect(hints).toEqual([{ covenantId: TOKEN_COV_ID, ticker: '', decimals: 3, source: 'program', convention: 'KaspaRocket convention' }]);
-    expect(summarize(kob, ask, MAKER_PK, hints).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, KaspaRocket convention\)$/);
+    expect(summarize(kob, ask, MAKER_PK, hints).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\)$/);
     resetDeclarationsForTests();
   });
 });

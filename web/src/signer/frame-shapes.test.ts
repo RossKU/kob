@@ -310,7 +310,8 @@ describe('a token the frame cannot name: the unit is "token", the token is named
     const cov = (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { state: { tokenCovId: string } }).state?.tokenCovId ?? (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { tokenCovId: string }).tokenCovId;
     const s = summarize(kob, b, MAKER.pk, [{ covenantId: cov, ticker: '', decimals: 8, source: 'scale', appName: 'TUSD' }]);
     const o = s.orders[0]!;
-    expect(o.token).toBe(`${cov} (8 decimals, from its price scale) the app calls it TUSD (not verified by this signer)`);
+    // the app's 8 decimals are not taken: the order's own scale (10^3) names them
+    expect(o.token).toBe(`${cov} (3 decimals, from its price scale) the app calls it TUSD (not verified by this signer)`);
     const values = o.rows.map((r) => r.value).join(' | ');
     expect(values).toMatch(/KAS per token/);
     expect(values).not.toMatch(/[0-9a-f]{8}…[0-9a-f]{8}/);

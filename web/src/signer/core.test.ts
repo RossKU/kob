@@ -347,7 +347,7 @@ describe('a listed token is shown as listed only when the app sent the pinned ta
     const tampered: RegistryRow[] = [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }];
     for (const over of [{ registry: tampered, tokens: [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }] }, { registry: null }, { hash: undefined }, { hash: tableHash(tampered) }]) {
       const t = shown(over);
-      expect(t, JSON.stringify(over)).toContain('7070707070707070707070707070707070707070707070707070707070707070 (raw amounts: nothing states its decimals)');
+      expect(t, JSON.stringify(over)).toContain('7070707070707070707070707070707070707070707070707070707070707070 (raw amounts: nothing this signer verified states its decimals)');
       expect(t, JSON.stringify(over)).not.toContain('from the pinned token table');
       expect(t, JSON.stringify(over)).not.toContain('EXKCC');
     }
