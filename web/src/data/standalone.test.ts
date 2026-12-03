@@ -621,6 +621,31 @@ describe('the book from the node', () => {
     expect(Object.keys(answer.txs).sort()).toEqual([mine.txid, theirs.txid].sort());
     expect(answer.missing).toEqual({ [other.id]: expect.objectContaining({ code: 'not_seen' }) });
   });
+
+  it("keeps the transaction of the key's live order through a flood of own entries, 12 large and 512 small", async () => {
+    const h = harness({ manual: true });
+    await vi.advanceTimersByTimeAsync(0);
+    h.c.setOwnKey(MAKER.pk);
+    const mine = placeGolden(kob, 'create.ask');
+    h.block([mine.signed.tx]);
+    await vi.advanceTimersByTimeAsync(0);
+    // Stand-ins whose id the recompute gives back as the first outpoint's, so many are cheap.
+    const real = kob.prevOutput.bind(kob);
+    const spy = vi.spyOn(kob, 'prevOutput').mockImplementation((tx, i) => (tx.inputs[0]!.transactionId.startsWith('f1') ? { ...real(tx, i), transactionId: tx.inputs[0]!.transactionId } : real(tx, i)));
+    try {
+      const base = mine.signed.tx;
+      const flood = (i: number, payload: string): TxJson => {
+        const id = `f1${i.toString(16).padStart(62, '0')}`;
+        return { ...base, id, inputs: [{ ...base.inputs[0]!, transactionId: id }], outputs: [{ value: '100000000', scriptPublicKey: `0000aa20${'cc'.repeat(32)}87`, covenant: null }], payload };
+      };
+      for (let i = 0; i < 12; i++) h.c.prevTxs.note(flood(i, 'ff'.repeat(90_000)), 'own');
+      for (let i = 12; i < 12 + 512; i++) h.c.prevTxs.note(flood(i, ''), 'own');
+    } finally {
+      spy.mockRestore();
+    }
+    const ix = modeIndexer({ health: async () => health('following') } as unknown as IndexerApi, h.c);
+    expect(Object.keys((await ix.txs!([mine.txid])).txs)).toEqual([mine.txid]);
+  });
 });
 
 describe('the book starts from the resting orders the indexer gave', () => {

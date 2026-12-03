@@ -519,9 +519,9 @@ Use an extension wallet when you can. The private key entry exists for places wh
     orders and coins it acts on. Each one is checked by its id again when it is used.
   * the index (`GET /v1/txs`, one request for up to 64 transactions, asked again at most twice for the ones it defers).
   * in standalone mode, the KOB transactions of the blocks the app read from the node since the mode started: those that place,
-    continue or end an order. Those of your own orders, or that pay your key, are kept apart from everyone else's, so other
-    traffic cannot push them out. This adds no node request and no data on the wire: they are the block notifications the mode
-    reads anyway.
+    continue or end an order. Those of your own orders are kept apart from everyone else's, so other traffic cannot push them
+    out. Among them, the one that created the current output of each of your live orders is kept while the order is live.
+    This adds no node request and no data on the wire: they are the block notifications the mode reads anyway.
 
   It asks no other service for them. The index learns a transaction a few seconds after the network accepts it, and it keeps none
   created before it started keeping them. When one cannot be had, the app says why before the frame opens, and nothing is signed:

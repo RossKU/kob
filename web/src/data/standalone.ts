@@ -338,7 +338,7 @@ export class StandaloneController {
 
   constructor(d: StandaloneDeps) {
     this.kob = d.kob;
-    this.prevTxs = new StreamPrevTxs(d.kob);
+    this.prevTxs = new StreamPrevTxs(d.kob, () => this.ownNeededTxs());
     this.node = d.node;
     this.toAddress = d.toAddress;
     this.network = d.network;
@@ -543,8 +543,8 @@ export class StandaloneController {
    * own-order check reads them.
    */
   /**
-   * Names the connected wallet's key, or none. The transactions of its orders and holdings that
-   * the mode reads from now on are kept apart from everyone else's (data/stream-prev-txs.ts).
+   * Names the connected wallet's key, or none. The transactions of its orders that the mode
+   * reads from now on are kept apart from everyone else's (data/stream-prev-txs.ts).
    */
   setOwnKey(pubkey: Hex | null): void {
     this.ownKey = pubkey ? pubkey.toLowerCase() : null;
@@ -874,7 +874,7 @@ export class StandaloneController {
         for (const tx of b.transactions) {
           if (this.seenTx(tx.id)) continue;
           const read = await this.readTx(tx, b, gen);
-          if (read.makers.size > 0) this.prevTxs.note(tx, this.isOwnTx(tx, read.makers) ? 'own' : 'tracked');
+          if (read.makers.size > 0) this.prevTxs.note(tx, this.isOwnTx(read.makers) ? 'own' : 'tracked');
           if (gen !== this.gen) return;
           if (read.changed) changed = true;
         }
@@ -909,16 +909,28 @@ export class StandaloneController {
   }
 
   /**
-   * Whether `tx`, which places, continues or ends orders of `makers`, is the connected key's. It is
-   * when one of the orders is the key's, or when it pays the key: its change, a fill's payout or a
-   * take's delivery.
+   * Whether a transaction that places, continues or ends orders of `makers` is the connected key's.
+   * It is when one of the orders is the key's. A payment to the key does not make it so. Anyone can
+   * pay the key, and what a payment creates for the key is spent with its signature.
    */
-  private isOwnTx(tx: TxJson, makers: ReadonlySet<Hex>): boolean {
+  private isOwnTx(makers: ReadonlySet<Hex>): boolean {
+    return this.ownKey !== null && makers.has(this.ownKey);
+  }
+
+  /**
+   * The ids of the transactions that created the current output, the custody, the prefund and the
+   * bought-custody of each live order of the connected key in the book. A withdrawal spends them.
+   */
+  private ownNeededTxs(): ReadonlySet<Hex> {
+    const out = new Set<Hex>();
     const key = this.ownKey;
-    if (!key) return false;
-    if (makers.has(key)) return true;
-    const pay = `000020${key}ac`;
-    return tx.outputs.some((o) => !o.covenant && o.scriptPublicKey.toLowerCase() === pay);
+    if (!key) return out;
+    for (const e of this.book.entries()) {
+      const snap = e.snap;
+      if (snap.order.state.state.maker.toLowerCase() !== key) continue;
+      for (const u of [snap.order, snap.custody, snap.prefund, snap.boughtCustody]) if (u) out.add(u.transactionId.toLowerCase());
+    }
+    return out;
   }
 
   /**
