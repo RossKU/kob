@@ -533,12 +533,16 @@ test('a reload between the place and the cancel, and an index that keeps no copy
   await runFlow(page, mock, null, { steps: 1 });
   await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
   expect(await mock.prevTxStats(), 'the index was not asked').toMatchObject({ calls: 0, all: 'not_kept' });
-  // the cancel spent the order and its custody: the kept place notes both outputs spent, and stays
-  // only while another of its outputs (such as a token change) may still be spent without a
-  // signature
+  // The node accepted the cancel, which spent the order and its custody: the kept place notes
+  // exactly those outputs spent. It stays, because another of its outputs (its token change) may
+  // still be spent without a signature.
+  const cancel = (await mock.submitted()).at(-1)!.tx as { inputs: { transactionId: string; index: number }[] };
+  const spentOfPlace = cancel.inputs.filter((i) => i.transactionId === txid).map((i) => i.index).sort((a, b) => a - b);
+  expect(spentOfPlace.length, 'the cancel spends the order and its custody').toBeGreaterThanOrEqual(2);
   const after = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kob.prev-txs.v1:')).flatMap((k) => JSON.parse(localStorage.getItem(k) ?? '[]') as [string, { outputs: unknown[] }, number[]][]));
   const place = after.find((e) => e[0] === txid);
-  if (place) expect(place[2].length, 'the outputs the cancel spent').toBeGreaterThanOrEqual(2);
+  expect(place, 'the place is still kept').toBeDefined();
+  expect([...place![2]].sort((a, b) => a - b), 'the outputs the cancel spent').toEqual(spentOfPlace);
 });
 
 test.describe('the app\'s hints in the signer frame (a phone, 390 px)', () => {
