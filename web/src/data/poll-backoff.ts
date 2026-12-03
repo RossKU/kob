@@ -4,12 +4,18 @@
 // network error, a timeout, a 5xx or a 429. Any read the indexer answered otherwise clears it.
 // While the indexer's latest outcome is a failure, each poll loop (`PollBackoff`) skips its ticks
 // for a wait that doubles with each failure it sees, up to POLL_BACKOFF_MAX_MS, with jitter. A
-// longer `Retry-After` the indexer sent is waited out. The first tick after any read succeeded
+// longer `Retry-After` the indexer sent is waited out, up to RETRY_AFTER_MAX_MS. The first tick after any read succeeded
 // polls again at the normal interval. Healthy operation keeps every interval as it is. The gate of
 // a view's loop is `usePollGate` (ui/kit/poll-gate.ts).
 
 /** The longest wait of a poll loop after failed reads. */
 export const POLL_BACKOFF_MAX_MS = 60_000;
+
+/**
+ * The longest `Retry-After` a poll loop waits out. The health probe is one of the loops, so a
+ * longer wait would leave the page on old data with no sign for as long as an answer asked.
+ */
+export const RETRY_AFTER_MAX_MS = 300_000;
 
 /** The indexer's latest read failed. */
 export interface ReadTrouble {
@@ -34,7 +40,7 @@ export function recordRead(base: string, failed: boolean, now: number, retryAfte
     troubleByBase.delete(key);
     return;
   }
-  const retryUntil = retryAfterSec !== undefined ? now + retryAfterSec * 1000 : 0;
+  const retryUntil = retryAfterSec !== undefined ? now + Math.min(retryAfterSec * 1000, RETRY_AFTER_MAX_MS) : 0;
   troubleByBase.set(key, { failedAt: now, retryUntil: Math.max(retryUntil, troubleByBase.get(key)?.retryUntil ?? 0) });
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpIndexer } from './indexer';
-import { POLL_BACKOFF_MAX_MS, PollBackoff, readTrouble, recordRead } from './poll-backoff';
+import { POLL_BACKOFF_MAX_MS, PollBackoff, RETRY_AFTER_MAX_MS, readTrouble, recordRead } from './poll-backoff';
 
 /** Ticks a loop every `ms` from `from` to `to` and returns the times it read. */
 function reads(b: PollBackoff, ms: number, from: number, to: number, trouble: (t: number) => ReturnType<typeof readTrouble>, onRead: (t: number) => void = () => {}): number[] {
@@ -52,6 +52,14 @@ describe('PollBackoff', () => {
     const c = new PollBackoff(() => 1);
     expect(c.due({ failedAt: 0, retryUntil: 2_000 }, 5_000, 5_000)).toBe(false);
     expect(c.due({ failedAt: 0, retryUntil: 2_000 }, 5_000, 10_000)).toBe(true);
+  });
+
+  it('a Retry-After longer than the cap is waited out only up to the cap', () => {
+    const base = 'https://capped.example';
+    recordRead(base, true, 1_000, 86_400);
+    expect(readTrouble(base)).toEqual({ failedAt: 1_000, retryUntil: 1_000 + RETRY_AFTER_MAX_MS });
+    recordRead(base, false, 2_000);
+    expect(readTrouble(base)).toBeNull();
   });
 
   it('a slow loop keeps its own interval: the wait never shortens it', () => {
