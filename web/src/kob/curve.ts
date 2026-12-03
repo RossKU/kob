@@ -12,6 +12,7 @@ import type { PlanIssue } from './plan-types';
 import type { CurveAskState, I64 } from './types';
 import { KobError, type KobWasm } from './wasm';
 import { readSmallWhole } from './number-text';
+import { standardScale } from './units';
 
 /**
  * The UI defaults (spec §7). They are 100 levels, 10,000 KAS if sold out, a last level 5x the
@@ -245,7 +246,7 @@ export function curveProblems(s: Pick<CurveAskState, 'table' | 'tip' | 'levelSiz
   // One fill crosses at most 8 levels. From any position it reaches 7 levels + 1 base unit, so a
   // larger minimum can leave the curve unfillable.
   if (minFill === null || minFill < 1n || (size !== null && size > 0n && minFill > (BigInt(CURVE_MAX_CROSS) - 1n) * size + 1n)) out.push('minFill');
-  if (scale === null || scale <= 0n || (decimals !== undefined && scale !== 10n ** BigInt(Math.min(decimals, 9)))) out.push('scale');
+  if (scale === null || scale <= 0n || (decimals !== undefined && scale !== standardScale(decimals))) out.push('scale');
   const af = num(s.activeFrom);
   if (af === null || af < 0n) out.push('activeFrom');
   return out;

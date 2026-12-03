@@ -8,6 +8,7 @@ import { verifiedLockOf, parseLockScript, type LockKind, type VerifiedLock } fro
 import { isTokenProgram } from './programs.generated';
 import type { Hex } from './types';
 import { KobError, type KobWasm } from './wasm';
+import { isTokenDecimals } from './units';
 
 /**
  * KOB's token fields of a declaration.
@@ -88,7 +89,7 @@ function tokenOf(v: unknown): TokenDeclaration {
   return {
     name: text(o.name, 256),
     symbol: text(o.symbol, 128),
-    decimals: typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 18 ? d : null,
+    decimals: isTokenDecimals(d) ? d : null,
     description: text(o.description, 2048),
     image: text(o.image, 2048),
     imageHash: typeof o.image_hash === 'string' && /^[0-9a-f]{64}$/.test(o.image_hash) ? o.image_hash : null,
