@@ -920,3 +920,70 @@ describe('WebSocket /v1/ws', () => {
     expect(await closed).toBe(1009);
   });
 });
+
+describe('the transactions of tracked outputs (GET /v1/txs, as kobd serves them)', () => {
+  /** The order outpoint and custody outpoint of every live order, with the entry each claims. */
+  async function trackedOutpoints(): Promise<{ txid: string; index: number; value: string; covenantId: string | null }[]> {
+    const items = (await get('/v1/orders?status=open&limit=200')).body.items;
+    const out = [];
+    for (const o of items) {
+      const v = (await get(`/v1/orders/${o.covenant_id}`)).body;
+      if (v.current) out.push({ txid: v.current.txid, index: v.current.index, value: String(v.current.value), covenantId: o.covenant_id });
+      const c = v.custody?.utxo;
+      if (c) out.push({ txid: c.txid, index: c.index, value: String(c.value), covenantId: c.token });
+    }
+    return out;
+  }
+
+  it('every seeded, simulated and accepted output names a transaction whose id recomputes, with the output it holds', async () => {
+    const asks = (await get('/v1/orders?status=open&limit=200')).body.items.filter((o: any) => o.contract === 'KobAsk');
+    // a simulated fill leaves a partial order and its custody in a transaction of the mock
+    expect((await post('/mock/fill', { covenant_id: asks[0].covenant_id })).status).toBe(200);
+    // an accepted transaction: a placement of alice
+    await post('/mock/utxo', { key: 'alice', kas: '5000000000' });
+    const placed = await buildSubmit(await adaptGolden('create.bid'));
+    expect(placed.res.status).toBe(200);
+    const points = await trackedOutpoints();
+    expect(points.length).toBeGreaterThan(20);
+    for (const p of points) {
+      const r = await get(`/v1/txs/${p.txid}`);
+      expect(r.status, p.txid).toBe(200);
+      const fact = kob.prevOutput(r.body, p.index);
+      expect(fact.transactionId).toBe(p.txid);
+      expect(fact.value).toBe(p.value);
+      expect(fact.covenantId).toBe(p.covenantId);
+    }
+    expect(points.some((p) => p.txid === placed.tx.id)).toBe(true);
+    expect((await get('/mock/prev-txs')).body).toMatchObject({ refused: 0 });
+  });
+
+  it('the batch keys by the lower-case id and names every id in txs or missing; its errors are kobd\'s', async () => {
+    const [a, b] = [...new Set((await trackedOutpoints()).map((p) => p.txid))].map((txid) => ({ txid }));
+    const unknown = 'ab'.repeat(32);
+    const r = await get(`/v1/txs?ids=${a!.txid.toUpperCase()},${b!.txid},${unknown},${b!.txid}`);
+    expect(r.status).toBe(200);
+    expect(Object.keys(r.body.txs).sort()).toEqual([...new Set([a!.txid, b!.txid])].sort());
+    expect(r.body.missing).toEqual({ [unknown]: { code: 'not_found', message: expect.any(String) } });
+    expect((await get(`/v1/txs/${unknown}`)).body.error.code).toBe('not_found');
+    expect((await get('/v1/txs')).status).toBe(400);
+    expect((await get(`/v1/txs?ids=${Array.from({ length: 65 }, (_, i) => i.toString(16).padStart(64, '0')).join(',')}`)).status).toBe(400);
+    // a plain KAS coin is no tracked output
+    const coin = (await post('/mock/utxo', { key: 'alice', kas: '100000000' })).body.kas[0];
+    expect((await get(`/v1/txs/${coin.transactionId}`)).body.error.code).toBe('not_found');
+  });
+
+  it('a forced code answers for every id or the ids named, until it is cleared or the mock is reset', async () => {
+    const [a, b] = [...new Set((await trackedOutpoints()).map((p) => p.txid))].map((txid) => ({ txid }));
+    await post('/mock/prev-txs', { code: 'not_kept', txids: [a!.txid] });
+    const r = (await get(`/v1/txs?ids=${a!.txid},${b!.txid}`)).body;
+    expect(r.missing[a!.txid].code).toBe('not_kept');
+    expect(Object.keys(r.txs)).toEqual([b!.txid]);
+    await post('/mock/prev-txs', { code: 'deferred' });
+    expect((await get(`/v1/txs?ids=${b!.txid}`)).body.missing[b!.txid].code).toBe('deferred');
+    await post('/mock/prev-txs', { code: null });
+    expect((await get(`/v1/txs?ids=${b!.txid}`)).body.txs[b!.txid]).toBeTruthy();
+    expect((await get('/mock/prev-txs')).body.calls).toBe(3);
+    await post('/mock/reset', {});
+    expect((await get('/mock/prev-txs')).body).toMatchObject({ all: null, ids: {}, calls: 0 });
+  });
+});

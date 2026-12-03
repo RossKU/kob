@@ -32,6 +32,8 @@ export function loadKobMock() {
     scriptPublicKey: (state) => call('scriptPublicKey', () => raw.scriptPublicKey(JSON.stringify(state))),
     retiredTemplates: () => call('retiredTemplates', () => j(raw.retiredTemplates())),
     retiredScriptPublicKey: (retired, state) => call('retiredScriptPublicKey', () => raw.retiredScriptPublicKey(retired, JSON.stringify(state))),
+    // the recomputed id of a previous transaction and its output `index` (kob-protocol `prev_tx`)
+    prevOutput: (proofTx, index) => call('prevOutput', () => j(raw.prevOutput(JSON.stringify(proofTx), index))),
     tokenScriptPublicKey: (program, state) => call('tokenScriptPublicKey', () => raw.tokenScriptPublicKey(program, JSON.stringify(state))),
   };
 }
