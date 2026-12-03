@@ -21,6 +21,7 @@ import { markOwnAction } from '../data/fresh';
 import { confirmInputsOnNode, ownPlainInputs } from '../kob/node-verify';
 import { normalizeNetwork, spkStringToAddress, type KaspaSdk } from '../data/kaspa-sdk';
 import type { LockHint, SignerNote } from '../signer/protocol';
+import type { PrevTxs } from '../kob/prev-tx';
 import { WalletError, type WalletAdapter, type LiveSigning } from './types';
 import { awaitVisible, freshInputs, needsVisibility, noteSent } from './visibility';
 
@@ -133,6 +134,8 @@ export interface SignAndSubmitArgs {
    * The wallet's creator locks that a lock coin of this transaction pays to (`SignOptions.locks`).
    */
   locks?: LockHint[];
+  /** Previous transactions of the inputs (`SignOptions.prevTxs`). */
+  prevTxs?: PrevTxs;
   /**
    * Set when the transaction may be replaced while the user reads it (`SignOptions.live`).
    * `submitByOf` gives the `submitByDaa` of a replacement the wallet signed, which is then the one
@@ -316,7 +319,7 @@ export async function signAndSubmit(a: SignAndSubmitArgs): Promise<SignAndSubmit
   const sleep = a.visibility?.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let n = 1; !unsigned; n++) {
     try {
-      sigs = await adapter.signTx(built, { network, timeoutMs: a.timeoutMs, ...(a.retime ? { retime: true } : {}), ...(a.clockDaa !== undefined ? { clockDaa: a.clockDaa } : {}), ...(a.signerNotes?.length ? { signerNotes: a.signerNotes } : {}), ...(a.locks?.length ? { locks: a.locks } : {}), ...(a.live ? { live: a.live.signing } : {}), ...(a.session ? { session: a.session } : {}) });
+      sigs = await adapter.signTx(built, { network, timeoutMs: a.timeoutMs, ...(a.retime ? { retime: true } : {}), ...(a.clockDaa !== undefined ? { clockDaa: a.clockDaa } : {}), ...(a.signerNotes?.length ? { signerNotes: a.signerNotes } : {}), ...(a.locks?.length ? { locks: a.locks } : {}), ...(a.prevTxs ? { prevTxs: a.prevTxs } : {}), ...(a.live ? { live: a.live.signing } : {}), ...(a.session ? { session: a.session } : {}) });
       break;
     } catch (e) {
       // The wallet's own node has not seen a coin of it yet after all, through a slow relay. It is

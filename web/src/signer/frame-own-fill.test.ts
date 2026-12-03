@@ -22,6 +22,7 @@ import { golden, goldenRequest, keyUtxo, MAKER, OTHER, TOKEN, tokenState } from 
 import { unsignedNotAdmitted } from './shapes';
 import { bundle } from '../testing/hostile-tx';
 import { summarize } from './summary';
+import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
@@ -553,5 +554,45 @@ describe('an input claimed as a UTXO of the wallet\'s signed order, or as its ow
     expect(s.lines.some((l) => /to other keys/.test(l.label))).toBe(true);
     // a KCC-20 token of the wallet's key needs its signature: unsigned, it is not admitted
     expectRefused(b, UNSIGNED_REFUSAL);
+  });
+});
+
+/**
+ * The frame refuses `claimed0` when the app gives the REAL previous transactions of its swapped
+ * outpoints (signer/input-facts.ts): the facts of the first swapped input differ from the claim.
+ * The claimed transaction's signatures still hold in the real one with the outpoints moved.
+ */
+function expectFactsRefused(claimed0: BuiltTx, real0: BuiltTx, onChain?: (claimed: BuiltTx, real: BuiltTx) => void): void {
+  const { claimed, real, prevTxs, swapped } = withRealPrevTxs(kob, claimed0, real0);
+  if (onChain) onChain(claimed, real);
+  const s = summarize(kob, claimed, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${swapped[0]}: the app claims (\\S+ KAS|the script|the covenant id) `));
+}
+
+describe('with the real previous transactions of the relabelled outpoints, the frame refuses on their facts', () => {
+  it('the wallet\'s own ask and its custody claimed as tokens of the token\'s own id, in a send', () => {
+    const real = moreFee(reorder(loneOwnAskToOther(), [1, 0, 2]), 10_000_000n);
+    expectFactsRefused(asTokenOwnId(real, 1, 0, 1n), real, (c, r) => expect(() => signAndValidate(r)).not.toThrow());
+  });
+
+  it('the same next to a new order of the wallet', () => {
+    const send = moreFee(reorder(loneOwnAskToOther(), [1, 0, 2]), 10_000_000n);
+    expectFactsRefused(withPlacement(asTokenOwnId(send, 1, 0, 1n)), withPlacement(send));
+  });
+
+  it('the same next to a full fill of another key\'s curve ask', () => {
+    const req = takeRequest('take.ask.partial');
+    req.legs = [takeRequest('take.curve.close').legs[0], ownAskLeg()];
+    const real = moreFee(reorder(strayInto(kob.build(req), Y, OTHER.pk, 0), [0, 2, 3, 1, 4]), 10_000_000n, 1);
+    expectFactsRefused(asTokenOwnId(real, 3, 2, 1n), real);
+  });
+
+  it('the wallet\'s own ask claimed as an order of another key', () => {
+    const { b, o } = ownAskIntoAsk();
+    const claimed = claimMaker(b, o, OTHER.pk);
+    expectFactsRefused(claimed, claimMaker(claimed, o, MAKER.pk));
   });
 });

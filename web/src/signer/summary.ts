@@ -41,6 +41,8 @@ import { issueText } from '../i18n/issue-text';
 import { auctionSeconds, orderRows, orderTitle, orderTypeCode, type Fmt, type MarketFillsFacts } from '../ui/confirm/confirm-model';
 import type { GenesisClaim, LockHint, TokenHint } from './protocol';
 import { div, kasWords, tokensPerKasWords, tokenWords, type Rounding } from './words';
+import { inputFacts, PREV_TX_REQUIRED, type InputFacts } from './input-facts';
+import type { PrevTxs } from '../kob/prev-tx';
 
 /** One line of the summary, such as a net amount, a lock or a payment to other keys. */
 export interface SummaryLine {
@@ -92,6 +94,11 @@ export interface SignerSummary {
    * custodies or strays. Their KAS is the node's word, which the signature does not cover.
    */
   unsignedKas?: boolean;
+  /**
+   * In the frame, which of the inputs the wallet does not sign are checked against their previous
+   * transactions (signer/input-facts.ts), and which are the app's word.
+   */
+  unsignedChecked?: { verified: number[]; unverified: number[] };
   /**
    * The count of decoder findings that block signing on the app's confirmation screen. The frame
    * shows them as one line and never hides them.
@@ -554,7 +561,7 @@ function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[]): S
  * - KAS locked into orders and paid to other keys,
  * - the fee.
  */
-export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: KobWasm, terms = false, built?: BuiltTx): SignerSummary {
+export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: KobWasm, terms = false, built?: BuiltTx, facts?: InputFacts): SignerSummary {
   const hints = withOrderScales(s, appHints);
   const lines: SummaryLine[] = [];
   const k = s.net.kas;
@@ -670,8 +677,13 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // (a note that only repeats a line above, the tokens or KAS a sweep or cancel returns, is left out:
   // its raw amount would read worse than the line)
   if (terms) for (const f of s.info) if (!['strays-swept', 'other-strays-swept', 'kas-released'].includes(f.code)) lines.push({ label: t('signer.info'), value: issueText(f), dir: null });
-  // the frame signs only its closed list of shapes, judged on bound data (signer/shapes.ts)
-  if (terms && kob && built) {
+  // The facts of the inputs the wallet does not sign come first. A claim their previous
+  // transactions contradict refuses, and the shapes judged on that claim are not asked.
+  if (facts && !facts.ok) {
+    found.push({ code: 'frame-prev-tx' });
+    lines.push({ label: t('signer.shape.refused'), value: facts.reason, dir: null, mono: true });
+  } else if (terms && kob && built) {
+    // the frame signs only its closed list of shapes, judged on bound data (signer/shapes.ts)
     // token amounts as the token lines above name them: scaled with their stated source, else in
     // smallest units of the whole id
     const fmtToken = (cov: Hex, v: bigint): string => {
@@ -697,7 +709,19 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // The maker's cancel of an order under an older contract version, from the cancel-only table, is
   // titled as such, with what returns to the wallet.
   const retiredCancel = (s.kind === 'cancel' || s.kind === 'cancel-position') && s.spends.some((x) => x.retired);
-  return { title: t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...problemsOf(found), decoded: s };
+  return { title: t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...(facts?.ok && s.inputs.length > s.signatures ? { unsignedChecked: { verified: facts.verified, unverified: facts.unverified } } : {}), ...problemsOf(found), decoded: s };
+}
+
+/**
+ * What the frame says of the KAS of the inputs the wallet does not sign, or null when there is none:
+ * checked against previous transactions for every one, for some, or the app's report.
+ */
+export function unsignedNote(s: Pick<SignerSummary, 'unsignedKas' | 'unsignedChecked'>): string | null {
+  if (!s.unsignedKas) return null;
+  const c = s.unsignedChecked;
+  if (!c || c.verified.length === 0) return t('signer.unsignedKas');
+  if (c.unverified.length === 0) return t('signer.unsignedVerified');
+  return t('signer.unsignedPartly', { verified: c.verified.join(', '), unverified: c.unverified.join(', ') });
 }
 
 /**
@@ -706,9 +730,14 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
  *
  * `locks` is the app's hint of this key's creator locks, so that a lock coin to one is recognised.
  * The decoder takes only a lock of this key that is open by `now`, the frame's clock.
+ *
+ * `prev.txs` are the app's previous transactions of the inputs (signer/input-facts.ts). They are
+ * checked before the decoding is judged. `prev.required` (default `PREV_TX_REQUIRED`) refuses an
+ * unsigned input that has none.
  */
-export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: TokenHint[], locks?: readonly LockHint[], now?: number): SignerSummary {
-  return summaryLines(decodeSigning({ kob, built, maker, registry: null, ...(locks?.length ? { locks } : {}), ...(now !== undefined ? { now } : {}) }), hints, kob, true, built);
+export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: TokenHint[], locks?: readonly LockHint[], now?: number, prev?: { txs?: PrevTxs; required?: boolean }): SignerSummary {
+  const facts = inputFacts(kob, built, prev?.txs, prev?.required ?? PREV_TX_REQUIRED);
+  return summaryLines(decodeSigning({ kob, built, maker, registry: null, ...(locks?.length ? { locks } : {}), ...(now !== undefined ? { now } : {}) }), hints, kob, true, built, facts);
 }
 
 /**
@@ -721,6 +750,8 @@ export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: Token
  * - Every output of the preparation pays this key by P2PK with no covenant. These are the genesis
  *   funding and the change.
  * - The preparation's payload is a KCC-23 declaration.
+ * - Every genesis input with a previous transaction in `prev.txs` matches it, and with
+ *   `prev.required` every genesis input this key does not sign has one (signer/input-facts.ts).
  *
  * With the app's `claim` of the genesis token outputs, each claimed output must carry exactly the
  * script of its claimed state in the claimed program, and be bound to the one new covenant. The
@@ -731,8 +762,11 @@ export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: Token
  * The KAS line and the fee cover both transactions. It throws when a check fails, so the request is
  * refused and never shown.
  */
-export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, maker: Hex, hints: TokenHint[], claim?: GenesisClaim): SignerSummary {
+export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, maker: Hex, hints: TokenHint[], claim?: GenesisClaim, prev?: { txs?: PrevTxs; required?: boolean }): SignerSummary {
   const own = `000020${maker}ac`;
+  // the genesis's inputs this key does not sign, against their previous transactions
+  const facts = inputFacts(kob, built, prev?.txs, prev?.required ?? PREV_TX_REQUIRED);
+  if (!facts.ok) throw new Error('input facts');
   if (prep.tx.version !== 1 || prep.covenants.length > 0 || !spendsPreparation(prep, built)) throw new Error('not a creation');
   prep.tx.inputs.forEach((inp, i) => {
     const plan = prep.plans[i];
@@ -753,7 +787,7 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
   if (prepFee < 0n || prepFee !== BigInt(prep.fee.fee)) throw new Error('fee');
   const g = summaryLines(
     decodeSigning({ kob, built, maker, registry: null, ...(lock?.kind === 'auto' && program ? { autoLocks: [{ until: lock.until, key: lock.key, program }] } : {}) }),
-    hints, kob, true,
+    hints, kob, true, undefined, facts,
   );
   // The claimed token outputs, each re-derived from its state. An output that does not match
   // refuses the request.

@@ -20,7 +20,7 @@ import { createSignerCore, SignerKeyError, type PendingRequest, type SignerCore 
 import { noteSentences } from './notes';
 import { fromParent, parseAppMessage, toApp, type SignerToApp } from './protocol';
 import { SeenTracker, visibilityCheckSupported } from './seen';
-import type { SignerSummary, SummaryOrder } from './summary';
+import { unsignedNote, type SignerSummary, type SummaryOrder } from './summary';
 import { DAA_PER_SECOND, untilWords } from './words';
 import { privateKeySigningAllowed, showFrameGuard } from '../app/mirror';
 
@@ -355,10 +355,12 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   cells.text.set('fee', fee);
   list.append(el('div', { class: 'line fee' }, el('dt', {}, t('signer.fee')), fee));
   // The KAS of the order UTXOs, custodies and strays this transaction spends is not covered by the
-  // wallet's signature. The frame reads no node: it is the app's report, and the KAS lines and the fee
-  // are computed with it. An understated input makes the real fee larger than shown, so the
-  // line says whose word it is rather than calling the fee a bound.
-  if (s.unsignedKas) list.append(el('div', { class: 'line fee muted', 'data-testid': 'signer-unsigned-kas' }, el('dt', {}, t('signer.unsignedKas'))));
+  // wallet's signature. The frame reads no node. It is checked against the previous transaction the
+  // app gives for an input, and otherwise it is the app's report. The KAS lines and the fee are
+  // computed with it, and an understated input makes the real fee larger than shown, so the line
+  // says which inputs are checked and which are the app's word.
+  const unsigned = unsignedNote(s);
+  if (unsigned) list.append(el('div', { class: 'line fee muted', 'data-testid': 'signer-unsigned-kas' }, el('dt', {}, unsigned)));
   const reject = el('button', { type: 'button', 'data-testid': 'signer-reject' }, t('signer.reject'));
   // On a merge session's screen, Allow opens the session and that click signs nothing. The fixed
   // line says what still asks.

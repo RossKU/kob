@@ -15,8 +15,8 @@
 // - `session-closed {sid, reason}`
 //
 // App to signer:
-// - `sign {id, built, tokens, notes?, prep?, session?}`
-// - `update {id, built, tokens}`
+// - `sign {id, built, tokens, notes?, prep?, session?, prevTxs?}`
+// - `update {id, built, tokens, prevTxs?}`
 // - `clock {daa}`
 // - `cancel {id}`
 // - `forget`
@@ -46,12 +46,19 @@
 // them against each output's script before it names the token's supply and holders, because a
 // P2SH output does not show its state.
 //
+// `prevTxs` are previous transactions of the inputs, keyed by the transaction id each is given
+// for (kob/prev-tx.ts). The frame recomputes each id and checks the UTXO it names against what
+// `built` claims (signer/input-facts.ts). The parser checks only their bounds, and the frame refuses
+// a request whose previous transaction does not read or does not match. Without the field a
+// request is judged as without previous transactions.
+//
 // Nothing secret ever crosses. The app to signer direction must use target '*', because the
 // frame's origin is opaque ("null"), so it carries only the unsigned transaction. The signer
 // returns public keys and signatures only. Both sides drop every message that does not parse here,
 // and both check the sender. The signer accepts only `event.source === window.parent` from the
 // app's own origin. The app accepts only its signer frame, with origin "null".
 import type { BuiltTx, Hex, InputSignature } from '../kob/types';
+import { MAX_PREV_TXS, type PrevTxs } from '../kob/prev-tx';
 import type { RegistryRow } from './table';
 
 export const SIGNER_PROTOCOL = 'kob-signer/1';
@@ -201,7 +208,7 @@ export type AppToSigner =
    * with a later clock. It is signed without asking again when nothing they approved got worse
    * (retime.ts).
    */
-  | { p: typeof SIGNER_PROTOCOL; type: 'sign'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; notes?: SignerNote[]; retimeOf?: string; prep?: BuiltTx; genesis?: GenesisClaim; session?: string; locks?: LockHint[] }
+  | { p: typeof SIGNER_PROTOCOL; type: 'sign'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; notes?: SignerNote[]; retimeOf?: string; prep?: BuiltTx; genesis?: GenesisClaim; session?: string; locks?: LockHint[]; prevTxs?: PrevTxs }
   /**
    * A merge plan to allow on one screen. The frame derives and enforces the terms itself
    * (signer/session.ts).
@@ -213,7 +220,7 @@ export type AppToSigner =
    * The same request planned again while the user reads it, with a later clock or the market now.
    * It is shown in its place (core.ts `receive`).
    */
-  | { p: typeof SIGNER_PROTOCOL; type: 'update'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[] }
+  | { p: typeof SIGNER_PROTOCOL; type: 'update'; id: string; built: BuiltTx; tokens: TokenHint[]; registry?: RegistryRow[]; prevTxs?: PrevTxs }
   /**
    * The node's DAA score now. It is display only. The times of the table are said from it, and
    * nothing is signed from it.
@@ -316,6 +323,13 @@ const isTable = (v: unknown): v is RegistryRow[] =>
   v.every((r) => isObj(r) && hasKeys(r, ['covenantId', 'ticker', 'decimals']) && HEX32.test(String(r.covenantId)) && typeof r.ticker === 'string' && TICKER.test(r.ticker) && isIndex(r.decimals, 19)) &&
   new Set(v.map((r: RegistryRow) => r.covenantId)).size === v.length;
 
+/**
+ * Previous transactions by transaction id: at most MAX_PREV_TXS, each key a lower-case id and each
+ * value an object, MAX_JSON characters in all. kob-wasm `prevOutput` reads each one in full.
+ */
+const isPrevTxs = (v: unknown): v is PrevTxs =>
+  isObj(v) && Object.keys(v).length > 0 && Object.keys(v).length <= MAX_PREV_TXS && Object.entries(v).every(([k, x]) => HEX32.test(k) && isObj(x)) && sized(v);
+
 const sompiNote = (v: unknown): string | null => {
   const s = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : v;
   return typeof s === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(s) && BigInt(s) <= MAX_NOTE_SOMPI ? s : null;
@@ -366,7 +380,8 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
   if (!isObj(data) || data.p !== SIGNER_PROTOCOL || typeof data.type !== 'string') return null;
   switch (data.type) {
     case 'sign':
-      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'notes', 'retimeOf', 'prep', 'genesis', 'session', 'locks']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
+      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'notes', 'retimeOf', 'prep', 'genesis', 'session', 'locks', 'prevTxs']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
+      if (data.prevTxs !== undefined && !isPrevTxs(data.prevTxs)) return null;
       // Lock hints come with a plain request only, never with a creation or a session step.
       if (data.locks !== undefined && (!isLocks(data.locks) || data.prep !== undefined || data.session !== undefined)) return null;
       // A session step is a plain request. It is never re-timed, a creation or one with notes.
@@ -388,6 +403,7 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
         ...(data.genesis !== undefined ? { genesis: data.genesis as GenesisClaim } : {}),
         ...(data.session !== undefined ? { session: data.session as string } : {}),
         ...(data.locks !== undefined ? { locks: (data.locks as LockHint[]).map((l) => ({ until: String(l.until), key: l.key })) } : {}),
+        ...(data.prevTxs !== undefined ? { prevTxs: data.prevTxs } : {}),
       };
     case 'session-open':
       if (!hasKeys(data, ['p', 'type', 'id', 'plan', 'tokens', 'registry']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
@@ -398,11 +414,15 @@ export function parseAppMessage(data: unknown): AppToSigner | null {
     case 'session-close':
       return hasKeys(data, ['p', 'type', 'sid']) && typeof data.sid === 'string' && SID.test(data.sid) ? { p: SIGNER_PROTOCOL, type: 'session-close', sid: data.sid } : null;
     case 'update':
-      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
+      if (!hasKeys(data, ['p', 'type', 'id', 'built', 'tokens', 'registry', 'prevTxs']) || typeof data.id !== 'string' || !ID.test(data.id)) return null;
       if (!Array.isArray(data.tokens) || data.tokens.length > 32 || !data.tokens.every(isTokenHint)) return null;
       if (!sized(data.built) || !isBuiltTx(data.built)) return null;
       if (data.registry !== undefined && !isTable(data.registry)) return null;
-      return { p: SIGNER_PROTOCOL, type: 'update', id: data.id, built: data.built, tokens: data.tokens, ...(data.registry !== undefined ? { registry: data.registry as RegistryRow[] } : {}) };
+      if (data.prevTxs !== undefined && !isPrevTxs(data.prevTxs)) return null;
+      return {
+        p: SIGNER_PROTOCOL, type: 'update', id: data.id, built: data.built, tokens: data.tokens, ...(data.registry !== undefined ? { registry: data.registry as RegistryRow[] } : {}),
+        ...(data.prevTxs !== undefined ? { prevTxs: data.prevTxs } : {}),
+      };
     case 'clock':
       return hasKeys(data, ['p', 'type', 'daa']) && typeof data.daa === 'string' && /^[0-9]{1,20}$/.test(data.daa) ? { p: SIGNER_PROTOCOL, type: 'clock', daa: data.daa } : null;
     case 'cancel':

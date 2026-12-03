@@ -245,3 +245,29 @@ describe('signer protocol: the one-approval merge session', () => {
     }
   });
 });
+
+describe('signer protocol: previous transactions of the inputs', () => {
+  const prev = { version: 1, inputs: [{ transactionId: '01'.repeat(32), index: 0, sequence: '0' }], outputs: [{ value: '1', scriptPublicKey: { version: 0, script: '51' }, covenant: null }], lockTime: '0', subnetworkId: '00'.repeat(20), gas: '0', payload: '' };
+  const sign = (prevTxs: unknown) => parseAppMessage(clone({ p: P, type: 'sign', id: 'r1', built: buildCancel(), tokens: [], prevTxs }));
+  const update = (prevTxs: unknown) => parseAppMessage(clone({ p: P, type: 'update', id: 'r1', built: buildCancel(), tokens: [], prevTxs }));
+
+  it('a sign request and an update carry them by transaction id, a session step too; without them a request parses as before', () => {
+    const txs = { ['ab'.repeat(32)]: prev };
+    expect(sign(txs)).toMatchObject({ type: 'sign', prevTxs: txs });
+    expect(update(txs)).toMatchObject({ type: 'update', prevTxs: txs });
+    expect(parseAppMessage(clone({ p: P, type: 'sign', id: 'r1', built: buildCancel(), tokens: [], session: 'ab'.repeat(16), prevTxs: txs }))).toMatchObject({ session: 'ab'.repeat(16), prevTxs: txs });
+    const plain = parseAppMessage(clone({ p: P, type: 'sign', id: 'r1', built: buildCancel(), tokens: [] }))!;
+    expect('prevTxs' in plain).toBe(false);
+  });
+
+  it('drops a key that is not a lower-case id, a value that is not an object, an empty map, too many, or too much', () => {
+    for (const bad of [
+      { ['AB'.repeat(32)]: prev }, { ['ab'.repeat(31)]: prev }, { x: prev }, { ['ab'.repeat(32)]: 'tx' }, { ['ab'.repeat(32)]: [prev] }, {}, [prev], 'tx',
+      Object.fromEntries(Array.from({ length: 65 }, (_, k) => [k.toString(16).padStart(64, '0'), prev])),
+      { ['ab'.repeat(32)]: { ...prev, payload: 'ab'.repeat(1_000_001) } },
+    ]) {
+      expect(sign(bad), JSON.stringify(bad).slice(0, 60)).toBeNull();
+      expect(update(bad)).toBeNull();
+    }
+  });
+});

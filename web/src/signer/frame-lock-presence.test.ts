@@ -17,6 +17,7 @@ import { loadKobNode } from '../kob/wasm.node';
 import { golden, goldenRequest, keyUtxo, MAKER, OTHER, TOKEN, tokenUtxo } from '../testing/chain-fixtures';
 import { kronByPresence, lockOutsideUnlock } from './shapes';
 import { summarize } from './summary';
+import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -183,5 +184,47 @@ describe('an unlock with anything else is refused', () => {
     // a placement: the golden ask created from the wallet's coins and tokens, with the lock's coin
     const b = withLockCoin(kob.build(goldenRequest('create.ask', MAKER.pk) as never));
     expectRefused(b);
+  });
+});
+
+/**
+ * The frame refuses `claimed0` when the app gives the REAL previous transactions of its swapped
+ * outpoints (signer/input-facts.ts): the facts of the first swapped input differ from the claim.
+ * The claimed transaction's signatures still hold in the real one with the outpoints moved.
+ */
+function expectFactsRefused(claimed0: BuiltTx, real0: BuiltTx, onChain?: (claimed: BuiltTx, real: BuiltTx) => void): void {
+  const { claimed, real, prevTxs, swapped } = withRealPrevTxs(kob, claimed0, real0);
+  if (onChain) onChain(claimed, real);
+  const s = summarize(kob, claimed, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${swapped[0]}: the app claims (\\S+ KAS|the script|the covenant id) `));
+}
+
+/** `b` as the chain holds it: the wallet's locked share at `k`. */
+function realShare(b: BuiltTx, k: number): BuiltTx {
+  const r = clone(b);
+  r.tx.inputs[k]!.utxo = { ...r.tx.inputs[k]!.utxo, amount: SHARE.amount, scriptPublicKey: kob.tokenScriptPublicKey(TOKEN.program, SHARE.state), covenantId: SHARE.covenantId ?? null };
+  return r;
+}
+
+describe('with the real previous transaction of the locked share, the frame refuses on its facts', () => {
+  it('a KCC-20 take whose ask custody is the share, partial and full', () => {
+    for (const amount of [null, '10000']) {
+      const req = takeRequest('take.ask.partial');
+      withOutpoint(req.legs[0].custody, SHARE);
+      if (amount) req.legs[0].amount = amount;
+      const b = withLockCoin(kob.build(req));
+      expectFactsRefused(b, realShare(b, custodyAt(b)));
+    }
+  });
+
+  it('a KCC-20 cancel whose custody input is the share', () => {
+    const req = goldenRequest<Record<string, any>>('cancel.ask', MAKER.pk);
+    withOutpoint(req.custody, SHARE);
+    req.funding = [keyUtxo(MAKER.pk, 2_000_000_000n, 201)];
+    const b = withLockCoin(kob.build(req as never));
+    expectFactsRefused(b, realShare(b, custodyAt(b)));
   });
 });

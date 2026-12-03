@@ -7,6 +7,7 @@
 // (RESULTS.md) holds the proof on TN10.
 import type { BuiltTx, Hex, InputSignature, TxJson } from '../kob/types';
 import type { GenesisClaim, LockHint, SignerNote } from '../signer/protocol';
+import type { PrevTxs } from '../kob/prev-tx';
 
 /** Browser extension wallets, discovered on `window`. */
 export type ExtensionWalletId = 'kasware' | 'kaspire' | 'kastle';
@@ -224,6 +225,11 @@ export interface SignOptions {
    * this hint, and checks it itself. Other wallets ignore it.
    */
   locks?: LockHint[];
+  /**
+   * Previous transactions of the inputs, keyed by transaction id (kob/prev-tx.ts). The private-key
+   * signer checks each input they cover against them. Other wallets ignore them.
+   */
+  prevTxs?: PrevTxs;
 }
 
 /** A wallet's refusal or failure, with a code the signing pipeline reports. */

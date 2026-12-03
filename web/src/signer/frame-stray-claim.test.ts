@@ -23,6 +23,7 @@ import { MAKER, TOKEN, golden, goldenRequest, keyUtxo, placeGolden, tokenState, 
 import { claim } from '../testing/claim-fixtures';
 import { frameShape, unsignedNotAdmitted } from './shapes';
 import { summarize } from './summary';
+import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
@@ -327,5 +328,32 @@ describe('the honest spends of the wallet\'s own orders still sign', () => {
       if (UNSIGNED_REFUSAL.test(s.lines.find((l) => l.label === REFUSED)?.value ?? "")) changed.push(g.name);
     }
     expect(changed).toEqual(['cancel.ask.sweepStray', 'cancel.bid.sweepStray', 'kron.cancel.ask.sweepStray', 'kron.cancel.bid.sweepStray', 'pair.cancel.bid.sweepStrays']);
+  });
+});
+
+/**
+ * The frame refuses `claimed0` when the app gives the REAL previous transactions of its swapped
+ * outpoints (signer/input-facts.ts): the facts of the first swapped input differ from the claim.
+ * The claimed transaction's signatures still hold in the real one with the outpoints moved.
+ */
+function expectFactsRefused(claimed0: BuiltTx, real0: BuiltTx, onChain?: (claimed: BuiltTx, real: BuiltTx) => void): void {
+  const { claimed, real, prevTxs, swapped } = withRealPrevTxs(kob, claimed0, real0);
+  if (onChain) onChain(claimed, real);
+  const s = summarize(kob, claimed, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${swapped[0]}: the app claims (\\S+ KAS|the script|the covenant id) `));
+}
+
+describe('with the real previous transaction of the swapped outpoint, the frame refuses on its facts', () => {
+  it('the wallet\'s resting bid claimed as a zero-unit stray: its KAS is not the claimed', () => {
+    const { claimed, real } = cancelWithBid();
+    expectFactsRefused(claimed, real, (c, r) => expect(() => signClaimedRunReal(c, r)).not.toThrow());
+  });
+
+  it('a KRON custody of an order that continues, claimed as the wallet\'s own unit: its script is not the claimed', () => {
+    const { claimed, real } = kronSweepMovingTheCustody();
+    expectFactsRefused(claimed, real, (c, r) => expect(() => signClaimedRunReal(c, r)).not.toThrow());
   });
 });

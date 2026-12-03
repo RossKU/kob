@@ -499,6 +499,13 @@ Use an extension wallet when you can. The private key entry exists for places wh
 * Use a **dedicated key with a small balance**, not your main wallet.
 * **Approve** stays locked until you have seen the whole request: "Keep this window fully on screen and scroll through every line.
   Anything over it, a zoomed page or a cut-off window keeps it locked."
+* **Inputs you do not sign.** A transaction can spend UTXOs your key does not sign, such as an order you take or a custody. Your
+  signature binds only where such a UTXO is (its outpoint), not what it holds, and the frame reads no node. So the app may give the
+  frame the **previous transaction** that created it. The frame computes that transaction's id itself (kob-wasm `prevOutput`, the
+  hashing consensus names transactions with) and requires it to be the id the outpoint names. The output there then fixes the
+  UTXO's KAS, script and covenant id, and a claim of the app that differs refuses the request. A previous transaction does not fix
+  the DAA score of the UTXO, nor which entry of its script the app spends it through, nor whether it is still unspent. The frame
+  says under the fee whether every input you do not sign was checked this way, or which were not and are the app's report.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
 

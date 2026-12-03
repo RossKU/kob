@@ -250,7 +250,7 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
         if (!pending || pending.id !== m.id || !pub || pending.prep || pending.session || m.built.sign.some((s) => s.pubkey !== pub)) return null;
         let next: SignerSummary;
         try {
-          next = summarize(kob, m.built, pub, hintsOf(m));
+          next = summarize(kob, m.built, pub, hintsOf(m), undefined, undefined, { txs: m.prevTxs });
         } catch {
           return null;
         }
@@ -310,7 +310,7 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
         endLive();
         let summary: SignerSummary;
         try {
-          summary = creationSummary(kob, m.prep, m.built, pub, hintsOf(m), m.genesis);
+          summary = creationSummary(kob, m.prep, m.built, pub, hintsOf(m), m.genesis, { txs: m.prevTxs });
         } catch {
           endLive();
           post(toApp({ type: 'rejected', id: m.id, reason: 'invalid' }));
@@ -322,8 +322,9 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
       let summary: SignerSummary;
       try {
         // The app's lock hints only let a coin to this key's own open creator lock be recognised
-        // (summary.ts `summarize`).
-        summary = summarize(kob, m.built, pub, hintsOf(m), m.locks, wallNow());
+        // (summary.ts `summarize`). Its previous transactions are checked against the inputs
+        // (signer/input-facts.ts).
+        summary = summarize(kob, m.built, pub, hintsOf(m), m.locks, wallNow(), { txs: m.prevTxs });
       } catch {
         endLive();
         post(toApp({ type: 'rejected', id: m.id, reason: 'invalid' }));
@@ -347,7 +348,9 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
           facts = null;
           why = 'deviates';
         }
-        if (facts && why === null) {
+        // A refusal of the frame's own, such as a previous transaction that does not match, ends
+        // it too.
+        if (facts && why === null && summary.problems === 0) {
           let signed: { sigs: InputSignature[]; txid: Hex };
           try {
             signed = signWithId(m.built);

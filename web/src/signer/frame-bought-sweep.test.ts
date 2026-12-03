@@ -19,6 +19,7 @@ import { MAKER, keyUtxo, nodeFactsOf, strayFor, tokenUtxo } from '../testing/cha
 import { BOUGHT, askOf, claim, holding } from '../testing/claim-fixtures';
 import { frameShape } from './shapes';
 import { summarize } from './summary';
+import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const sdk = loadKaspaSdkNode();
@@ -224,5 +225,28 @@ describe('the honest spends of a mode-1 order in the frame', () => {
     for (const c of [claim(name), claim(name, { tokens: [tokenUtxo(300n, MAKER.pk, 150)] }), ...(name.startsWith('pair') ? [] : [claim(name, { place: askOf(BOUGHT), end: true })])]) {
       expect(frame(c.built).problemCodes, name).toEqual([]);
     }
+  });
+});
+
+/**
+ * The frame refuses `claimed0` when the app gives the REAL previous transactions of its swapped
+ * outpoints (signer/input-facts.ts): the facts of the first swapped input differ from the claim.
+ * The claimed transaction's signatures still hold in the real one with the outpoints moved.
+ */
+function expectFactsRefused(claimed0: BuiltTx, real0: BuiltTx, onChain?: (claimed: BuiltTx, real: BuiltTx) => void): void {
+  const { claimed, real, prevTxs, swapped } = withRealPrevTxs(kob, claimed0, real0);
+  if (onChain) onChain(claimed, real);
+  const s = summarize(kob, claimed, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${swapped[0]}: the app claims (\\S+ KAS|the script|the covenant id) `));
+}
+
+describe('with the real previous transactions of the relabelled outpoints, the frame refuses on their facts', () => {
+  const all: [string, () => { real: BuiltTx; claimed: BuiltTx }][] = [...attacks.map(([n, make]) => [n, make] as [string, () => { real: BuiltTx; claimed: BuiltTx }]), ['less than bought to the wallet and the rest left at the bid', sweepLeavingPartAtTheBid]];
+  it.each(all)('%s', (_, make) => {
+    const { claimed, real } = make();
+    expectFactsRefused(claimed, real, (c, r) => expect(() => signClaimedRunReal(c, r)).not.toThrow());
   });
 });

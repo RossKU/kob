@@ -19,6 +19,7 @@ import { blake2b } from '@noble/hashes/blake2.js';
 import { decodeSigning } from '../kob/decode';
 import { kronByPresence } from './shapes';
 import { summarize } from './summary';
+import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
 
 const kob = loadKobNode();
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -232,5 +233,52 @@ describe('the honest KRON flows the frame still signs', () => {
     expect(refused).toEqual(names.filter((n) => /sweepStrays$/.test(n)));
     expect(signed.length + unsigned.length).toBe(names.length);
     expect(signed.length).toBe(12);
+  });
+});
+
+/**
+ * The frame refuses `claimed0` when the app gives the REAL previous transactions of its swapped
+ * outpoints (signer/input-facts.ts): the facts of the first swapped input differ from the claim.
+ * The claimed transaction's signatures still hold in the real one with the outpoints moved.
+ */
+function expectFactsRefused(claimed0: BuiltTx, real0: BuiltTx, onChain?: (claimed: BuiltTx, real: BuiltTx) => void): void {
+  const { claimed, real, prevTxs, swapped } = withRealPrevTxs(kob, claimed0, real0);
+  if (onChain) onChain(claimed, real);
+  const s = summarize(kob, claimed, MAKER.pk, [], undefined, undefined, { txs: prevTxs });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${swapped[0]}: the app claims (\\S+ KAS|the script|the covenant id) `));
+}
+
+/** `claimed` as the chain holds it: the wallet's unit `h` at `k`, and with `permissive` the app's covenant at that order input. */
+function realBuilt(claimed: BuiltTx, k: number, h: ReturnType<typeof held>, permissive?: number): BuiltTx {
+  const r = clone(claimed);
+  const plan = r.plans[k] as unknown as Kron;
+  r.tx.inputs[k]!.utxo = { ...r.tx.inputs[k]!.utxo, scriptPublicKey: kob.tokenScriptPublicKey(plan.template, h.state) };
+  if (permissive !== undefined) r.tx.inputs[permissive]!.utxo = { ...r.tx.inputs[permissive]!.utxo, scriptPublicKey: PERMISSIVE_SPK };
+  return r;
+}
+
+describe('with the real previous transaction of the wallet\'s unit, the frame refuses on its facts', () => {
+  it('a KRON take whose custody outpoint is the wallet\'s own unit (and the ask the app\'s covenant)', () => {
+    for (const [name, n] of [['kron.take.ask.partial', 0xd1], ['kron2732.take.ask.partial', 0xd3]] as const) {
+      const H = held(n, '10000');
+      const req = takeRequest(name);
+      withOutpoint(req.legs[0].custody, H);
+      const b = kob.build(req);
+      expectFactsRefused(b, realBuilt(b, kronAt(b), H, orderAt(b)));
+    }
+  });
+
+  it('a KRON cancel whose custody input is the wallet\'s own unit', () => {
+    for (const [name, n] of [['kron.cancel.ask', 0xd2], ['kron2732.cancel.ask', 0xd4]] as const) {
+      const H = held(n, '10000');
+      const req = goldenRequest<Record<string, any>>(name, MAKER.pk);
+      req.funding = [keyUtxo(MAKER.pk, 2_000_000_000n, 201)];
+      withOutpoint(req.custody, H);
+      const b = kob.build(req as never);
+      expectFactsRefused(b, realBuilt(b, kronAt(b), H));
+    }
   });
 });
