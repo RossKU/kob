@@ -7,7 +7,7 @@ import type { Hex, ProofTx, TxJson } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
 import { MAKER } from '../testing/chain-fixtures';
 import { STORE_KEY_PREFIX, STORE_MAX_CHARS, STORE_MAX_ENTRY_CHARS, STORE_MAX_TXS, createPrevTxStore, isProofTxShape } from './prev-tx-store';
-import { PrevTxError, createPrevTxSource } from './prev-txs';
+import { HELD_MAX, HELD_OTHER_MAX, PrevTxError, createPrevTxSource } from './prev-txs';
 
 const kob = loadKobNode();
 const P2PK = { version: 0, script: `20${MAKER.pk}ac` };
@@ -76,19 +76,19 @@ describe('the store of previous transactions', () => {
     const storage = memory();
     const store = createPrevTxStore('testnet-10', storage);
     const a = orderTx(1);
-    store.keep(a.id, a.tx);
-    store.keep(paymentTx(2).id, paymentTx(2).tx);
+    store.keep(a.id, a.tx, 'signed');
+    store.keep(paymentTx(2).id, paymentTx(2).tx, 'signed');
     expect(store.list()).toEqual([[a.id, a.tx]]);
     expect([...storage.raw.keys()]).toEqual([`${STORE_KEY_PREFIX}testnet-10`]);
     expect(createPrevTxStore('mainnet', storage).list()).toEqual([]);
     // what the store holds is public: a transaction's fields and the outputs known spent
-    expect(JSON.parse(storage.raw.get(`${STORE_KEY_PREFIX}testnet-10`)!)).toEqual([[a.id, a.tx, []]]);
+    expect(JSON.parse(storage.raw.get(`${STORE_KEY_PREFIX}testnet-10`)!)).toEqual([[a.id, a.tx, [], 1]]);
   });
 
   it('keeps at most STORE_MAX_TXS, the oldest go first', () => {
     const store = createPrevTxStore('n', memory());
     const all = Array.from({ length: STORE_MAX_TXS + 3 }, (_, i) => orderTx(i + 1));
-    for (const a of all) store.keep(a.id, a.tx);
+    for (const a of all) store.keep(a.id, a.tx, 'signed');
     const ids = store.list().map(([id]) => id);
     expect(ids).toHaveLength(STORE_MAX_TXS);
     expect(ids[0]).toBe(all[3]!.id);
@@ -98,29 +98,30 @@ describe('the store of previous transactions', () => {
   it('keeps at most STORE_MAX_CHARS of text, the oldest go first, and no entry above STORE_MAX_ENTRY_CHARS', () => {
     const storage = memory();
     const store = createPrevTxStore('n', storage);
-    const big = Array.from({ length: 12 }, (_, i) => orderTx(i + 1, 'ab'.repeat(45_000)));
-    for (const a of big) store.keep(a.id, a.tx);
+    // About 28,000 characters each, under the entry bound: 40 of them are over the store's.
+    const big = Array.from({ length: 40 }, (_, i) => orderTx(i + 1, 'ab'.repeat(14_000)));
+    for (const a of big) store.keep(a.id, a.tx, 'signed');
     const raw = storage.raw.get(`${STORE_KEY_PREFIX}n`)!;
     expect(raw.length).toBeLessThanOrEqual(STORE_MAX_CHARS);
     const ids = store.list().map(([id]) => id);
     expect(ids.length).toBeLessThan(big.length);
     expect(ids).toEqual(big.slice(big.length - ids.length).map((a) => a.id));
     const huge = orderTx(99, 'cd'.repeat(STORE_MAX_ENTRY_CHARS / 2));
-    store.keep(huge.id, huge.tx);
+    store.keep(huge.id, huge.tx, 'signed');
     expect(store.list().map(([id]) => id)).not.toContain(huge.id);
   });
 
   it('forgets a transaction once every output spent without a signature is known spent', () => {
     const store = createPrevTxStore('n', memory());
     const a = orderTx(1);
-    store.keep(a.id, a.tx);
+    store.keep(a.id, a.tx, 'signed');
     // output 1 is a payment: spending it leaves the order output to keep the entry
     store.spent([{ transactionId: a.id, index: 1 }]);
     expect(store.list()).toHaveLength(1);
     store.spent([{ transactionId: a.id.toUpperCase(), index: 0 }]);
     expect(store.list()).toEqual([]);
     const b = orderTx(2);
-    store.keep(b.id, b.tx);
+    store.keep(b.id, b.tx, 'signed');
     store.drop(b.id);
     expect(store.list()).toEqual([]);
   });
@@ -142,11 +143,11 @@ describe('the store of previous transactions', () => {
   it('works without storage, and when the storage throws', () => {
     const a = orderTx(1);
     const none = createPrevTxStore('n', null);
-    none.keep(a.id, a.tx);
+    none.keep(a.id, a.tx, 'signed');
     expect(none.list()).toEqual([]);
     const throwing: StorageLike = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } };
     const store = createPrevTxStore('n', throwing);
-    expect(() => store.keep(a.id, a.tx)).not.toThrow();
+    expect(() => store.keep(a.id, a.tx, 'signed')).not.toThrow();
     expect(store.list()).toEqual([]);
   });
 });
@@ -164,7 +165,7 @@ describe('the page starts from what this browser kept', () => {
     expect(idx.calls).toEqual([]);
   });
 
-  it('the cancel signed after it prunes the kept transaction', () => {
+  it('the cancel signed after it prunes the kept transaction only once the node accepted it', () => {
     const storage = memory();
     const store = createPrevTxStore('n', storage);
     const src = createPrevTxSource({ kob, index: () => null, store });
@@ -173,9 +174,14 @@ describe('the page starts from what this browser kept', () => {
     expect(store.list()).toHaveLength(1);
     const cancel = asTxJson(orderTx(5));
     cancel.inputs = [{ ...cancel.inputs[0]!, transactionId: placed.id, index: 0 }];
-    // the cancel itself has a covenant output in this fixture, so it is kept in place of the place
+    // the cancel itself has a covenant output in this fixture, so it is kept too
     src.remember(cancel);
-    expect(store.list().map(([id]) => id)).not.toContain(placed.id);
+    // signed, not yet accepted: a refused or unsent cancel can be tried again after a reload
+    const ids = store.list().map(([id]) => id);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(placed.id);
+    src.accepted(cancel);
+    expect(store.list().map(([id]) => id)).toEqual([ids[1]]);
   });
 
   it('an answer of the index is kept, and one it reports spent is forgotten', async () => {
@@ -183,14 +189,18 @@ describe('the page starts from what this browser kept', () => {
     const store = createPrevTxStore('n', storage);
     const a = orderTx(1);
     const idx = { txs: async (): Promise<TxsBatchView> => ({ txs: { [a.id]: a.tx }, missing: {} }) };
+    // another key's transaction is held by the page only
     await createPrevTxSource({ kob, index: () => idx, store }).collect(cancelOf(a));
+    expect(store.list()).toEqual([]);
+    // one that created an output of the key's own is kept
+    await createPrevTxSource({ kob, index: () => idx, store, own: () => new Set([1]) }).collect(cancelOf(a));
     expect(store.list()).toEqual([[a.id, a.tx]]);
     // another tab of this browser kept b after this page started, so this page asks the index,
     // which reports it spent: it is forgotten
     const fresh = createPrevTxStore('n', memory());
     const src = createPrevTxSource({ kob, index: () => answering('spent').api, store: fresh });
     const b = orderTx(3);
-    fresh.keep(b.id, b.tx);
+    fresh.keep(b.id, b.tx, 'signed');
     const e = await src.collect(cancelOf(b)).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(PrevTxError);
     expect((e as PrevTxError).code).toBe('prev-tx-spent');
@@ -215,5 +225,77 @@ describe('the page starts from what this browser kept', () => {
     storage.setItem(`${STORE_KEY_PREFIX}n`, JSON.stringify([[a.id, other.tx, []]]));
     const src2 = createPrevTxSource({ kob, index: () => good, store: createPrevTxStore('n', storage) });
     expect(await src2.collect(cancelOf(a))).toEqual({ [a.id]: a.tx });
+  });
+});
+
+describe('what is pushed out first', () => {
+  it("over a bound, the transactions that created the key's outputs go before the ones it signed", () => {
+    const storage = memory();
+    const store = createPrevTxStore('n', storage);
+    const signed = [orderTx(1), orderTx(2)];
+    for (const a of signed) store.keep(a.id, a.tx, 'signed');
+    // many `own` entries after them, by count and by size
+    for (let i = 0; i < STORE_MAX_TXS + 10; i++) store.keep(orderTx(100 + i).id, orderTx(100 + i).tx, 'own');
+    let ids = store.list().map(([id]) => id);
+    expect(ids).toHaveLength(STORE_MAX_TXS);
+    expect(ids.slice(0, 2)).toEqual(signed.map((a) => a.id));
+    for (let i = 0; i < 40; i++) {
+      const fat = orderTx(1_000 + i, 'ab'.repeat(14_000));
+      store.keep(fat.id, fat.tx, 'own');
+    }
+    ids = store.list().map(([id]) => id);
+    expect(storage.raw.get(`${STORE_KEY_PREFIX}n`)!.length).toBeLessThanOrEqual(STORE_MAX_CHARS);
+    expect(ids.slice(0, 2)).toEqual(signed.map((a) => a.id));
+    // kept again as signed, an `own` entry is signed from then on
+    const up = orderTx(1_039, 'ab'.repeat(14_000));
+    store.keep(up.id, up.tx, 'signed');
+    store.keep(up.id, up.tx, 'own');
+    expect(JSON.parse(storage.raw.get(`${STORE_KEY_PREFIX}n`)!).find((e: unknown[]) => e[0] === up.id)[3]).toBe(1);
+  });
+
+  it('reads an entry of three fields as `own`', () => {
+    const storage = memory();
+    const a = orderTx(1);
+    storage.setItem(`${STORE_KEY_PREFIX}n`, JSON.stringify([[a.id, a.tx, []]]));
+    const store = createPrevTxStore('n', storage);
+    expect(store.list()).toEqual([[a.id, a.tx]]);
+    store.keep(orderTx(2).id, orderTx(2).tx, 'signed');
+    expect(JSON.parse(storage.raw.get(`${STORE_KEY_PREFIX}n`)!).map((e: unknown[]) => e[3])).toEqual([0, 1]);
+  });
+});
+
+describe("a flood of other keys' transactions", () => {
+  /** An index that answers every id with `pool`'s transaction under it. */
+  const serving = (pool: Map<Hex, ProofTx>) => ({ txs: async (ids: readonly Hex[]): Promise<TxsBatchView> => ({ txs: Object.fromEntries(ids.flatMap((id) => (pool.has(id) ? [[id, pool.get(id)!]] : []))), missing: {} }) });
+
+  it("pushes out none of the key's own, held or stored, and stores nothing of its own", async () => {
+    const storage = memory();
+    const store = createPrevTxStore('n', storage);
+    const pool = new Map<Hex, ProofTx>();
+    const mine = orderTx(1);
+    const placed = orderTx(2);
+    pool.set(mine.id, mine.tx);
+    // The page knows which unsigned inputs are the key's: here those that spend `mine`.
+    const own = (b: { tx: { inputs: { transactionId: string }[] } }) => new Set(b.tx.inputs.flatMap((inp, i) => (inp.transactionId === mine.id ? [i] : [])));
+    const src = createPrevTxSource({ kob, index: () => serving(pool), store, own });
+    src.remember(asTxJson(placed));
+    expect(await src.collect(cancelOf(mine))).toEqual({ [mine.id]: mine.tx });
+    const before = storage.raw.get(`${STORE_KEY_PREFIX}n`);
+    // Takes of other keys' orders, many and large: the page holds them for itself only.
+    for (let i = 0; i < 2 * HELD_MAX; i++) {
+      const theirs = orderTx(10_000 + i, i % 8 === 0 ? 'cd'.repeat(45_000) : '');
+      pool.set(theirs.id, theirs.tx);
+      await src.collect(cancelOf(theirs));
+    }
+    expect(storage.raw.get(`${STORE_KEY_PREFIX}n`)).toBe(before);
+    expect(src.held()).toBe(2 + HELD_OTHER_MAX);
+    // Both of the key's are held still, so the index is not asked for them.
+    pool.clear();
+    expect(await src.collect(cancelOf(mine))).toEqual({ [mine.id]: mine.tx });
+    expect(await src.collect(cancelOf(placed))).toEqual({ [placed.id]: placed.tx });
+    // And a new page of this browser has both from the store.
+    const after = createPrevTxSource({ kob, index: () => null, store: createPrevTxStore('n', storage) });
+    expect(await after.collect(cancelOf(mine))).toEqual({ [mine.id]: mine.tx });
+    expect(await after.collect(cancelOf(placed))).toEqual({ [placed.id]: placed.tx });
   });
 });

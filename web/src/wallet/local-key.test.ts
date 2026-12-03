@@ -18,7 +18,9 @@ import type { BuiltTx } from '../kob/types';
 import type { PrevTxs } from '../kob/prev-tx';
 import { goldenRequest } from '../testing/golden';
 import { buildWithPrevTxs } from '../testing/prev-tx-fixtures';
-import { unsignedParents, type PrevTxSource } from './prev-txs';
+import { createPrevTxSource, unsignedParents, type PrevTxSource } from './prev-txs';
+import { createPrevTxStore, type PrevTxStore } from './prev-tx-store';
+import type { StorageLike } from '../config';
 import { emptyIssueForm, planIssue } from '../kob/issue';
 import { formatKas } from '../kob/units';
 import { pubkeyOf } from '../testing/local-signer';
@@ -61,7 +63,9 @@ function pair(user: (req: PendingRequest) => 'approve' | 'reject' | 'ignore' = (
 
 /** A source of previous transactions: a request gets those of `pool` its unsigned inputs name. */
 const sourceOf = (pool: PrevTxs): PrevTxSource => ({
+  prepare: () => undefined,
   remember: () => undefined,
+  accepted: () => undefined,
   collect: async (b) => Object.fromEntries([...unsignedParents(b).keys()].filter((id) => pool[id]).map((id) => [id, pool[id]!])),
   held: () => Object.keys(pool).length,
 });
@@ -402,5 +406,88 @@ describe('private-key adapter: a one-approval merge session (signer/session.ts)'
     hello(b.host);
     const notMerge = kob.build(chainGoldenRequest('cancel.ask', CHAIN_MAKER.pk));
     expect(await b.adapter.openSession!([notMerge])).toBeNull();
+  });
+});
+
+describe('private-key adapter: what the store of previous transactions keeps, and when', () => {
+  /** A storage in memory. */
+  const memory = (): StorageLike & { raw: Map<string, string> } => {
+    const raw = new Map<string, string>();
+    return { raw, getItem: (k) => raw.get(k) ?? null, setItem: (k, v) => void raw.set(k, v), removeItem: (k) => void raw.delete(k) };
+  };
+
+  /** A cancel whose custody's previous transaction this browser kept, and a source over the store. */
+  function keptCancel() {
+    const { built, prevTxs } = buildWithPrevTxs(kob, goldenRequest('cancel.ask', MAKER_PK));
+    const storage = memory();
+    const store = createPrevTxStore('n', storage);
+    for (const [id, tx] of Object.entries(prevTxs)) store.keep(id, tx, 'own');
+    const source = createPrevTxSource({ kob, index: () => null, store });
+    // The outputs of each kept transaction the store knows spent.
+    const marked = (): Record<string, number[]> => Object.fromEntries((JSON.parse(storage.raw.get('kob.prev-txs.v1:n') ?? '[]') as [string, unknown, number[]][]).map(([id, , spent]) => [id, spent]));
+    // The outputs of each such transaction the cancel spends.
+    const spends = Object.fromEntries(Object.keys(prevTxs).map((id) => [id, built.tx.inputs.filter((i) => i.transactionId === id).map((i) => i.index)]));
+    return { built, prevTxs, store, source, marked, spends };
+  }
+
+  it('a cancel the node refuses keeps the stored transaction it spends, for a retry after a reload', async () => {
+    const { built, prevTxs, store, source, marked } = keptCancel();
+    const { adapter, connect } = pair(() => 'approve', source);
+    await connect();
+    await adapter.connect(NET);
+    const node = seeded(built);
+    node.rejectNext('transaction input is already spent', 1);
+    await expect(signAndSubmit({ kob, node, adapter, built, network: NET })).rejects.toBeInstanceOf(SignFlowError);
+    // signed but not accepted: what the cancel spends stays, and nothing of it is marked spent
+    for (const id of Object.keys(prevTxs)) expect(marked()[id]).toEqual([]);
+    // a new page of this browser gives it to the retry, with no index
+    const after = createPrevTxSource({ kob, index: () => null, store });
+    expect(await after.collect(built)).toEqual(prevTxs);
+  });
+
+  it('a cancel the node accepts marks the outputs it spends, and a transaction with none left goes', async () => {
+    const { built, prevTxs, store, source, marked, spends } = keptCancel();
+    const { adapter, connect } = pair(() => 'approve', source);
+    await connect();
+    await adapter.connect(NET);
+    await signAndSubmit({ kob, node: seeded(built), adapter, built, network: NET });
+    // The fixture's other outputs (OP_TRUE filler) are spent without a signature too, so its entry
+    // stays with the cancel's outputs marked.
+    for (const id of Object.keys(prevTxs)) expect(marked()[id]).toEqual(spends[id]);
+    // Once the last such output is spent too, the entry goes.
+    const [id, tx] = Object.entries(prevTxs)[0]!;
+    source.accepted({ inputs: tx.outputs.map((_, index) => ({ transactionId: id, index })) as never });
+    expect(store.list().map(([k]) => k)).not.toContain(id);
+  });
+
+  it('a creation the user rejects stores nothing; one approved stores both steps the key signed', async () => {
+    const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Frame Coin', ticker: 'FRAME', decimals: 3, supply: '5000' }, {
+      funding: [{ transactionId: '0b'.repeat(32), index: 1, amount: (100n * 100_000_000n).toString(), blockDaaScore: '7', pubkey: MAKER_PK }],
+      maker: MAKER_PK,
+      network: NET,
+    });
+    for (const user of ['reject', 'approve'] as const) {
+      const inner = createPrevTxStore('n', memory());
+      // Every write the store is asked for, kept or not.
+      const asked: string[] = [];
+      const store: PrevTxStore = { ...inner, keep: (id, tx, tier) => (asked.push(id), inner.keep(id, tx, tier)), spent: (o) => (asked.push('spent'), inner.spent(o)) };
+      const source = createPrevTxSource({ kob, index: () => null, store });
+      const { adapter, connect } = pair(() => user, source);
+      await connect();
+      await adapter.connect(NET);
+      const signing = signAndSubmitCreation({
+        kob, node: seeded(plan.prep), adapter, prep: plan.prep, built: plan.built, network: NET, maker: MAKER_PK, storage: null, addressOf: (spk) => spkStringToAddress(sdk, spk, NET),
+        record: { token: plan.token, declaration: plan.declaration, docs: plan.docs },
+      });
+      if (user === 'reject') {
+        await expect(signing).rejects.toBeInstanceOf(SignFlowError);
+        expect(asked).toEqual([]);
+        expect(store.list()).toEqual([]);
+      } else {
+        await signing;
+        expect(asked).toEqual(expect.arrayContaining([plan.prep.tx.id, plan.built.tx.id]));
+        expect(store.list().map(([id]) => id)).toContain(plan.built.tx.id);
+      }
+    }
   });
 });

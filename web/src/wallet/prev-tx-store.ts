@@ -6,13 +6,19 @@
 // of the wallet's own outputs works after a reload while the index does not have them or cannot
 // be reached.
 //
-// - What is kept: transactions with at least one output that is not a plain P2PK payment. Only
+// - What is kept: what the user needs to withdraw their own funds. That is the transactions this
+//   browser's key signed (`signed`) and those that created an output of the key's own orders and
+//   holdings (`own`). Another key's transaction, such as the order a take spends, is held by the
+//   page only (wallet/prev-txs.ts), so nobody else's traffic takes room here.
+// - Only a transaction with at least one output that is not a plain P2PK payment is kept. Only
 //   such an output (an order, a custody, a token, a lock coin) is ever spent without a signature.
 //   A plain payment is spent with the key, which needs no previous transaction.
 // - Bounds: at most STORE_MAX_TXS entries and STORE_MAX_CHARS characters of JSON in all, and no
-//   entry above STORE_MAX_ENTRY_CHARS. The oldest go first.
-// - Pruning: an entry goes once every such output is known spent. An output is known spent when a
-//   transaction this page signed spends it, or when the index reports the transaction spent.
+//   entry above STORE_MAX_ENTRY_CHARS. Over a bound, `own` entries go before `signed` ones, and
+//   the oldest go first within each.
+// - Pruning: an entry goes once every such output is known spent. An output is known spent when
+//   the node accepted a transaction this page sent that spends it, or when the index reports the
+//   transaction spent. A signature alone marks nothing.
 // - Trust: the stored text is anyone's who can write this origin's storage. An entry is only
 //   shape-checked here. Its id is recomputed when it is used (wallet/prev-txs.ts) and again in
 //   the frame (signer/input-facts.ts), so a planted or damaged entry can withhold a transaction
@@ -33,8 +39,18 @@ export const STORE_MAX_TXS = 256;
 /** How many characters of JSON the store keeps at most, about 1 MB. */
 export const STORE_MAX_CHARS = 1_000_000;
 
-/** The largest entry the store keeps, in characters of JSON. */
-export const STORE_MAX_ENTRY_CHARS = 100_000;
+/**
+ * The largest entry the store keeps, in characters of JSON. The largest golden vector is 4,429
+ * (9 inputs, 14 outputs). An input is about 130 and a bound output about 254, so 88 inputs, 24
+ * bound outputs and a 4 KB payload are about 25,800.
+ */
+export const STORE_MAX_ENTRY_CHARS = 32_000;
+
+/**
+ * Why a transaction is kept. `signed`: this browser's key signed it. `own`: it created an output of
+ * the key's own orders or holdings. Over a bound `own` entries go first.
+ */
+export type StoreTier = 'own' | 'signed';
 
 /** The previous transactions kept across a reload. */
 export interface PrevTxStore {
@@ -43,8 +59,11 @@ export interface PrevTxStore {
    * recomputed.
    */
   list(): [Hex, ProofTx][];
-  /** Keeps `tx` under `id`, the newest. One with no output spent without a signature is not kept. */
-  keep(id: Hex, tx: ProofTx): void;
+  /**
+   * Keeps `tx` under `id` in `tier`, the newest of it. One with no output spent without a signature
+   * is not kept. A kept one keeps the higher of its tiers.
+   */
+  keep(id: Hex, tx: ProofTx, tier: StoreTier): void;
   /** Notes the outputs `outpoints` as spent. An entry with no unspent such output goes. */
   spent(outpoints: readonly { transactionId: Hex; index: number }[]): void;
   /** Forgets the transaction `id`. */
@@ -56,7 +75,11 @@ interface Entry {
   tx: ProofTx;
   /** The indices of its outputs known spent. */
   spent: number[];
+  /** 1 when this browser's key signed it, 0 when it created an output of the key's own. */
+  rank: 0 | 1;
 }
+
+const RANK: Record<StoreTier, 0 | 1> = { own: 0, signed: 1 };
 
 const HEX32 = /^[0-9a-f]{64}$/;
 const HEX = /^(?:[0-9a-f]{2})*$/;
@@ -91,11 +114,12 @@ function parse(raw: string | null | undefined): Entry[] {
     if (!Array.isArray(v)) return [];
     const out: Entry[] = [];
     for (const e of v.slice(-STORE_MAX_TXS)) {
-      if (!Array.isArray(e) || e.length !== 3) continue;
-      const [id, tx, spent] = e as unknown[];
-      if (typeof id !== 'string' || !HEX32.test(id) || !isProofTxShape(tx) || !Array.isArray(spent) || !spent.every((i) => int(i, MAX_IO))) continue;
+      // An entry without a rank counts as `own`, the first to go.
+      if (!Array.isArray(e) || (e.length !== 3 && e.length !== 4)) continue;
+      const [id, tx, spent, rank = 0] = e as unknown[];
+      if (typeof id !== 'string' || !HEX32.test(id) || !isProofTxShape(tx) || !Array.isArray(spent) || !spent.every((i) => int(i, MAX_IO)) || (rank !== 0 && rank !== 1)) continue;
       if (out.some((x) => x.id === id)) continue;
-      out.push({ id, tx, spent: spent as number[] });
+      out.push({ id, tx, spent: spent as number[], rank });
     }
     return out;
   } catch {
@@ -103,19 +127,26 @@ function parse(raw: string | null | undefined): Entry[] {
   }
 }
 
-/** The newest of `all` within the bounds, oldest first. */
+const row = (e: Entry): unknown[] => [e.id, e.tx, e.spent, e.rank];
+
+/**
+ * What of `all` (oldest first) fits the bounds, in its order. The `signed` entries are taken first,
+ * newest first, then the `own` ones, so an `own` entry never pushes out a `signed` one.
+ */
 function bounded(all: Entry[]): Entry[] {
-  const kept: Entry[] = [];
+  const taken = new Set<Entry>();
   let chars = 2;
-  for (let i = all.length - 1; i >= 0 && kept.length < STORE_MAX_TXS; i--) {
-    const e = all[i]!;
-    const size = JSON.stringify([e.id, e.tx, e.spent]).length + 1;
-    if (size > STORE_MAX_ENTRY_CHARS) continue;
-    if (chars + size > STORE_MAX_CHARS) break;
-    chars += size;
-    kept.push(e);
+  for (const rank of [1, 0]) {
+    for (let i = all.length - 1; i >= 0 && taken.size < STORE_MAX_TXS; i--) {
+      const e = all[i]!;
+      if (e.rank !== rank) continue;
+      const size = JSON.stringify(row(e)).length + 1;
+      if (size > STORE_MAX_ENTRY_CHARS || chars + size > STORE_MAX_CHARS) continue;
+      chars += size;
+      taken.add(e);
+    }
   }
-  return kept.reverse();
+  return all.filter((e) => taken.has(e));
 }
 
 /**
@@ -135,7 +166,7 @@ export function createPrevTxStore(network: string, storage: StorageLike | null =
     if (!storage) return;
     try {
       const kept = bounded(all);
-      if (kept.length) storage.setItem(key, JSON.stringify(kept.map((e) => [e.id, e.tx, e.spent])));
+      if (kept.length) storage.setItem(key, JSON.stringify(kept.map(row)));
       else storage.removeItem?.(key);
     } catch {
       /* Blocked or full: the page still holds what it has. */
@@ -143,12 +174,13 @@ export function createPrevTxStore(network: string, storage: StorageLike | null =
   };
   return {
     list: () => read().map((e) => [e.id, e.tx]),
-    keep(id, tx) {
+    keep(id, tx, tier) {
       const lower = id.toLowerCase();
       if (!HEX32.test(lower) || !isProofTxShape(tx) || unsignedOutputs(tx).length === 0) return;
       const all = read();
       const old = all.find((e) => e.id === lower);
-      write([...all.filter((e) => e.id !== lower), { id: lower, tx, spent: old?.spent ?? [] }]);
+      const rank = Math.max(RANK[tier], old?.rank ?? 0) as 0 | 1;
+      write([...all.filter((e) => e.id !== lower), { id: lower, tx, spent: old?.spent ?? [], rank }]);
     },
     spent(outpoints) {
       const by = new Map<Hex, number[]>();

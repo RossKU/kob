@@ -3,7 +3,7 @@
 // memory and used there after the user approves in the frame. This side only sees the public key
 // and the signatures, through the validated messages of signer/protocol.ts. Reloading the page or
 // removing the frame forgets the key.
-import type { BuiltTx, Hex, InputSignature } from '../kob/types';
+import type { BuiltTx, Hex, InputSignature, TxJson } from '../kob/types';
 import type { PrevTxs } from '../kob/prev-tx';
 import { normalizeNetwork, pubkeyToAddress, type KaspaSdk } from '../data/kaspa-sdk';
 import type { RegistryRow } from '../signer/table';
@@ -432,8 +432,9 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       if (!host) throw new WalletError('other', 'No private key is loaded.');
       if ([...prep.sign, ...built.sign].some((s) => s.pubkey !== pubkey)) throw new WalletError('other', 'This transaction asks for a signature of another key.');
       host.registryTable = deps.registryTable?.();
-      // The genesis spends the preparation's output 0, which no index holds yet.
-      deps.prevTxs?.remember(prep.tx);
+      // The genesis spends the preparation's output 0, which no index holds yet. It is stored only
+      // once the user approved.
+      deps.prevTxs?.prepare(prep.tx);
       const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));
       const sigs = await host.signChain(prep, built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.genesisClaim, prevTxs);
       // One signature per request, in each request's order. Anything else is not an answer to this
@@ -443,9 +444,11 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
           throw new WalletError('no-signature', 'The private key signer answered with other signatures than requested.');
         }
       }
+      deps.prevTxs?.remember(prep.tx);
       deps.prevTxs?.remember(built.tx);
       return [sigs.prep, sigs.built];
     },
+    accepted: (tx: TxJson) => deps.prevTxs?.accepted(tx),
     canOpenSession: () => deps.host()?.supports('merge-session') === true,
     async openSession(plan: BuiltTx[], opts: { timeoutMs?: number } = {}): Promise<SigningSession | null> {
       const host = deps.host();

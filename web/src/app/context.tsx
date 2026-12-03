@@ -8,6 +8,7 @@ import { dispatchTagFrom } from '../wallet/kaspire';
 import { createLocalKeyAdapter, type SignerHost } from '../wallet/local-key';
 import { createPrevTxSource } from '../wallet/prev-txs';
 import { createPrevTxStore } from '../wallet/prev-tx-store';
+import { ownInputs } from '../wallet/own-inputs';
 import { isPhoneBrowser } from '../ui/shell/platform';
 import type { WalletAdapter, WalletId, WalletInfo } from '../wallet/types';
 import type { BuiltTx } from '../kob/types';
@@ -133,7 +134,11 @@ export function WalletProvider(props: { services: Services; children: ComponentC
   // collection.
   const services = props.services;
   const prevTxs = useMemo(
-    () => createPrevTxSource({ kob, index: () => services.indexer, store: createPrevTxStore(config.network, safeStorage()), phone: isPhoneBrowser() }),
+    () =>
+      createPrevTxSource({
+        kob, index: () => services.indexer, store: createPrevTxStore(config.network, safeStorage()), phone: isPhoneBrowser(),
+        own: (built) => ownInputs(kob, built as BuiltTx, infoRef.current?.pubkey ?? null),
+      }),
     [kob, services, config.network],
   );
   const localKey = useMemo(

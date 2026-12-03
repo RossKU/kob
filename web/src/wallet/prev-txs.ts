@@ -4,11 +4,16 @@
 // that created it. Before the frame is asked, the app collects that transaction for every such
 // input. It has two sources, in this order:
 //
-// - What this page holds: the transactions it had signed (`remember`) and earlier answers of the
-//   index. A transaction under an id never changes, so a held one never goes stale. It covers an
-//   output the index has not seen yet, such as a cancel right after the place or the next step of
-//   a chain. With a store (wallet/prev-tx-store.ts) the page starts with what an earlier page of
-//   this browser kept, and keeps what it holds of outputs not spent yet.
+// - What this page holds: the transactions it had signed (`remember`) or is about to have signed
+//   (`prepare`), and earlier answers of the index. A transaction under an id never changes, so a
+//   held one never goes stale. It covers an output the index has not seen yet, such as a cancel
+//   right after the place or the next step of a chain. With a store (wallet/prev-tx-store.ts) the
+//   page starts with what an earlier page of this browser kept.
+// - Whose: a transaction the key signed, or one that created an output of the key's own orders and
+//   holdings (`own` in the deps), is the key's own. It is kept in the store and held apart from
+//   the others, which the page holds only while it is open and drops first. So another key's
+//   transactions, such as the large orders a take or a live plan reads, never push out the ones
+//   the user needs to withdraw their own funds.
 // - The index (`GET /v1/txs?ids=`), at most `MAX_TXS_BATCH` ids per request, all of one request in
 //   one. An id the index answers `deferred` (its answer's size cap) is asked again, at most
 //   `DEFERRED_ROUNDS` times. In standalone mode the index in use answers from the blocks the page
@@ -29,8 +34,11 @@ import type { PrevTxStore } from './prev-tx-store';
 /** How often an id the index answered `deferred` is asked again, at most. */
 export const DEFERRED_ROUNDS = 2;
 
-/** How many transactions the page holds at most. The oldest go first. */
+/** How many of the key's own transactions the page holds at most. The oldest go first. */
 export const HELD_MAX = 512;
+
+/** How many other keys' transactions the page holds at most. The oldest go first. */
+export const HELD_OTHER_MAX = 256;
 
 /** Why a previous transaction could not be had, as `WalletError.code`. */
 export type PrevTxFailure = 'prev-tx-pending' | 'prev-tx-unkept' | 'prev-tx-spent' | 'prev-tx-unreachable' | 'prev-tx-mismatch' | 'prev-tx-too-many';
@@ -69,12 +77,28 @@ export interface PrevTxSourceDeps {
   store?: PrevTxStore;
   /** Whether the page runs in a phone's browser, which has no extension wallets. */
   phone?: boolean;
+  /**
+   * The inputs of `built` it asks no signature for that spend the key's own orders or holdings
+   * (wallet/own-inputs.ts). Their previous transactions are kept in the store. Without it none
+   * is, and only the transactions the key signed are.
+   */
+  own?: (built: Pick<BuiltTx, 'tx' | 'sign'>) => ReadonlySet<number>;
 }
 
 /** The page's source of previous transactions. */
 export interface PrevTxSource {
-  /** Holds `tx`, a transaction this page built, under its recomputed id. */
-  remember(tx: Pick<TxJson, 'version' | 'inputs' | 'outputs' | 'lockTime' | 'subnetworkId' | 'gas' | 'payload'>): void;
+  /**
+   * Holds `tx`, a transaction the key is about to be asked to sign, under its recomputed id, for
+   * this page only. Nothing is stored before the user approved.
+   */
+  prepare(tx: SourceTx): void;
+  /** Holds `tx`, a transaction the key signed, under its recomputed id, and keeps it in the store. */
+  remember(tx: SourceTx): void;
+  /**
+   * Notes that the node accepted `tx`, a transaction this page sent. The outputs it spends are known
+   * spent, and a stored transaction with no other output left goes.
+   */
+  accepted(tx: Pick<TxJson, 'inputs'>): void;
   /**
    * The previous transactions of every input of `built` that it asks no signature for, keyed by
    * the lower-case transaction id. Empty when there is no such input. It throws a
@@ -84,6 +108,8 @@ export interface PrevTxSource {
   /** How many transactions are held, for tests. */
   held(): number;
 }
+
+type SourceTx = Pick<TxJson, 'version' | 'inputs' | 'outputs' | 'lockTime' | 'subnetworkId' | 'gas' | 'payload'>;
 
 /** The lower-case ids of the transactions whose outputs `built` spends without a signature. */
 export function unsignedParents(built: Pick<BuiltTx, 'tx' | 'sign'>): Map<Hex, number> {
@@ -118,14 +144,20 @@ export function createPrevTxSource(deps: PrevTxSourceDeps): PrevTxSource {
     if (JSON.stringify(txs).length > MAX_PREV_TXS_JSON) throw fail('prev-tx-too-many');
     return txs;
   };
-  const held = new Map<Hex, ProofTx>();
-  const hold = (id: Hex, tx: ProofTx) => {
-    held.delete(id);
-    held.set(id, tx);
-    while (held.size > HELD_MAX) held.delete(held.keys().next().value!);
+  // The key's own and the others' apart, so the others never push out the key's own.
+  const heldOwn = new Map<Hex, ProofTx>();
+  const heldOther = new Map<Hex, ProofTx>();
+  const hold = (id: Hex, tx: ProofTx, own: boolean) => {
+    const into = own || heldOwn.has(id) ? heldOwn : heldOther;
+    const max = into === heldOwn ? HELD_MAX : HELD_OTHER_MAX;
+    if (into === heldOwn) heldOther.delete(id);
+    into.delete(id);
+    into.set(id, tx);
+    while (into.size > max) into.delete(into.keys().next().value!);
   };
+  const heldTx = (id: Hex): ProofTx | undefined => heldOwn.get(id) ?? heldOther.get(id);
   try {
-    for (const [id, tx] of deps.store?.list() ?? []) hold(id, tx);
+    for (const [id, tx] of deps.store?.list() ?? []) hold(id, tx, true);
   } catch {
     /* A store that cannot be read gives nothing. */
   }
@@ -137,36 +169,62 @@ export function createPrevTxSource(deps: PrevTxSourceDeps): PrevTxSource {
       return false;
     }
   };
+  /** `tx` in the fields its id commits to, with its recomputed id, or null. */
+  const proofOf = (tx: SourceTx): { id: Hex; proof: ProofTx } | null => {
+    if (tx.outputs.length === 0) return null;
+    try {
+      const proof = proofTxOf(tx);
+      return { id: deps.kob.prevOutput(proof, 0).transactionId.toLowerCase(), proof };
+    } catch {
+      return null;
+    }
+  };
+  /** The ids of the parents of `built` that are the key's own. */
+  const ownParents = (built: Pick<BuiltTx, 'tx' | 'sign'>): Set<Hex> => {
+    let at: ReadonlySet<number>;
+    try {
+      at = deps.own?.(built) ?? new Set();
+    } catch {
+      at = new Set();
+    }
+    return new Set([...at].flatMap((i) => (built.tx.inputs[i] ? [built.tx.inputs[i]!.transactionId.toLowerCase()] : [])));
+  };
   return {
+    prepare(tx) {
+      const p = proofOf(tx);
+      if (p) hold(p.id, p.proof, true);
+    },
     remember(tx) {
-      if (tx.outputs.length === 0) return;
-      let proof: ProofTx;
-      let id: Hex;
-      try {
-        proof = proofTxOf(tx);
-        id = deps.kob.prevOutput(proof, 0).transactionId.toLowerCase();
-      } catch {
-        return;
-      }
-      hold(id, proof);
+      const p = proofOf(tx);
+      if (!p) return;
+      hold(p.id, p.proof, true);
+      deps.store?.keep(p.id, p.proof, 'signed');
+    },
+    accepted(tx) {
       deps.store?.spent(tx.inputs);
-      deps.store?.keep(id, proof);
     },
     async collect(built) {
       const parents = unsignedParents(built);
       if (parents.size === 0) return {};
       if (parents.size > MAX_PREV_TXS) throw fail('prev-tx-too-many');
+      const own = ownParents(built);
       const out: PrevTxs = {};
       const ask = new Map<Hex, number>();
       for (const [id, index] of parents) {
-        const have = held.get(id);
+        const have = heldTx(id);
         if (have && isTx(have, id, index)) {
           out[id] = have;
+          // Held as another key's, and found to be the key's own: it is kept from now on.
+          if (own.has(id) && !heldOwn.has(id)) {
+            hold(id, have, true);
+            deps.store?.keep(id, have, 'own');
+          }
           continue;
         }
         // A held transaction that does not recompute came from a damaged store. It is forgotten.
         if (have) {
-          held.delete(id);
+          heldOwn.delete(id);
+          heldOther.delete(id);
           deps.store?.drop(id);
         }
         ask.set(id, index);
@@ -193,8 +251,8 @@ export function createPrevTxSource(deps: PrevTxSourceDeps): PrevTxSource {
               missing.push({ txid: id, code: 'false' });
               continue;
             }
-            hold(id, tx);
-            deps.store?.keep(id, tx);
+            hold(id, tx, own.has(id));
+            if (own.has(id)) deps.store?.keep(id, tx, 'own');
             out[id] = tx;
           }
           for (const [id, m] of Object.entries(a.missing)) {
@@ -215,6 +273,6 @@ export function createPrevTxSource(deps: PrevTxSourceDeps): PrevTxSource {
       if (missing.length === 0) return sized(out);
       throw fail(failureOf(missing), missing);
     },
-    held: () => held.size,
+    held: () => heldOwn.size + heldOther.size,
   };
 }
