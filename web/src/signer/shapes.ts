@@ -30,7 +30,11 @@
 // - a transaction with a signed input that is not a coin, token or order of the wallet's key;
 // - an unsigned KRON token input that is not the wallet's own holding, next to a signed coin of the
 //   wallet's key (`kronByPresence`);
-// - a creator lock's coin in any transaction but its unlock (`lockOutsideUnlock`).
+// - a creator lock's coin in any transaction but its unlock (`lockOutsideUnlock`);
+// - an unsigned order input of the wallet's key next to anything but its own UTXOs and the
+//   wallet's (`ownOrderUnsigned`);
+// - in a take, an unsigned input that is neither a taken order, nor a UTXO the decoder counts as
+//   one of theirs, nor claimed as the wallet's own (`outsideTake`).
 import { isGenesisBinding } from '../kob/covenant-id';
 import type { DecodedInput, DecodedOutput, SigningSummary } from '../kob/decode';
 import { creatorLock } from '../kob/creator-lock';
@@ -119,6 +123,49 @@ export function lockOutsideUnlock(s: SigningSummary, built: BuiltTx, maker: Hex,
   return s.inputs.find((d) => d !== coin && !ownCoin(d) && !lockToken(d)) ?? null;
 }
 
+/**
+ * The first unsigned order input whose claimed state names the wallet as maker, in a transaction
+ * that also spends anything but that order's own UTXOs and inputs claimed as the wallet's, or null.
+ *
+ * On chain anyone may fill a resting order, and the fill also authorises the order's custody,
+ * because KCC-20 owner scheme 0x04 asks only that the order's input be in the transaction. A full
+ * fill pins the maker's payout and not where the tokens go. So next to a take of another order, a
+ * fill of the wallet's own resting order could leave its whole custody in the taken order, where
+ * the take shows it as that order's own remainder. The maker's refund of its own order, paid from
+ * a coin of the key (kob/cancel.ts `planRefund`), spends that order and its UTXOs only, and passes.
+ * A claim that an input is another key's order is bound by the frame's engine run: every entry
+ * that needs no signature pins output i to the order's maker or continues the order under a script
+ * that commits to the maker (signer/frame-own-fill.test.ts).
+ */
+export function ownOrderUnsigned(s: SigningSummary): DecodedInput | null {
+  const own = s.inputs.find((d) => !d.willSign && d.type === 'order' && !!d.order?.makerIsWallet);
+  if (!own) return null;
+  const id = own.order!.covenantId?.toLowerCase() ?? null;
+  const ofOrder = (d: DecodedInput) => !!id && !!d.token?.escrowOf && d.token.escrowOf.toLowerCase() === id;
+  const lone = s.inputs.every((d) => d === own || d.ownedBy === 'maker' || (!d.willSign && ofOrder(d)));
+  return lone ? null : own;
+}
+
+/**
+ * In a take, the first unsigned input that is neither an order the take fills, nor a UTXO the
+ * decoder counts as one of theirs, nor claimed as the wallet's own, or null. Null when the
+ * transaction is no take.
+ *
+ * The decoder counts the KAS and tokens of every other covenant-owned input as released, and its
+ * take labels a token output owned by a taken order as that order's own remainder. So an input
+ * outside the taken orders could leave its value in a taken order behind an honest take. The UTXOs
+ * of a taken order are those owned by its covenant id: its custody, its bought-custody and strays
+ * that its fill spends. An input claimed as the wallet's own is counted as spent by the wallet,
+ * which is the worst case for the wallet.
+ */
+export function outsideTake(s: SigningSummary): DecodedInput | null {
+  if (!s.take) return null;
+  const fills = new Set(s.take.fills.map((f) => f.input));
+  const taken = new Set(s.take.fills.map((f) => f.covenantId?.toLowerCase()).filter((c): c is string => !!c));
+  const ofTaken = (d: DecodedInput) => !!d.token?.escrowOf && taken.has(d.token.escrowOf.toLowerCase());
+  return s.inputs.find((d) => !d.willSign && !fills.has(d.index) && !ofTaken(d) && d.ownedBy !== 'maker') ?? null;
+}
+
 /** Judges a decoded transaction's shape for the frame. */
 /** A token amount as the screen names it: scaled with its stated source, else smallest units of the whole id. */
 export type TokenFmt = (covenantId: Hex, amount: bigint) => string;
@@ -137,6 +184,10 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   if (presence) return refuse(t('signer.shape.kronByPresence', { input: presence.index }));
   const lockStray = lockOutsideUnlock(s, built, maker, kob);
   if (lockStray) return refuse(t('signer.shape.lockOutsideUnlock', { input: lockStray.index }));
+  const ownUnsigned = ownOrderUnsigned(s);
+  if (ownUnsigned) return refuse(t('signer.shape.ownOrderUnsigned', { input: ownUnsigned.index }));
+  const outside = outsideTake(s);
+  if (outside) return refuse(t('signer.shape.outsideTake', { input: outside.index }));
   const own = signed.filter(isOwnOrder);
   // an order input the wallet does not sign is a fill of a resting order, whoever its claimed maker
   const others = unsigned.filter((d) => d.type === 'order');

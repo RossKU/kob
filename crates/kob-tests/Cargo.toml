@@ -198,6 +198,10 @@ name = "review_b2_kron"
 path = "tests/audit/review_b2_kron.rs"
 
 [[test]]
+name = "own_order_fill"
+path = "tests/audit/own_order_fill.rs"
+
+[[test]]
 name = "kusdt_bridge_tests"
 path = "tests/programs/kusdt_bridge_tests.rs"
 
