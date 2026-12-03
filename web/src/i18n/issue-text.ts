@@ -358,7 +358,9 @@ export function signFlowText(e: SignFlowErrorLike): string {
     const reason = typeof raw === 'string' ? nodeReason(raw) : e.message;
     return keyedText('node', e.code, { reason }, e.message);
   }
-  return keyedText('signflow', e.code, undefined, e.message);
+  // A cause may carry the parameters of its sentence (wallet/prev-txs.ts `PrevTxError`).
+  const params = (e.cause as { params?: unknown } | null | undefined)?.params;
+  return keyedText('signflow', e.code, params && typeof params === 'object' ? (params as Params) : undefined, e.message);
 }
 
 export interface WalletNoticeLike { code: string; message: string; params?: Record<string, string | number> }

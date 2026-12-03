@@ -13,6 +13,7 @@ import { formatKas } from '../kob/units';
 import { NodeError } from '../data/node-error';
 import { SignFlowError } from '../wallet/sign';
 import { WalletError } from '../wallet/types';
+import { PrevTxError } from '../wallet/prev-txs';
 import { MAKER, OTHER, goldenRequest, tradableRegistryJson, nodeFactsOf } from '../testing/chain-fixtures';
 import { KAS, TOK, kob, makeEnv } from '../testing/fixtures';
 
@@ -384,7 +385,16 @@ describe('wallet, sign flow and node errors', () => {
     expect(signFlowText(sig)).toContain('signature does not match');
     const val = new SignFlowError('validating', new Error('bad'), 'The transaction failed the script check and was not sent. (bad)', 'validation');
 
-    const nodeErr = new NodeError('script', 'A script or covenant rule failed: bad signature', 'RPC Server (remote error) -> code:0  message:`Rejected transaction abc: signature verification failed` data:None');
+    // a missing previous transaction says what this device can do: the cause carries the words' parameters
+    for (const phone of [false, true]) {
+      const cause = new PrevTxError('prev-tx-unkept', [], phone);
+      const flow = new SignFlowError('signing', cause, cause.message, cause.code);
+      expect(signFlowText(flow)).toBe(cause.message);
+      expect(signFlowText(flow)).not.toContain('{other}');
+      expect(signFlowText(flow)).toContain(phone ? 'This phone has no extension wallets.' : 'An extension wallet (KasWare or Kaspire) holding this key');
+    }
+
+    const nodeErr = new NodeError('script', 'A script or covenant rule failed: bad signature','RPC Server (remote error) -> code:0  message:`Rejected transaction abc: signature verification failed` data:None');
     const submit = new SignFlowError('submitting', nodeErr, nodeErr.message, nodeErr.code);
     expect(signFlowText(submit)).toBe('A script rule failed on the node; the transaction was not accepted. Details: signature verification failed');
 

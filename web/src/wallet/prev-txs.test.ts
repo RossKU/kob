@@ -151,14 +151,47 @@ describe('the previous transactions of a request', () => {
     expect((await failure(createPrevTxSource({ kob, index: () => idx.api }).collect(spending([a, b, c])))).code).toBe('prev-tx-spent');
   });
 
-  it('an index that fails, has no route, or is not there is a failure that says to try again', async () => {
+  it('an index that fails, has no route, is not there, or did not see the transaction is a failure that says to wait for the index', async () => {
     const a = parent(1);
     const down = { txs: async () => Promise.reject(new Error('offline')) };
-    for (const index of [() => down, () => ({}), () => null]) {
+    // standalone mode answers a transaction of a block it did not read as not_seen
+    const unseen = fakeIndex([], () => 'not_seen');
+    for (const index of [() => down, () => ({}), () => null, () => unseen.api]) {
       const e = await failure(createPrevTxSource({ kob, index }).collect(spending([a])));
       expect(e.code).toBe('prev-tx-unreachable');
-      expect(e.message).toMatch(/Try again in a few seconds, or use a wallet extension \(KasWare or Kaspire\)\.$/);
+      expect(e.message).toContain('The index cannot be reached or is not in use, and this page holds no copy of one of those transactions.');
+      expect(e.message).toContain('Nothing was signed or sent. Try again once the app reads the index again.');
     }
+  });
+
+  it('every failure has its own words: what happened, that nothing was signed or sent, and what this device can do', () => {
+    const codes = ['prev-tx-pending', 'prev-tx-unkept', 'prev-tx-spent', 'prev-tx-unreachable', 'prev-tx-mismatch', 'prev-tx-too-many'] as const;
+    const texts = codes.map((c) => prevTxText(c));
+    expect(new Set(texts).size).toBe(codes.length);
+    for (const [i, text] of texts.entries()) {
+      expect(text, codes[i]).toContain('Nothing was signed or sent.');
+      expect(text, codes[i]).not.toMatch(/\{\w+\}/);
+    }
+    expect(prevTxText('prev-tx-pending')).toContain('does not have one of those transactions yet');
+    expect(prevTxText('prev-tx-pending')).toContain('Try again in a minute');
+    // no reason is claimed for a copy the index does not keep
+    expect(prevTxText('prev-tx-unkept')).toContain('The index keeps no copy of one of those transactions, and this page holds none.');
+    expect(prevTxText('prev-tx-unkept')).not.toContain('older');
+    expect(prevTxText('prev-tx-spent')).toContain('Refresh and plan the action again.');
+    // a spent coin needs a new plan, not another wallet
+    expect(prevTxText('prev-tx-spent')).not.toContain('extension');
+    // a desktop is pointed at an extension wallet; a phone, which has none, is not told to install one
+    expect(prevTxText('prev-tx-unkept')).toContain('An extension wallet (KasWare or Kaspire) holding this key can do this action now');
+    const phone = prevTxText('prev-tx-unkept', true);
+    expect(phone).toContain('This phone has no extension wallets. On a desktop, an extension wallet');
+    expect(phone).not.toMatch(/install/i);
+  });
+
+  it('the failure says what a phone can do when the page runs on one', async () => {
+    const a = parent(1);
+    const e = await failure(createPrevTxSource({ kob, index: () => fakeIndex([], () => 'not_kept').api, phone: true }).collect(spending([a])));
+    expect(e.message).toBe(prevTxText('prev-tx-unkept', true));
+    expect(e.params.other).toContain('This phone has no extension wallets.');
   });
 
   it('an answer whose id does not recompute is neither given nor held', async () => {
@@ -168,7 +201,8 @@ describe('the previous transactions of a request', () => {
     } };
     const src = createPrevTxSource({ kob, index: () => lying });
     const e = await failure(src.collect(spending([a])));
-    expect(e.code).toBe('prev-tx-unreachable');
+    expect(e.code).toBe('prev-tx-mismatch');
+    expect(e.message).toContain('The index answered with another transaction than the one asked for, so it was not used.');
     expect(e.missing).toEqual([{ txid: a.id, code: 'false' }]);
     expect(src.held()).toBe(0);
   });

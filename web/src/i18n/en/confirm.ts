@@ -338,4 +338,8 @@ export default {
   'confirm.f.pairTrail': 'Pair trailing stop',
   'confirm.f.pairTrailValue': 'step {step}, gap {gap}, at most every {minutes} min, on trigger evidence',
   'confirm.f.minFillHint': 'except the last fill',
+  // The way past a missing previous transaction (wallet/prev-txs.ts `prevTxParams`): an extension
+  // wallet signs without one. A phone's browser has no extension wallets.
+  'confirm.prevTx.other': 'An extension wallet (KasWare or Kaspire) holding this key can do this action now, because it does not need those transactions.',
+  'confirm.prevTx.otherPhone': 'This phone has no extension wallets. On a desktop, an extension wallet (KasWare or Kaspire) holding this key can do this action now.',
 } as Record<string, string>;

@@ -7,6 +7,8 @@ import { watchWallets } from '../wallet/discover';
 import { dispatchTagFrom } from '../wallet/kaspire';
 import { createLocalKeyAdapter, type SignerHost } from '../wallet/local-key';
 import { createPrevTxSource } from '../wallet/prev-txs';
+import { createPrevTxStore } from '../wallet/prev-tx-store';
+import { isPhoneBrowser } from '../ui/shell/platform';
 import type { WalletAdapter, WalletId, WalletInfo } from '../wallet/types';
 import type { BuiltTx } from '../kob/types';
 import { signerRegistryTable, signerTokenHints } from './token-hints';
@@ -126,10 +128,14 @@ export function WalletProvider(props: { services: Services; children: ComponentC
   const [signerMode, setSignerMode] = useState<SignerMode>('closed');
   const hostRef = useRef<SignerHost | null>(null);
   const { sdk, registry } = props.services;
-  // The previous transactions the frame is given, held for the page's life (wallet/prev-txs.ts).
-  // The index in use is read at each collection.
+  // The previous transactions the frame is given (wallet/prev-txs.ts), held for the page's life and
+  // kept in this browser's storage (wallet/prev-tx-store.ts). The index in use is read at each
+  // collection.
   const services = props.services;
-  const prevTxs = useMemo(() => createPrevTxSource({ kob, index: () => services.indexer }), [kob, services]);
+  const prevTxs = useMemo(
+    () => createPrevTxSource({ kob, index: () => services.indexer, store: createPrevTxStore(config.network, safeStorage()), phone: isPhoneBrowser() }),
+    [kob, services, config.network],
+  );
   const localKey = useMemo(
     () =>
       createLocalKeyAdapter({
