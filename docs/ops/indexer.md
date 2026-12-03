@@ -303,6 +303,61 @@ listed output that a reorg made unspendable is refused by the node when a matche
 order); imports are made only of outputs the node holds, so this needs a reorg of the block that created the output
 after the import, within the window.
 
+#### Previous transactions (`GET /v1/txs`)
+
+A wallet signature binds of an input it does not sign only the outpoint. The web signer therefore takes, for each such input, the
+transaction that created the output, recomputes its id and reads the output's value, script and covenant id as facts
+(`kob_protocol::prev_tx`). The store keeps those transactions and serves them (`indexer::prev_txs`, api-reference 3.25). An
+index can withhold one, never misstate one: a changed field changes the id.
+
+**What is kept.** The transaction of every applied record that created at least one row of `order_utxos` (an order's UTXO: a
+placement, a fill's continuation), `token_utxos` (the custody, bought-custody or stray of an order) or `token_holdings` (a proven
+token output of a pinned program, KCC-20 or KRON, whoever owns it: a key's units, a receive UTXO, a creator lock's share, an
+order's custody), in table `prev_txs`. The form is `ProofTx`: the version, each input's outpoint and sequence, each output's
+value, script public key and covenant binding, the lock time, subnetwork and gas, and the whole payload, stored in the record-log
+encoding (`kcc23::encode_tx`) and served as the JSON kob-wasm `prevOutput` reads. No signature script: no id commits to one.
+Before a transaction is kept its id is recomputed from the stored form and must equal the id the chain data named. A mismatch is
+an error that stops the batch (the store never holds one whose id does not recompute). An operator import (7.5) creates rows
+without a transaction, so its outputs are `not_kept`.
+
+**Where the bytes come from, and the wire cost.** From the window that carries the transaction: a node client asks the chain
+authority's windows at `Full` verbosity already (the chain proofs need it, `rpc::ChainSource::authority_verbosity`), and `Full`
+carries every field above. Nothing is fetched for this, so it adds **no node request and no byte on the wire**. In the recorded
+`Full` windows (`rpc/testdata/proof_tn10.json`, `proof_mainnet.json`) every accepted transaction carries all of them (65 of 65 and
+15 of 15); the fields `High` lacks are about 100 of the 2,290 JSON bytes of a transaction there, paid since the chain proofs
+asked for `Full`. A source that answers at `High` (only test sources do) keeps nothing.
+
+**Lifetime.** A transaction stays while an output it created is unspent, and while a spend of one is inside the reorg window
+(`blocks`, 12 h), so a revert of that spend finds it again. When the last spend leaves the window it is deleted in the commit
+that moves the window (`prev_txs::prune`: the outputs spent in the blocks that left the window since the last commit, three range
+reads of the tables' spent-block indexes, `meta.prev_txs_floor`). A reorg that reverts the block of a creating transaction
+deletes it with the rows it created (`processor::revert_block`). The record of a kept transaction carries it into the record log
+(format 7, section 9) when its encoding is at most 32 KiB (`prev_txs::MAX_LOGGED_BYTES`), so `kobd db replay` keeps the same
+ones; a larger one (a transfer to an order id with a large payload, say) is kept in the database only and lost to a replay.
+
+**Lean store.** An Executor's store (`lean = true`) keeps none (`IngestConfig::keeps_prev_txs`): it serves no web client, and its
+record log is off. Its `/v1/txs` answers `not_kept` for every tracked output.
+
+**Size.** A transaction in this form is 44 to 50 bytes an input, about 80 an output with a covenant binding (45 without), about
+30 fixed, plus its payload. Measured on the test world's real transactions (`tests/prev_txs.rs`, `the_cost_of_a_kept_transaction`):
+a placement with its custody 504 bytes, a fill 444, a token transfer 289 (the placement's KOB1 payload included). The largest one possible is bounded by the
+transient mass limit (1,000,000, 4 a byte), about 250 KB of transaction, nearly all payload: storage mass caps a transaction at
+about 12 covenant outputs at a 1 KAS carrier (`spec/matcher.md`), so an executor batch of 30 inputs and 12 bound outputs is
+about 2.5 KB. The table holds the transactions with an unspent tracked output plus those whose last spend is inside the window.
+At the soak's rate (46,000 placements and 51,000 fills a day, section *Storage policy*) the second term is about 48,000
+transactions, under 100 MB at 2 KB each; the first is one transaction per live order (a few hundred on the soak) plus one per
+transaction that holds unspent token units, each of which locks a KAS carrier on chain. `/v1/health` `counters.prev_txs` and
+`counters.prev_tx_bytes` (and `kob_indexer_prev_txs`, `kob_indexer_prev_tx_bytes`) show the table's size. In the record log the
+sections add 44 % raw (2,825 to 4,062 bytes) and 11 % after zstd at the sealed segments' level (1,262 to 1,395 bytes) on the same test traffic, since a kept transaction repeats the outpoints and payload its record holds: see section 9.
+
+**A store from before.** The table is created in place at the first open of this build (no `kobd db migrate`, no re-index; the
+schema version does not change). The transactions of outputs created before are absent and served as `not_kept`
+(`meta.prev_txs_since_daa` is the cursor of that first open); outputs created from then on are kept. Nothing else in the store
+changes meaning. A backfill without node load is possible only for the KCC-23 geneses and preparations the store already holds
+(`kcc23_txs`, the id form already): the holdings of a token's genesis. Every other creating transaction exists nowhere in the
+store or the log in an id-complete form (the log's reduced records lack sequences, lock times, plain output scripts and non-KOB1
+payloads), so it is not backfilled.
+
 ### 2. Node
 
 Run a dedicated node per indexer (do not share the keeper's node with public API load):
@@ -2072,6 +2127,7 @@ A relevant transaction is stored as a *reduced transaction*:
 | outputs | value; for covenant-bound outputs the script public key and the binding (authorising input, covenant id) |
 | token outputs | output index, amount and owner order id of every token output owned (KCC-20 scheme `0x04`, KRON `id_type` 2) by a tracked or freshly created order id |
 | holdings | output index, token program (one byte) and the state span of every token output of a pinned program whose state the creating input (transfer leader, KRON columns, public-mint `mint` / `create`) revealed and whose script public key proves it (`GET /v1/token-utxos`). Present only when there are holdings: the top bit of the encoded position flags the section, so logs written before it existed decode unchanged |
+| previous transaction | the transaction in the fields its id commits to (`ProofTx`, `kcc23::put_tx`), when it created an output the store tracks and its encoding is at most 32 KiB (`indexer::prev_txs`). Flagged by bit 26 of the encoded position; a frame holding one is format 7, every other frame keeps its format, so an older build skips only those frames, with a counted warning |
 
 A transaction is relevant if it carries a placement record (or a malformed KOB1 payload, recorded as a five-byte stand-in for
 the `rejects` table; only placement records of a decodable payload are kept, at most one per output), spends a tracked order or token UTXO, creates

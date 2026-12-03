@@ -45,7 +45,7 @@ Contents: [1 Overview](#1-overview) | [2 Conventions](#2-conventions) | [3 Endpo
 
 ### Routes
 
-The list below is the router (`api/mod.rs`, `build()`), in registration order: 25 routes (1-23, 4b and 9b), plus `GET /v1/metrics` as the 24th
+The list below is the router (`api/mod.rs`, `build()`), in registration order: 27 routes (1-23, 4b, 9b, 31 and 32), plus `GET /v1/metrics` as the 24th
 only when `[api] metrics = true` (the default), the KAS price route (25) only when `[api] usd_price = true` (default false), the two logo routes (26, 27) only when `[logo_reports] enabled = true` (default false), and the two vote routes (29, 30) only when `[logo_votes] enabled = true` (default false). "Cost" is the rate-limit weight (section 5.2): `1` light, `H` heavy
 (`heavy_route_cost`, default 5). "Cached" marks the reads kept in the response cache (section 5.6).
 
@@ -83,6 +83,8 @@ only when `[api] metrics = true` (the default), the KAS price route (25) only wh
 | 28 | `GET /v1/creator-locks?key=`, `?due=` | [3.24](#324-get-v1creator-lockskey) | H | no |
 | 29 | `POST /v1/logo-votes` (only with `[logo_votes] enabled`) | [3.19b](#319b-post-and-get-v1logo-votes) | H | no |
 | 30 | `GET /v1/logo-votes` (only with `[logo_votes] enabled`) | [3.19b](#319b-post-and-get-v1logo-votes) | 1 | no (own cache) |
+| 31 | `GET /v1/txs/{txid}` | [3.25](#325-get-v1txstxid-and-get-v1txsids) | 1 | no |
+| 32 | `GET /v1/txs?ids=` | [3.25](#325-get-v1txstxid-and-get-v1txsids) | H | no |
 
 ## 2. Conventions
 
@@ -339,7 +341,7 @@ Every key the handler returns:
 | `data_dir_free_bytes`, `db_bytes` | Free bytes on the data directory's file system and the size of the database (file and write-ahead log), measured about once a minute; **omitted** until measured or when the platform cannot tell. |
 | `history_from` | number or null | A lean store's trade history is complete from this time (unix ms): the last event of the oldest closed order the store still holds that its pruning could delete (one without a live exit), else its oldest event; `null` for a full store (and an empty one). The pruning deletes closed orders oldest last activity first, with their fills, so trades, candles, 24 h figures and totals are whole from it on; before it, closed orders may be gone (live orders keep their own older events). A client labels older history as partial. |
 | `roles` | What the process does, from `executor` (the matcher and the keepers of `kobd --executor` work on this store) and `indexer` (the store keeps the history and this API serves it): `["indexer"]` for `kobd --indexer`, `["executor"]` for `kobd --executor` (a lean store, `lean: true`), `["executor", "indexer"]` for `kobd --executor --indexer` (a full store). The metrics carry `kob_role{role="executor"|"indexer"}`. |
-| `counters` | Object or `null` (`null` when the counter read failed; health never turns into an error for it): `orders_total`, `orders_listed`, `orders_by_status` (object status to count, statuses with 0 omitted), `rejects_total` (KOB1 payloads that produced no order), `fills_total`, `last_block_seq`, `last_block_daa`. |
+| `counters` | Object or `null` (`null` when the counter read failed; health never turns into an error for it): `orders_total`, `orders_listed`, `orders_by_status` (object status to count, statuses with 0 omitted), `rejects_total` (KOB1 payloads that produced no order), `fills_total`, `last_block_seq`, `last_block_daa`, `prev_txs` and `prev_tx_bytes` (the transactions kept for `GET /v1/txs`, 3.25, and the bytes of their stored form; 0 on a lean store). |
 
 **History and gaps**
 
@@ -390,7 +392,8 @@ A load-balancer probe. No parameters. Body: `{"ready": bool, "reason": string, "
 
 Registered only when `[api] metrics = true` (the default); with `metrics = false` the path is an ordinary `404 not_found`. The
 follower's state in the Prometheus text format (`# HELP` / `# TYPE` / sample lines, `kob_indexer_*` names such as
-`kob_indexer_caught_up`, `kob_indexer_lag_daa`, `kob_indexer_book_complete`), with the same numbers as `/v1/health`. With several
+`kob_indexer_caught_up`, `kob_indexer_lag_daa`, `kob_indexer_book_complete`), with the same numbers as `/v1/health`; the
+store counters `kob_indexer_prev_txs` and `kob_indexer_prev_tx_bytes` (3.25) are the `counters` of `/v1/health`. With several
 nodes it adds per-node series labelled by node URL and role. The route is public like the rest of `/v1/`; set `metrics = false`
 on a listener the public reaches ([ops/chart-server.md](ops/chart-server.md), section 2). The public servers
 `https://kob-api-tn10.kaspa.ag` and `https://kob-api.kaspa.ag` block it by design (`404`).
@@ -1291,6 +1294,53 @@ A hint: a client verifies the launch proof itself (3.5). The locked UTXOs still 
 oldest genesis first. A page reads at most `limit` + 64 of them (a declaration whose lock no longer holds tokens is passed over), so a
 page can hold fewer than `limit` items and still have a `next_cursor`.
 
+### 3.25 `GET /v1/txs/{txid}` and `GET /v1/txs?ids=`
+
+The transaction that created an output the index tracks (an order UTXO, a custody, bought-custody or stray of an order, a token
+holding of either family), in the fields its version 1 id commits to, with its whole payload: the `ProofTx` JSON of
+`kob_protocol::kcc23` (camelCase, hex strings, amounts as decimal strings), exactly what kob-wasm `prevOutput(proofTxJson, txid,
+index)` reads. A client recomputes the id from it and reads the output's value, script public key and covenant id as facts, so
+nothing in the answer rests on the index's word: an index can withhold a transaction, never misstate one. What is kept and for how
+long: [ops/indexer.md](ops/indexer.md), *Previous transactions*.
+
+```
+curl -s $API/v1/txs/$TXID
+```
+
+```json
+{ "version": 1,
+  "inputs": [ { "transactionId": "<hex32>", "index": 0, "sequence": "0" } ],
+  "outputs": [ { "value": "100000000", "scriptPublicKey": { "version": 0, "script": "<hex>" },
+                 "covenant": { "authorizingInput": 0, "covenantId": "<hex32>" } } ],
+  "lockTime": "0", "subnetworkId": "<hex, 20 bytes>", "gas": "0", "payload": "<hex>" }
+```
+
+`covenant` is `null` for an output without a binding.
+
+| Status | `code` | When |
+|---|---|---|
+| `200` | | the index keeps the transaction |
+| `400` | `bad_request` | `txid` is not 32 bytes of hex |
+| `404` | `not_found` | the index tracks no output of the transaction |
+| `404` | `not_kept` | the index tracks an output of it but holds no copy: it was created before this index kept transactions (a store upgraded in place keeps them from its first open on), or it came from an operator import |
+| `404` | `spent` | every output of it the index tracked is spent, and each spend is final (out of the reorg window) |
+
+A `200` is cached for a day (5.7); a `404` never. A lean store (an Executor's) keeps none.
+
+**Batch.** `GET /v1/txs?ids=<txid>,<txid>,...` takes 1 to 64 distinct ids (the web signer's bound per signature; a repeated id
+counts once, upper or lower case) and answers
+
+```json
+{ "txs": { "<txid>": { "version": 1, "...": "..." } },
+  "missing": { "<txid>": { "code": "not_kept", "message": "..." } } }
+```
+
+keyed by the lower-case id. Every id asked is in exactly one of the two. `missing` codes are those of the table above, plus
+`deferred`: once the transactions of the answer hold 1 MiB of stored bytes (`prev_txs::MAX_BATCH_BYTES`), a further kept one is not
+sent; ask for it again (the first is always sent, and one transaction is at most about 250 KB). More than 64 ids, none, or a
+malformed one is a `400`. The batch is a heavy route in the rate limit (5.2) and is cached for a second (an id missing now may be
+kept later).
+
 ## 4. WebSocket
 
 **URL** `ws://<host>/v1/ws` (`wss://` behind a TLS-terminating proxy). The route is an ordinary `GET` with the upgrade headers;
@@ -1401,7 +1451,8 @@ Every error the handlers and the guard produce is JSON:
 | HTTP | `code` | When | `Retry-After` |
 |---|---|---|---|
 | 400 | `bad_request` | A malformed parameter: not 32 bytes of hex, not an integer, bad `status` / `side` / `interval` / `aggregate` / `spent`, `limit` not a positive integer, invalid `cursor`, `to` not after `from`, `base == quote`, missing `owner` and `token`, an address where hex is required. The `message` says which. | no |
-| 404 | `not_found` | Unknown path ("no such route", also `/v1/metrics` when `metrics = false`); unknown order ("unknown covenant id"); no declaration. | no |
+| 404 | `not_found` | Unknown path ("no such route", also `/v1/metrics` when `metrics = false`); unknown order ("unknown covenant id"); no declaration; a transaction of which the index tracks no output (3.25). | no |
+| 404 | `not_kept`, `spent` | `GET /v1/txs/{txid}`: the index tracks an output of the transaction but does not keep it, or every tracked output of it is spent and final (3.25). | no |
 | 429 | `rate_limited` | The rate limit (section 5.2), or the report limits of `POST /v1/logo-reports` (section 3.19). | seconds, at least 1 |
 | 429 | `ws_per_ip_limit` | WebSocket upgrade over the per-client cap. | 5 |
 | 429 | `ws_per_site_limit` | WebSocket upgrade over the per-IPv6-site cap. | 5 |
@@ -1432,8 +1483,8 @@ too; WebSocket messages after the upgrade do not, they have their own cap).
 
 * A request takes **1 token** from each bucket, or `heavy_route_cost` (default **5**; capped at the bucket's burst) when its path
   starts with `/v1/candles/`, `/v1/quotes/`, `/v1/stats/`, `/v1/depth/`, `/v1/trades/`, `/v1/books/`, `/v1/token-utxos`, `/v1/strays` or
-  `/v1/pairs` (which includes all four pair routes), `/v1/fills`, `/v1/token-events`, or is `/v1/orders` (the list). Everything
-  else, including `/v1/orders/{id}` and its events, `/v1/tokens*`, `/v1/health*`, `/v1/metrics`, `/v1/logo-*` and `/v1/ws`, costs 1. With the defaults a client can burst 12 heavy requests
+  `/v1/pairs` (which includes all four pair routes), `/v1/fills`, `/v1/token-events`, or is `/v1/orders` (the list) or `/v1/txs` (a
+  batch of transactions). Everything else, including `/v1/orders/{id}` and its events, `/v1/txs/{txid}`, `/v1/tokens*`, `/v1/health*`, `/v1/metrics`, `/v1/logo-*` and `/v1/ws`, costs 1. With the defaults a client can burst 12 heavy requests
   and sustain 4 per second.
 * Order of charging: the client bucket, then the site bucket, then the global bucket; a request refused by an earlier bucket does
   not charge the global one, so a limited client cannot drain everybody else's share. A busy client (above a quarter of its own
@@ -1519,6 +1570,7 @@ Every **successful** (200) answer to a GET carries a `Cache-Control` by the rout
 | open candles, token stats | `/v1/candles/{token}`, `/v1/quotes/{token}` and `/v1/pairs/{base}/{quote}/candles` unless closed (below); `/v1/stats/{token}` | candles `public, max-age=3, s-maxage=3`; stats `max-age=2, s-maxage=2` |
 | lists | `/v1/tokens`, `/v1/pairs`; `/v1/stats` | `public, max-age=5, s-maxage=5, stale-while-revalidate=5`; the totals 10 and 10 |
 | declarations | `/v1/tokens/{id}/declaration` | `public, max-age=60, s-maxage=60` |
+| one transaction | `/v1/txs/{txid}`: the fields served under an id are the ones the id commits to, so they never change; a reorg can only take the transaction out of the store, and that answer is a `404` (`no-store`). The batch `/v1/txs?ids=` is live (an id missing now may be kept later) | `public, max-age=86400, s-maxage=86400` |
 | price | `/v1/price/kas-usd` (only with `usd_price`; the upstreams are asked at most once a minute) | `public, max-age=60, s-maxage=60` |
 | closed candles | a candles or quotes query with a `to` at least one hour in the past: no bucket in it can change | `public, max-age=3600, s-maxage=3600` |
 | never | `/v1/health`, `/v1/health/ready`, `/v1/metrics`, `/v1/ws`, `POST`, every non-200 answer (errors, 429, 503), and any request that has the query parameter `_nc` | `no-store` |
