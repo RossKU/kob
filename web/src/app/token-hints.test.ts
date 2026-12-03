@@ -6,11 +6,15 @@
 import { describe, expect, it } from 'vitest';
 import type { TokenInfo, TokenRegistry } from '../kob/registry';
 import { goldenRequest } from '../testing/golden';
-import { MAKER_PK, TOKEN_COV_ID } from '../testing/token-fixtures';
+import { CARRIER, MAKER_PK, MAKER_SK, TOKEN_COV_ID, sendTokensRequest, tokenState } from '../testing/token-fixtures';
 import { kob } from '../testing/wallet-fixtures';
 import { summarize } from '../signer/summary';
-import { noteTokenProgram, resetDeclarationsForTests } from '../data/token-declarations';
-import { signerRegistryTable, signerTokenHints } from './token-hints';
+import { adoptDeclaration, noteTokenProgram, resetDeclarationsForTests } from '../data/token-declarations';
+import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
+import { emptyIssueForm, planIssue } from '../kob/issue';
+import { createSignerCore } from '../signer/core';
+import { SIGNER_PROTOCOL, parseAppMessage } from '../signer/protocol';
+import { signerLaunchProofs, signerRegistryTable, signerTokenHints } from './token-hints';
 
 const registry: TokenRegistry = {
   network: '', templates: [], templateChecks: [], tokens: [],
@@ -78,5 +82,46 @@ describe('signerRegistryTable: the table the signer frame checks against its pin
     const open = { covenantId: 'b'.repeat(64), ticker: 'OPEN', decimals: 8, openList: true } as unknown as TokenInfo;
     const reg: TokenRegistry = { network: '', templates: [], templateChecks: [], tokens: [file, open], byCovenantId: new Map() };
     expect(signerRegistryTable(reg)).toEqual([{ covenantId: 'a'.repeat(64), ticker: 'FILE', decimals: 4 }]);
+  });
+});
+
+describe('signerLaunchProofs: the proofs this page verified go to the frame, which verifies them again', () => {
+  const NET = 'testnet-10';
+  const empty: TokenRegistry = { network: '', templates: [], templateChecks: [], tokens: [], byCovenantId: new Map() };
+  const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Nacho Coin', ticker: 'NACHO', decimals: 8, supply: '1000', description: 'on chain' }, {
+    funding: [{ transactionId: '0c'.repeat(32), index: 0, amount: (500n * 100_000_000n).toString(), blockDaaScore: '1', pubkey: MAKER_PK }],
+    maker: MAKER_PK,
+    network: NET,
+  });
+  const cov = plan.token.covenantId;
+  const utxo = (n: number, amount: bigint, index = 1) => ({ transactionId: n.toString(16).padStart(2, '0').repeat(32), index, amount: CARRIER, blockDaaScore: '500', covenantId: cov, state: tokenState(amount, MAKER_PK, plan.token.extensionCommitment) });
+  const send = () => kob.build({ ...sendTokensRequest({ tokens: [utxo(1, 10n ** 12n), utxo(2, 5000n, 2)], amount: 10n ** 12n }), token: { covenantId: cov, program: plan.token.program } });
+
+  it('none before the page verified a declaration, the proof after; never one of another token', () => {
+    resetDeclarationsForTests();
+    expect(signerLaunchProofs(kob, send(), MAKER_PK, NET)).toBeUndefined();
+    expect(adoptDeclaration(kob, NET, cov, plan.docs.launchProof, null, false)).not.toBeNull();
+    expect(signerLaunchProofs(kob, send(), MAKER_PK, NET)).toEqual({ [cov]: plan.docs.launchProof });
+    expect(signerLaunchProofs(kob, send(), MAKER_PK, 'mainnet')).toBeUndefined();
+    expect(signerLaunchProofs(kob, kob.build(goldenRequest('create.ask', MAKER_PK)), MAKER_PK, NET)).toBeUndefined();
+    resetDeclarationsForTests();
+  });
+
+  it('the frame shows the declared ticker and decimals from them, and raw amounts without them', () => {
+    resetDeclarationsForTests();
+    adoptDeclaration(kob, NET, cov, plan.docs.launchProof, null, false);
+    const core = createSignerCore({ sdk: loadKaspaSdkNode(), kob, post: () => undefined });
+    core.importKey(MAKER_SK);
+    const b = send();
+    const declarations = signerLaunchProofs(kob, b, MAKER_PK, NET);
+    const req = core.receive(parseAppMessage(structuredClone({ p: SIGNER_PROTOCOL, type: 'sign', id: 'p1', built: b, tokens: signerTokenHints(kob, b, MAKER_PK, empty, NET), declarations }))!)!;
+    expect(req.summary.lines.find((l) => l.label.startsWith(cov))).toMatchObject({ label: `${cov} (NACHO, 8 decimals, from its declaration, verified by this signer)`, value: '−10000 NACHO' });
+    core.reject('p1');
+    const bare = core.receive(parseAppMessage(structuredClone({ p: SIGNER_PROTOCOL, type: 'sign', id: 'p2', built: b, tokens: signerTokenHints(kob, b, MAKER_PK, empty, NET) }))!)!;
+    expect(bare.summary.lines.find((l) => l.label.startsWith(cov))).toMatchObject({
+      label: `${cov} (raw amounts: nothing this signer verified states its decimals) the app calls it NACHO, 8 decimals by the app's word (not verified by this signer)`,
+      value: '−1000000000000',
+    });
+    resetDeclarationsForTests();
   });
 });
