@@ -236,9 +236,10 @@ export interface SignOptions {
 export class WalletError extends Error {
   /**
    * `inputs-unknown` means the wallet refused because its own node does not know an input yet, or
-   * sees it spent.
+   * sees it spent. The `prev-tx-` codes mean a previous transaction the private-key signer
+   * needs could not be had (wallet/prev-txs.ts), and the wallet was not asked.
    */
-  readonly code: 'rejected' | 'timeout' | 'no-signature' | 'unsupported' | 'network' | 'inputs-unknown' | 'other';
+  readonly code: 'rejected' | 'timeout' | 'no-signature' | 'unsupported' | 'network' | 'inputs-unknown' | 'other' | 'prev-tx-pending' | 'prev-tx-unkept' | 'prev-tx-spent' | 'prev-tx-unreachable' | 'prev-tx-too-many';
   constructor(code: WalletError['code'], message: string) {
     super(message);
     this.name = 'WalletError';

@@ -6,6 +6,7 @@ import { LocalStorageRecordStore, MemoryRecordStore, type RecordStore } from '..
 import { watchWallets } from '../wallet/discover';
 import { dispatchTagFrom } from '../wallet/kaspire';
 import { createLocalKeyAdapter, type SignerHost } from '../wallet/local-key';
+import { createPrevTxSource } from '../wallet/prev-txs';
 import type { WalletAdapter, WalletId, WalletInfo } from '../wallet/types';
 import type { BuiltTx } from '../kob/types';
 import { signerRegistryTable, signerTokenHints } from './token-hints';
@@ -125,15 +126,20 @@ export function WalletProvider(props: { services: Services; children: ComponentC
   const [signerMode, setSignerMode] = useState<SignerMode>('closed');
   const hostRef = useRef<SignerHost | null>(null);
   const { sdk, registry } = props.services;
+  // The previous transactions the frame is given, held for the page's life (wallet/prev-txs.ts).
+  // The index in use is read at each collection.
+  const services = props.services;
+  const prevTxs = useMemo(() => createPrevTxSource({ kob, index: () => services.indexer }), [kob, services]);
   const localKey = useMemo(
     () =>
       createLocalKeyAdapter({
         host: () => hostRef.current,
         sdk,
+        prevTxs,
         tokenHints: (built: BuiltTx) => signerTokenHints(kob, built, infoRef.current?.pubkey ?? null, registry, config.network),
         registryTable: () => signerRegistryTable(registry),
       }),
-    [sdk, registry, kob],
+    [sdk, registry, kob, prevTxs],
   );
 
   const disconnect = useCallback(() => {
