@@ -636,6 +636,23 @@ export interface TxJson {
   subnetworkId: Hex; lockTime: U64; gas: U64; storageMass: U64; payload: Hex;
 }
 
+/**
+ * A transaction in the fields its id commits to (kob-protocol `kcc23::ProofTx`). It carries no
+ * signature scripts, sig-op counts, compute budgets or mass, and its whole payload.
+ */
+export interface ProofTx {
+  version: number;
+  inputs: { transactionId: Hex; index: number; sequence: U64 }[];
+  outputs: { value: U64; scriptPublicKey: { version: number; script: Hex }; covenant?: { authorizingInput: number; covenantId: Hex } | null }[];
+  lockTime: U64; subnetworkId: Hex; gas: U64; payload: Hex;
+}
+/**
+ * One output of a previous transaction (kob-wasm `prevOutput`): the recomputed id, and the UTXO
+ * entry the output creates but its DAA score. `scriptPublicKey` is in the entry's form, the
+ * version in two big-endian bytes and then the script.
+ */
+export interface PrevOutput { transactionId: Hex; value: U64; scriptPublicKey: Hex; covenantId: Hex | null }
+
 /** One argument of a covenant entry call: an int, bytes or a signature. */
 export type SigArg = { kind: 'int' | 'bytes'; value: string } | { kind: 'sig'; value: Hex };
 /**

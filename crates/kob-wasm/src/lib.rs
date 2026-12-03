@@ -1174,6 +1174,14 @@ pub mod api {
     pub fn issue(spec: &str) -> R<String> {
         crate::issue::issue(spec)
     }
+    /// Output `index` of a previous transaction, with its recomputed id
+    /// (`kob_protocol::prev_tx::prev_output`).
+    ///
+    /// `prev_tx` is a `ProofTx` with its whole payload, version 1. The result is
+    /// `{transactionId, value, scriptPublicKey, covenantId}`.
+    pub fn prev_output(prev_tx: &str, index: u32) -> R<String> {
+        out(&kob_protocol::prev_tx::prev_output_json(prev_tx, index).map_err(|e| e.to_string())?)
+    }
     /// Verifies a KCC-23 launch proof and returns the declaration bound to its covenant id.
     ///
     /// See `crate::issue::kcc23_verify`.
@@ -1592,6 +1600,18 @@ pub fn build_unlock(request: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = buildRelease)]
 pub fn build_release(request: &str) -> Result<String, JsError> {
     js(api::build_release(request))
+}
+
+/// Output `index` of a previous transaction, read after its id is recomputed by consensus's own
+/// hashing.
+///
+/// `prevTx` is the transaction in the fields its id commits to (`ProofTx`, version 1, with its
+/// whole payload). The result is `{transactionId, value, scriptPublicKey, covenantId}`: the id to
+/// compare with an outpoint, and the UTXO entry that output creates, but its DAA score. Throws on a
+/// malformed transaction, another version or a missing output.
+#[wasm_bindgen(js_name = prevOutput)]
+pub fn prev_output(prev_tx: &str, index: u32) -> Result<String, JsError> {
+    js(api::prev_output(prev_tx, index))
 }
 
 #[wasm_bindgen(js_name = kcc23Verify)]
@@ -2400,6 +2420,31 @@ pub mod x402;
 #[cfg(test)]
 mod tests {
     use super::api;
+
+    /// The export recomputes the id of a golden transaction and reads its outputs.
+    #[test]
+    fn prev_output_reads_a_golden_transaction() {
+        let text = include_str!("../../kob-protocol/vectors/golden.json");
+        let g: serde_json::Value = serde_json::from_str(text).unwrap();
+        let tx = &g["transactions"][0]["signed"]["tx"];
+        let spk = |h: &str| serde_json::json!({"version": u16::from_str_radix(&h[..4], 16).unwrap(), "script": &h[4..]});
+        let proof = serde_json::json!({
+            "version": tx["version"],
+            "inputs": tx["inputs"].as_array().unwrap().iter().map(|i| serde_json::json!({"transactionId": i["transactionId"], "index": i["index"], "sequence": i["sequence"]})).collect::<Vec<_>>(),
+            "outputs": tx["outputs"].as_array().unwrap().iter().map(|o| serde_json::json!({"value": o["value"], "scriptPublicKey": spk(o["scriptPublicKey"].as_str().unwrap()), "covenant": o["covenant"]})).collect::<Vec<_>>(),
+            "lockTime": tx["lockTime"], "subnetworkId": tx["subnetworkId"], "gas": tx["gas"], "payload": tx["payload"],
+        });
+        let n = tx["outputs"].as_array().unwrap().len();
+        for (i, o) in tx["outputs"].as_array().unwrap().iter().enumerate() {
+            let r: serde_json::Value = serde_json::from_str(&api::prev_output(&proof.to_string(), i as u32).unwrap()).unwrap();
+            assert_eq!(r["transactionId"], tx["id"]);
+            assert_eq!(r["value"], o["value"]);
+            assert_eq!(r["scriptPublicKey"], o["scriptPublicKey"]);
+            assert_eq!(r["covenantId"], o["covenant"].get("covenantId").cloned().unwrap_or(serde_json::Value::Null));
+        }
+        assert!(api::prev_output(&proof.to_string(), n as u32).unwrap_err().contains("no output"));
+        assert!(api::prev_output("{}", 0).is_err());
+    }
 
     #[test]
     fn version_matches_protocol_crate() {

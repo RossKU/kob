@@ -11,7 +11,7 @@
 import type {
   ActionRequest, AnyState, BuiltTx, DayOrder, FinalizeOptions, Hex, InputSignature, MassReport, Payload, PayloadRecord,
   RecoveredAmend, RecoveredOrder, RetiredTemplateInfo, SignedTx, SigPlan, TemplateInfo, TemplateName, Tips, TokenProgram, TokenState,
-  Touch, TxJson, PairEvidence, PairTokensInfo, PairTriggerRule, OrderState,
+  Touch, TxJson, PairEvidence, PairTokensInfo, PairTriggerRule, OrderState, PrevOutput, ProofTx,
 } from './types';
 
 /**
@@ -40,6 +40,7 @@ export interface RawKobWasm {
   decodePayload(hex: string): string;
   recoverOrders(tx: string): string;
   genesisCovenantId(txid: string, index: number, outputs: string): string;
+  prevOutput(prevTx: string, index: number): string;
   recoverAmends(tx: string, plans: string): string;
   budgetTable(): string;
   budgetFor(role: string): number;
@@ -201,6 +202,13 @@ export interface KobWasm {
    * outpoint (txid, index): rusty-kaspa covenant_id.
    */
   genesisCovenantId(txid: Hex, index: number, outputs: { index: number; value: string; scriptPublicKey: string }[]): Hex;
+  /**
+   * Output `index` of a previous transaction, read after its id is recomputed by the hashing
+   * consensus names transactions with (kob-protocol `prev_tx`). The caller compares
+   * `transactionId` with the outpoint it holds. Throws on a malformed transaction, a version other
+   * than 1 or a missing output.
+   */
+  prevOutput(prevTx: ProofTx, index: number): PrevOutput;
   /**
    * Re-derives the in-place amends (AMEND records) of a transaction, trusting nothing but the
    * previous state: of a SIGNED tx from its order inputs' signature scripts (`plans` omitted), of a
@@ -483,6 +491,7 @@ export function createKob(raw: RawKobWasm): KobWasm {
     decodePayload: (h) => wrap('decodePayload', () => j(raw.decodePayload(h))),
     recoverOrders: (t) => wrap('recoverOrders', () => j(raw.recoverOrders(JSON.stringify(t)))),
     genesisCovenantId: (txid, index, outs) => wrap('genesisCovenantId', () => raw.genesisCovenantId(txid, index, JSON.stringify(outs))),
+    prevOutput: (p, index) => wrap('prevOutput', () => j(raw.prevOutput(JSON.stringify(p), index))),
     recoverAmends: (t, p) => wrap('recoverAmends', () => j(raw.recoverAmends(JSON.stringify(t), p ? JSON.stringify(p) : ''))),
     budgetTable: () => wrap('budgetTable', () => j(raw.budgetTable())),
     budgetFor: (r) => wrap('budgetFor', () => raw.budgetFor(r)),
