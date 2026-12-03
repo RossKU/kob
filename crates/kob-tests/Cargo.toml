@@ -202,6 +202,10 @@ name = "own_order_fill"
 path = "tests/audit/own_order_fill.rs"
 
 [[test]]
+name = "bid_custody_swept"
+path = "tests/audit/bid_custody_swept.rs"
+
+[[test]]
 name = "kusdt_bridge_tests"
 path = "tests/programs/kusdt_bridge_tests.rs"
 

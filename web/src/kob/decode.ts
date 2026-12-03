@@ -2101,7 +2101,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
    *   orders and net of the wallet's own token inputs of that token and class.
    * - An order that continues keeps its custody: in the frame, what reaches the wallet of a token and
    *   class it holds must stay below the smallest such custody, because the frame cannot tell its
-   *   strays from it.
+   *   strays from it. A continuing mode-1 order holds its bought tokens too, unless it is a claim.
    * - Shapes the frame cannot judge are refused there: an order of the wallet both ending and
    *   continuing in one transaction in the same token and class, a spend of another maker's order
    *   (a take) together with an ending one, and an unbound curve.
@@ -2142,8 +2142,10 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
         const family = facts ? (facts.family ?? 'kcc20') : familyOfKind(st.kind);
         needs.push({ token: c.token, ext: family === 'kron' ? null : facts ? facts.ext : extensionOf(st), amount: c.amount });
       }
+      // A sweep or an amend continues the order with its `bought`, so the bought-custody stays and
+      // counts as held. A claim moves it, and the claim rule checks where it goes.
       const bf = boughtOf(st);
-      if (bf && !continues) needs.push({ token: bf.token, ext: bf.ext, amount: bf.amount });
+      if (bf && (!continues || !claims.has(d.index))) needs.push({ token: bf.token, ext: bf.ext, amount: bf.amount });
       (continues ? continuing : ending).push({ d, needs });
     }
     if (!ending.length && !continuing.length) return;
