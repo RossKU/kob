@@ -3,7 +3,7 @@ import { createSignerCore, SignerKeyError } from './core';
 import { RETIME_MAX_COUNT } from './retime';
 import { SIGNER_PROTOCOL, parseAppMessage, parseSignerMessage, type SignerToApp } from './protocol';
 import { creationSummary, summarize, summaryLines } from './summary';
-import { tableHash, type RegistryRow } from './table';
+import type { RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { MAKER_PK, MAKER_SK, OTHER_SK, TOKEN_COV_ID, sendTokensRequest } from '../testing/token-fixtures';
 import { assertConsensusValid, buildCancel, buildSend, kob } from '../testing/wallet-fixtures';
@@ -19,15 +19,13 @@ import { CTX, TOKEN, form, ticketEnv } from '../ui/ticket/ticket-fixtures';
 
 const sdk = loadKaspaSdkNode();
 const P = SIGNER_PROTOCOL;
-// the registry table the bundle pins (table.ts) and the app sends: the listed token of these
-// requests
+// the token table built into the bundle (table.ts): the listed token of these requests
 // the golden orders of this token quote per 10^3 base units: the table says 3 decimals, as an honest one would
 const TABLE: RegistryRow[] = [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3 }];
-const PINNED = tableHash(TABLE);
 
 function setup() {
   const sent: SignerToApp[] = [];
-  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), registryHash: PINNED });
+  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), table: TABLE });
   // every message crosses a structured clone and the app's parser, as through postMessage
   const app = () => sent.map((m) => parseSignerMessage(m));
   const send = (m: Record<string, unknown>) => core.receive(parseAppMessage(structuredClone({ p: P, ...m }))!);
@@ -325,12 +323,12 @@ describe('signer core: the request on screen follows the market and the clock (u
   });
 });
 
-describe('a listed token is shown as listed only when the app sent the pinned table (AUDIT-2026-10, section 16)', () => {
+describe('a listed token is read from the table built into the frame, never from the app (AUDIT-2026-10, section 16)', () => {
   const token = (r: { pending(): { summary: { lines: { label: string }[] } } | null }) => r.pending()?.summary.lines.map((l) => l.label).join(' | ') ?? '';
 
-  function shown(over: { registry?: RegistryRow[] | null; hash?: string | undefined; tokens?: unknown[] }): string {
+  function shown(over: { registry?: RegistryRow[] | null; table?: RegistryRow[] | undefined; tokens?: unknown[] }): string {
     const sent: SignerToApp[] = [];
-    const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), registryHash: 'hash' in over ? over.hash : PINNED });
+    const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), table: 'table' in over ? over.table : TABLE });
     core.importKey(MAKER_SK);
     const msg: Record<string, unknown> = { p: P, ...signReq(buildSend()), ...(over.tokens ? { tokens: over.tokens } : {}) };
     if (over.registry === null) delete msg.registry;
@@ -339,21 +337,27 @@ describe('a listed token is shown as listed only when the app sent the pinned ta
     return token(core);
   }
 
-  it('the pinned table: the ticker and its decimals are shown as the app lists them', () => {
+  it("the frame's table: the ticker and its decimals are shown as the table lists them", () => {
     expect(shown({})).toContain('7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 3 decimals, from the pinned token table)');
   });
 
-  it('a tampered table, no table, no pin, another pin: a token movement with no order is its raw amount, without the ticker', () => {
+  it("a tampered table, no table or no hint from the app changes nothing: the frame's own row is shown", () => {
     const tampered: RegistryRow[] = [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }];
-    for (const over of [{ registry: tampered, tokens: [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }] }, { registry: null }, { hash: undefined }, { hash: tableHash(tampered) }]) {
-      const t = shown(over);
-      expect(t, JSON.stringify(over)).toContain('7070707070707070707070707070707070707070707070707070707070707070 (raw amounts: nothing this signer verified states its decimals)');
-      expect(t, JSON.stringify(over)).not.toContain('from the pinned token table');
-      expect(t, JSON.stringify(over)).not.toContain('EXKCC');
+    for (const over of [{ registry: tampered, tokens: [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 2 }] }, { registry: null }, { registry: null, tokens: [] }]) {
+      expect(shown(over), JSON.stringify(over)).toContain('7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 3 decimals, from the pinned token table)');
     }
   });
 
-  it('a hint that contradicts the pinned table is shown as the table says (the app\'s ticker and decimals are not used)', () => {
+  it('a frame built without the token in its table: a token movement with no order is its raw amount, without the ticker', () => {
+    for (const table of [undefined, [], [{ covenantId: 'ab'.repeat(32), ticker: 'OTHER', decimals: 8 }]]) {
+      const t = shown({ table });
+      expect(t, JSON.stringify(table)).toContain('7070707070707070707070707070707070707070707070707070707070707070 (raw amounts: nothing this signer verified states its decimals)');
+      expect(t, JSON.stringify(table)).not.toContain('from the pinned token table');
+      expect(t, JSON.stringify(table)).not.toContain('EXKCC');
+    }
+  });
+
+  it("a hint that contradicts the table is shown as the table says (the app's ticker and decimals are not used)", () => {
     for (const hint of [{ covenantId: TOKEN_COV_ID, ticker: 'RUG', decimals: 8 }, { covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 6 }]) {
       const t = shown({ tokens: [hint] });
       expect(t).toContain('7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 3 decimals, from the pinned token table)');

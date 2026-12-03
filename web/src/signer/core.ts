@@ -82,10 +82,10 @@ export interface SignerCoreDeps {
   /** Random bytes for a session id, for tests. */
   random?: (n: number) => Uint8Array;
   /**
-   * The hash of the registry table pinned into this bundle (table.ts). Without it every registry
-   * hint is shown as unverified.
+   * The token table built into this bundle (table.ts). A token it does not list is shown with raw
+   * amounts unless the frame verified its declaration.
    */
-  registryHash?: string;
+  table?: readonly RegistryRow[];
 }
 
 /** The signer's logic as the page drives it. */
@@ -129,12 +129,12 @@ const KEY_TEXT = /^(?:0x)?([0-9a-fA-F]{64})$/;
 /** Creates the signer core. It holds no key until `importKey`. */
 export function createSignerCore(deps: SignerCoreDeps): SignerCore {
   const { sdk, kob, post } = deps;
-  // The hints of a request as the frame may show them (trusted-hints.ts). A registry label shows
-  // only when the app's table is the pinned one (table.ts), a declaration only when this frame
-  // verified its launch proof (declarations.ts). A proof that does not verify throws, and the
-  // request is refused.
-  const hintsOf = (m: { tokens: TokenHint[]; registry?: RegistryRow[]; declarations?: LaunchProofs }): TokenHint[] =>
-    trustedHints(m.tokens, m.registry, deps.registryHash, verifiedDeclarations(kob, m.declarations));
+  // The hints of a request as the frame may show them (trusted-hints.ts). A listed token's label
+  // comes from the frame's own table (table.ts), never from a table the app sends. A declaration
+  // counts only when this frame verified its launch proof (declarations.ts). A proof that does not
+  // verify throws, and the request is refused.
+  const hintsOf = (m: { tokens: TokenHint[]; declarations?: LaunchProofs }): TokenHint[] =>
+    trustedHints(m.tokens, deps.table, verifiedDeclarations(kob, m.declarations));
   let key: FullPrivateKey | null = null;
   let pub: Hex | null = null;
   let pending: PendingRequest | null = null;

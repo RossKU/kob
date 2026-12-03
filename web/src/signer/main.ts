@@ -471,7 +471,7 @@ async function boot(): Promise<void> {
   const [sdk, kob] = await Promise.all([loadKaspaSdk(), loadKob()]);
   // The frame's own monotonic clock. Re-time windows and a session's expiry never follow the app's
   // clock or a change of the system time.
-  const core = createSignerCore({ sdk, kob, post, registryHash: __KOB_REGISTRY_TABLE_HASH__, now: () => performance.now() });
+  const core = createSignerCore({ sdk, kob, post, table: __KOB_REGISTRY_TABLE__, now: () => performance.now() });
   window.addEventListener('message', (e) => {
     if (!fromParent(e, window.parent, APP_ORIGIN)) return;
     const m = parseAppMessage(e.data);

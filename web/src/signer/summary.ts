@@ -181,8 +181,12 @@ function frameTokenName(covenantId: Hex, hint: TokenHint | undefined): string {
     : h.source === 'scale'
       ? t('signer.token.scale', { decimals: h.decimals })
       : h.source === 'declared'
-        ? ticker ? t('signer.token.declared', { ticker, decimals: h.decimals }) : t('signer.token.declaredNoTicker', { decimals: h.decimals })
-        : t('signer.token.listed', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals });
+        ? h.listedElsewhere
+          ? t('signer.token.declaredNotListed', { ticker: h.listedElsewhere, decimals: h.decimals })
+          : ticker ? t('signer.token.declared', { ticker, decimals: h.decimals }) : t('signer.token.declaredNoTicker', { decimals: h.decimals })
+        : h.declaredDecimals !== undefined
+          ? t('signer.token.listedDeclared', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals, declared: h.declaredDecimals })
+          : t('signer.token.listed', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals });
   // Only the app's word is said as the app's. A vouched ticker that cannot be a unit is left out.
   const named = h?.appName ?? null;
   const stated = h?.appDecimals;

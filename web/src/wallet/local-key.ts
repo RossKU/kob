@@ -104,8 +104,8 @@ export class SignerHost {
    */
   private lastSignedTx: BuiltTx | null = null;
   /**
-   * The registry table the app sends with each request (signer/table.ts). The frame trusts a listed
-   * token's ticker and decimals only if they are the pinned ones.
+   * The registry table the app sends with each request. The frame does not read it: it takes a
+   * listed token's ticker and decimals from the table built into its own bundle (signer/table.ts).
    */
   registryTable: RegistryRow[] | undefined;
   /**
@@ -392,8 +392,8 @@ export interface LocalKeyDeps {
    */
   tokenHints?: (built: BuiltTx) => TokenHint[];
   /**
-   * The registry table the frame checks against the hash pinned in its bundle (signer/table.ts).
-   * Without it every registry label is shown as unverified.
+   * The registry table sent with each request. The frame does not read it (signer/table.ts builds
+   * its own table into its bundle).
    */
   registryTable?: () => RegistryRow[];
   /** The launch proofs the app holds for the tokens of a transaction. The frame verifies each. */

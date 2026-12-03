@@ -11,7 +11,7 @@ import {
   type MergeFacts, type SessionTerms,
 } from './session';
 import { summarize } from './summary';
-import { tableHash, type RegistryRow } from './table';
+import type { RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { MAX_MERGE_TXS, buildMergeLink, mergeCarry, planMerge, type MergeLink, type MergePlan, type MergeToken } from '../kob/merge';
 import { keyState } from '../kob/token-state';
@@ -250,9 +250,9 @@ describe('session rules: each step against the allowed plan', () => {
 // ------------------------------------------------------------------------------------------------
 // the frame's core
 
-function setup(at = { now: 0 }) {
+function setup(at = { now: 0 }, table: RegistryRow[] = TABLE) {
   const sent: SignerToApp[] = [];
-  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), now: () => at.now, registryHash: tableHash(TABLE) });
+  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), now: () => at.now, table });
   const send = (m: Record<string, unknown>) => {
     const parsed = parseAppMessage(structuredClone({ p: P, ...m }));
     if (!parsed) throw new Error(`not protocol: ${JSON.stringify(m).slice(0, 80)}`);
@@ -285,7 +285,7 @@ describe('signer core: one-approval session', () => {
     const broken = { on: false };
     const flaky = new Proxy(kob, { get: (t, k) => (k === 'templates' && broken.on ? () => { throw new Error('wasm gone'); } : Reflect.get(t, k)) });
     const sent: SignerToApp[] = [];
-    const core = createSignerCore({ sdk, kob: flaky, post: (m) => sent.push(structuredClone(m)), now: () => 0, registryHash: tableHash(TABLE) });
+    const core = createSignerCore({ sdk, kob: flaky, post: (m) => sent.push(structuredClone(m)), now: () => 0, table: TABLE });
     core.importKey(MAKER.sk);
     const p = plan7();
     core.receive(parseAppMessage(structuredClone({ p: P, ...open(p) }))!);
@@ -314,10 +314,9 @@ describe('signer core: one-approval session', () => {
   });
 
   it('a token no pinned table lists: named by its id with "raw amount", the total in base units said so; an app\'s declared ticker and decimals are its word only', () => {
-    const c = setup();
+    // a frame whose table does not list the token; the table the app sends is not read
+    const c = setup({ now: 0 }, []);
     const p = plan7();
-    // the app's table is not the pinned one: its ticker and decimals are the app's word, which the
-    // frame does not take
     const req = c.send({ ...open(p), registry: [{ ...TABLE[0]!, ticker: 'FAKE' }] })!;
     expect(req.summary.title).toBe('Merge token UTXOs without asking each time');
     expect(req.summary.lines.find((l) => l.label === 'Token')?.value).toMatch(/^[0-9a-f]{64} \(raw amounts: nothing this signer verified states its decimals\)$/);

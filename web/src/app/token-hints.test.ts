@@ -76,7 +76,7 @@ describe('signerTokenHints: a token the registry does not list (never "base unit
   });
 });
 
-describe('signerRegistryTable: the table the signer frame checks against its pinned hash', () => {
+describe('signerRegistryTable: the registry table sent to the signer frame', () => {
   it('is the registry file\'s tokens (covenant id, ticker, decimals), not the open-list tokens the app adds at run time', () => {
     const file = { covenantId: 'a'.repeat(64), ticker: 'FILE', decimals: 4 } as unknown as TokenInfo;
     const open = { covenantId: 'b'.repeat(64), ticker: 'OPEN', decimals: 8, openList: true } as unknown as TokenInfo;

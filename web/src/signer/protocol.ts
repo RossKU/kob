@@ -54,8 +54,13 @@
 //
 // `declarations` are KCC-23 launch proofs of tokens of the transaction, keyed by covenant id. The
 // frame verifies each itself (signer/declarations.ts) and refuses the request when one does not
-// verify for its key. Only a verified declaration gives a token unlisted in the pinned table its
-// ticker and decimals in the frame; without one the frame shows the token's raw amounts.
+// verify for its key. Only a verified declaration gives a token that the frame's own token table
+// does not list its ticker and decimals in the frame. Without one the frame shows the token's raw
+// amounts.
+//
+// `registry` is the app's token table. The parser still accepts it with `sign`, `update` and
+// `session-open`, but the frame does not read it. Its own table is built into its bundle
+// (signer/table.ts).
 //
 // Nothing secret ever crosses. The app to signer direction must use target '*', because the
 // frame's origin is opaque ("null"), so it carries only the unsigned transaction. The signer
@@ -93,8 +98,8 @@ export interface TokenHint {
    * - `scale`: the decimals come from the price scale of its market and the ticker is empty.
    * - `assumed`: the decimals are the assumed 8 and the ticker is empty.
    *
-   * In the frame, after trusted-hints.ts, `declared` means a declaration the frame verified itself,
-   * `scale` a scale an order of the transaction states, and no source a row of the pinned table.
+   * In the frame, after trusted-hints.ts, `declared` means a declaration the frame verified itself
+   * and no source a row of the token table built into the frame. Every other token is `assumed`.
    */
   source?: 'declared' | 'issued' | 'program' | 'scale' | 'assumed';
   /**
@@ -114,6 +119,18 @@ export interface TokenHint {
    * amount by them.
    */
   appDecimals?: number;
+  /**
+   * A listed token whose verified declaration names other decimals than its row of the table. The
+   * frame sets it, and the parser refuses it from the app. The row stays in force, and the frame
+   * says the declared decimals next to it.
+   */
+  declaredDecimals?: number;
+  /**
+   * A verified declaration whose ticker is the ticker of another token of the table. The frame sets
+   * it, and the parser refuses it from the app. The ticker is no unit, and the frame says that the
+   * token is not the listed one of that name.
+   */
+  listedElsewhere?: string;
 }
 
 /** KCC-23 launch proofs (`kob-kcc23-proof/1`) by covenant id, which the frame verifies itself. */

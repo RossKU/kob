@@ -154,6 +154,8 @@ export default {
   'signer.token.declared': '{ticker}, {decimals} decimals, from its declaration, verified by this signer',
   'signer.token.declaredNoTicker': '{decimals} decimals, from its declaration, verified by this signer',
   'signer.token.listed': '{ticker}, {decimals} decimals, from the pinned token table',
+  'signer.token.listedDeclared': '{ticker}, {decimals} decimals, from the pinned token table. Its declaration, verified by this signer, states {declared} decimals, and the table is used',
+  'signer.token.declaredNotListed': '{decimals} decimals, from its declaration, verified by this signer. It declares the ticker {ticker}, but it is not the listed {ticker}',
   'signer.token.appCalls': 'the app calls it {ticker} (not verified by this signer)',
   'signer.token.appCallsDecimals': 'the app calls it {ticker}, {decimals} decimals by the app\'s word (not verified by this signer)',
   'signer.token.appDecimals': '{decimals} decimals by the app\'s word (not verified by this signer)',

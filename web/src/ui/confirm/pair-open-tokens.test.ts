@@ -138,10 +138,10 @@ describe('the confirmation table of a pair whose tokens have no ticker', () => {
 
   it('a declaration the frame verified comes first, as on the ticket; the app\'s declared hint alone is its word', () => {
     const decimals = decimalsOfScale(pair.base.scale)!;
-    const s = summarize(kob, built, MAKER.pk, trustedHints([], undefined, undefined, new Map([[A, { ticker: 'AAA', decimals }]])));
+    const s = summarize(kob, built, MAKER.pk, trustedHints([], undefined, new Map([[A, { ticker: 'AAA', decimals }]])));
     expect(s.orders[0]!.token).toContain(`token A: ${A} (AAA, ${decimals} decimals, from its declaration, verified by this signer)`);
     // the app's word: its decimals are not taken, the order's scale is
-    const told = summarize(kob, built, MAKER.pk, trustedHints([{ covenantId: A, ticker: 'AAA', decimals: decimals + 2, source: 'declared' }], undefined, undefined));
+    const told = summarize(kob, built, MAKER.pk, trustedHints([{ covenantId: A, ticker: 'AAA', decimals: decimals + 2, source: 'declared' }], undefined));
     expect(told.orders[0]!.token).toContain(`token A: ${A} (${decimals} decimals, from its price scale) the app calls it AAA (not verified by this signer)`);
   });
 });

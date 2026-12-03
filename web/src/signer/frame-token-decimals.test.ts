@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSignerCore } from './core';
 import { SIGNER_PROTOCOL, parseAppMessage, type SignerToApp } from './protocol';
-import { tableHash, type RegistryRow } from './table';
+import type { RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { emptyIssueForm, planIssue, type IssuePlan } from '../kob/issue';
 import type { BuiltTx, Hex } from '../kob/types';
@@ -27,7 +27,7 @@ const MANY = 10n ** 12n;
 
 function setup(rows: RegistryRow[] = TABLE) {
   const sent: SignerToApp[] = [];
-  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), registryHash: tableHash(rows) });
+  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), table: rows });
   core.importKey(MAKER_SK);
   const send = (m: Record<string, unknown>) => {
     const parsed = parseAppMessage(structuredClone({ p: P, ...m }));
@@ -44,11 +44,11 @@ const lines = (r: { summary: { lines: { label: string; value: string }[] } } | n
 const tokenLines = (r: Parameters<typeof lines>[0]) => lines(r).filter((l) => l.startsWith(ID));
 
 describe('the frame scales a token only from what it verified', () => {
-  it('a listed token whose table the app withholds, with a declared hint of other decimals: raw amounts, the app\'s decimals said as its word', () => {
+  it("a listed token whose table the app withholds, with a declared hint of other decimals: the frame's own table's 3 decimals", () => {
     const c = setup();
     const r = c.send({ type: 'sign', id: 'w1', built: bigSend(), tokens: [{ covenantId: ID, ticker: 'EXKCC', decimals: 12, source: 'declared' }] });
-    const name = `${ID} (raw amounts: nothing this signer verified states its decimals) the app calls it EXKCC, 12 decimals by the app's word (not verified by this signer)`;
-    expect(tokenLines(r)).toEqual([`${name}: −1000000000000`, `${name} to other keys: 1000000000000 to the key ${OTHER_PK}`]);
+    const name = `${ID} (EXKCC, 3 decimals, from the pinned token table)`;
+    expect(tokenLines(r)).toEqual([`${name}: −1000000000 EXKCC`, `${name} to other keys: 1000000000 EXKCC to the key ${OTHER_PK}`]);
     expect(lines(r).join('\n')).not.toMatch(/(^|[^0-9])1 EXKCC|declared on chain|from its declaration/);
   });
 
@@ -79,14 +79,14 @@ describe('the frame scales a token only from what it verified', () => {
   });
 
   it('a scale hint with no order in the transaction states no scale', () => {
-    const c = setup();
+    const c = setup(OTHER_TABLE);
     const r = c.send({ type: 'sign', id: 's1', built: bigSend(), tokens: [{ covenantId: ID, ticker: '', decimals: 12, source: 'scale' }] });
     expect(lines(r).join('\n')).not.toContain('from its price scale');
     expect(tokenLines(r)[0]).toBe(`${ID} (raw amounts: nothing this signer verified states its decimals) 12 decimals by the app's word (not verified by this signer): −1000000000000`);
   });
 
   it('a scale hint next to an order of another scale: the order\'s own scale is used', () => {
-    const c = setup();
+    const c = setup(OTHER_TABLE);
     const ask = kob.build(goldenRequest('create.ask', MAKER_PK));
     const r = c.send({ type: 'sign', id: 's2', built: ask, tokens: [{ covenantId: ID, ticker: '', decimals: 12, source: 'scale' }] });
     expect(r!.summary.orders[0]!.token).toBe(`${ID} (3 decimals, from its price scale)`);
@@ -132,6 +132,21 @@ describe('a declaration the frame verifies from its launch proof', () => {
     // with no hint at all
     const c2 = setup();
     expect(declared(c2.send({ type: 'sign', id: 'd2', built: send(), tokens: [], declarations: { [cov]: proof() } }))[0]).toBe(`${name}: −10000 NACHO`);
+  });
+
+  it('a declared ticker that the table gives another token is no unit, and the token is said not to be the listed one (finding R20A-2)', () => {
+    const c = setup([...TABLE, { covenantId: 'ab'.repeat(32), ticker: 'NACHO', decimals: 8 }]);
+    const r = c.send({ type: 'sign', id: 'd4', built: send(), tokens: [{ covenantId: cov, ticker: 'NACHO', decimals: 8, source: 'declared' }], declarations: { [cov]: proof() } });
+    const name = `${cov} (8 decimals, from its declaration, verified by this signer. It declares the ticker NACHO, but it is not the listed NACHO)`;
+    expect(declared(r)).toEqual([`${name}: −10000 token`, `${name} to other keys: 10000 token to the key ${OTHER_PK}`]);
+  });
+
+  it('a listed token whose verified declaration states other decimals: the table is used and the declaration is said (finding R20A-4)', () => {
+    const c = setup([{ covenantId: cov, ticker: 'NACHO', decimals: 6 }]);
+    const r = c.send({ type: 'sign', id: 'd5', built: send(), tokens: [], declarations: { [cov]: proof() } });
+    const name = `${cov} (NACHO, 6 decimals, from the pinned token table. Its declaration, verified by this signer, states 8 decimals, and the table is used)`;
+    expect(declared(r)).toEqual([`${name}: −1000000 NACHO`, `${name} to other keys: 1000000 NACHO to the key ${OTHER_PK}`]);
+    expect(r!.summary.problems).toBe(0);
   });
 
   it('without the proof the same token is raw', () => {

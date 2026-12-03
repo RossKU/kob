@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { DEFAULT_REGISTRY_PATH } from './registry-pin.mjs';
-import { rowsOfRegistryJson, tableHash } from './src/signer/table';
+import { canonicalRows, rowsOfRegistryJson } from './src/signer/table';
 import preact from '@preact/preset-vite';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -75,10 +75,10 @@ const kobStableMapRefs = (): Plugin => ({
   },
 });
 
-// The registry table the signer frame pins (src/signer/table.ts, AUDIT-2026-10, section 16): the covenant id, ticker and decimals of the tokens of
-// registry/tokens.json, or of the file `KOB_SIGNER_REGISTRY` names (a deployment that serves its own registry builds with that path: a signer
-// whose table differs from the served one shows every token as unverified).
-const registryTableHash = tableHash(rowsOfRegistryJson(JSON.parse(readFileSync(process.env.KOB_SIGNER_REGISTRY || DEFAULT_REGISTRY_PATH, 'utf8'))));
+// The token table built into the signer frame (src/signer/table.ts, AUDIT-2026-10, section 16): the covenant id, ticker and decimals of the
+// tokens of registry/tokens.json, or of the file `KOB_SIGNER_REGISTRY` names (a deployment that serves its own registry builds with that path).
+// The frame reads a listed token from these rows only, never from the app.
+const registryTable = canonicalRows(rowsOfRegistryJson(JSON.parse(readFileSync(process.env.KOB_SIGNER_REGISTRY || DEFAULT_REGISTRY_PATH, 'utf8'))));
 
 // The hosting mirror (src/app/mirror.ts): KOB_MIRROR=github-pages builds the GitHub Pages fallback (script frame guard, no private-key signing).
 // Unset for every other build. An unknown value fails the build.
@@ -87,7 +87,7 @@ const mirror = parseMirror(process.env.KOB_MIRROR);
 // Static, client-side build: `vite build` -> dist/ (serve from any static host; relative asset URLs).
 export default defineConfig({
   base: './',
-  define: { __KOB_REGISTRY_TABLE_HASH__: JSON.stringify(registryTableHash), __KOB_MIRROR__: JSON.stringify(mirror) },
+  define: { __KOB_REGISTRY_TABLE__: JSON.stringify(registryTable), __KOB_MIRROR__: JSON.stringify(mirror) },
   plugins: [preact(), kobHead(), kobCsp(), kobStableMapRefs(), kobSignerHeaders()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // keepNames: the official kaspa-wasm SDK identifies its JS classes (Transaction, TransactionOutput, Hash ...) by their `name` when it converts

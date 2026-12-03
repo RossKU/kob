@@ -98,9 +98,10 @@ export function signerLaunchProofs(kob: KobWasm, built: BuiltTx, maker: Hex | nu
 }
 
 /**
- * The registry table the signer frame checks against the hash pinned in its bundle
- * (signer/table.ts). It holds the tokens of the registry file and not the open-list tokens the
- * app adds at run time, which are not in the pinned table and show as unverified in the frame.
+ * The registry table sent to the signer frame with each request. It holds the tokens of the
+ * registry file and not the open-list tokens the app adds at run time. The frame does not read
+ * it: a listed token's ticker and decimals come from the table built into its bundle
+ * (signer/table.ts).
  */
 export function signerRegistryTable(registry: TokenRegistry): RegistryRow[] {
   return registry.tokens.filter((t) => !t.openList).map((t) => ({ covenantId: t.covenantId, ticker: t.ticker, decimals: t.decimals }));

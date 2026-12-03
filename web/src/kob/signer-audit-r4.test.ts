@@ -10,7 +10,7 @@ import { createSignerCore } from '../signer/core';
 import { RETIME_MAX_DELAY_DAA, sameOrBetter } from '../signer/retime';
 import { SIGNER_PROTOCOL, parseAppMessage, type SignerToApp, type TokenHint } from '../signer/protocol';
 import { summarize, type SummaryOrder } from '../signer/summary';
-import { tableHash } from '../signer/table';
+import type { RegistryRow } from '../signer/table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { decodeSigning } from './decode';
 import { planOrder } from './plan';
@@ -23,9 +23,9 @@ import { CASES, CTX, form, ticketEnv } from '../ui/ticket/ticket-fixtures';
 const sdk = loadKaspaSdkNode();
 const P = SIGNER_PROTOCOL;
 
-function frame(sk: string, now?: () => number, registryHash?: string) {
+function frame(sk: string, now?: () => number, table?: RegistryRow[]) {
   const sent: SignerToApp[] = [];
-  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), ...(now ? { now } : {}), ...(registryHash ? { registryHash } : {}) });
+  const core = createSignerCore({ sdk, kob, post: (m) => sent.push(structuredClone(m)), ...(now ? { now } : {}), ...(table ? { table } : {}) });
   const send = (m: Record<string, unknown>) => core.receive(parseAppMessage(structuredClone({ p: P, ...m }))!);
   core.importKey(sk);
   return { core, sent, send };
@@ -129,7 +129,7 @@ describe('the decimals the app gives are labelled, and an order that does not fi
     const table = [{ covenantId: cov, ticker: 'GOLD', decimals: 8 }];
     for (const decimals of [0, 2, 6, 9, 18]) {
       const lie = [{ covenantId: cov, ticker: 'GOLD', decimals }];
-      const pinned = frame(MAKER_SK, undefined, tableHash(table));
+      const pinned = frame(MAKER_SK, undefined, table);
       const req = pinned.send({ type: 'sign', id: 'g7', built: b, tokens: lie, registry: table })!;
       expect(req.summary.orders[0]!.token, `decimals ${decimals}`).toMatch(/^[0-9a-f]{64} \(GOLD, 8 decimals, from the pinned token table\)$/);
       expect(req.summary.problems).toBe(0);

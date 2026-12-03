@@ -1,14 +1,13 @@
-// The token table the signer frame pins. It holds the covenant id, ticker and decimals of every
-// token of the registry the build ships.
+// The token table built into the signer frame. It holds the covenant id, ticker and decimals of
+// every token of the registry the build ships.
 //
-// The app sends its table with a signing request. The frame hashes it in the canonical form below.
-// It reads a listed token's ticker and decimals from the table only when the hash is the one pinned
-// into the bundle at build time. vite.config.ts pins it, from registry/tokens.json or the file
-// `KOB_SIGNER_REGISTRY` names. Any other token is shown as unverified ("decimals assumed"), like
-// one the registry does not list (trusted-hints.ts). The hash is of a table, never of the app's
-// word. The module is pure, because vite.config.ts hashes the registry file with it.
-import { sha256 } from '@noble/hashes/sha2.js';
+// vite.config.ts reads it at build time from registry/tokens.json or the file `KOB_SIGNER_REGISTRY`
+// names, and puts its rows into the signer bundle in the canonical order below. The frame reads a
+// listed token's ticker and decimals from these rows only (trusted-hints.ts). The app sends no
+// table the frame uses, so it can neither change nor withhold a row. The module is pure, because
+// vite.config.ts reads the registry file with it.
 import type { Hex } from '../kob/types';
+import { isTokenDecimals } from '../kob/units';
 
 /** One token of the table. */
 export interface RegistryRow {
@@ -18,7 +17,7 @@ export interface RegistryRow {
 }
 
 /**
- * The one form that is hashed. It is the rows ordered by covenant id, each as
+ * The canonical form of the table. It is the rows ordered by covenant id, each as
  * `[covenantId, ticker, decimals]`, in JSON.
  */
 export function canonicalTable(rows: readonly RegistryRow[]): string {
@@ -26,11 +25,17 @@ export function canonicalTable(rows: readonly RegistryRow[]): string {
   return JSON.stringify(sorted.map((r) => [r.covenantId, r.ticker, r.decimals]));
 }
 
-const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-
-/** The SHA-256 (hex) of the canonical table. */
-export function tableHash(rows: readonly RegistryRow[]): string {
-  return hex(sha256(new TextEncoder().encode(canonicalTable(rows))));
+/**
+ * The rows of the table in the canonical order, as the bundle holds them. It throws, and so fails
+ * the build, on a row the frame could not show: an id that is not 64 lower-case hex or appears
+ * twice, a ticker that is not 1 to 24 printable ASCII characters, or decimals out of range.
+ */
+export function canonicalRows(rows: readonly RegistryRow[]): RegistryRow[] {
+  for (const r of rows) {
+    if (!/^[0-9a-f]{64}$/.test(r.covenantId) || !/^[\x20-\x7e]{1,24}$/.test(r.ticker) || !isTokenDecimals(r.decimals)) throw new Error(`registry row ${r.covenantId} cannot be built into the signer`);
+  }
+  if (new Set(rows.map((r) => r.covenantId)).size !== rows.length) throw new Error('the registry lists a covenant id twice');
+  return (JSON.parse(canonicalTable(rows)) as [Hex, string, number][]).map(([covenantId, ticker, decimals]) => ({ covenantId, ticker, decimals }));
 }
 
 /**
