@@ -78,6 +78,22 @@ describe('sameOrBetter', () => {
     expect(sameOrBetter(approved, decode(planOrder(at(150n, cheaper), market)))).toBe(true);
   });
 
+  it('a limit order planned again moments later (its lifetime counted from the clock): not worse, so the frame does not hold Approve for it', () => {
+    const intent = buildIntent(form('limit', 'sell', { amount: '5', price: '2.6' }), CTX).intent!;
+    const approved = decode(planOrder(at(0n), intent));
+    const o = approved.orders[0]!.description;
+    expect(o.activeFrom).toBe(0n);
+    expect(o.auction).toBeFalsy();
+    expect(o.expiryDaa).toBeGreaterThan(0n);
+    // every live re-plan (1.5 s, 15 DAA) moves the expiry with the clock
+    const later = decode(planOrder(at(15n), intent));
+    expect(later.orders[0]!.description.expiryDaa - o.expiryDaa).toBe(15n);
+    expect(sameOrBetter(approved, later)).toBe(true);
+    // an earlier expiry, or one moved further than a slow approval explains, is shown again
+    expect(sameOrBetter(later, approved)).toBe(false);
+    expect(sameOrBetter(approved, decode(planOrder(at(RETIME_MAX_DELAY_DAA + 15n), intent)))).toBe(false);
+  });
+
   it('another amount, side or limit is shown again', () => {
     const approved = decode(planOrder(at(0n), market));
     expect(sameOrBetter(approved, decode(planOrder(at(150n), buildIntent(form('market', 'buy', { amount: '3' }), CTX).intent!)))).toBe(false);
