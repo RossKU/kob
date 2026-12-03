@@ -467,8 +467,9 @@ test('a previous transaction the index does not keep: the app says so and what t
   await mock.prevTxs('not_kept');
   await page.getByTestId(`order-cancel-${id}`).click();
   const card = page.getByTestId('tx-flow');
-  await expect(card).toContainText('the index keeps no copy of one of those transactions', { timeout: 30_000 });
-  await expect(card).toContainText('Nothing was signed or sent. Use a wallet extension (KasWare or Kaspire) for this action.');
+  await expect(card).toContainText('The index keeps no copy of one of those transactions, and this page holds none.', { timeout: 30_000 });
+  // a desktop: the way past it is an extension wallet holding the key
+  await expect(card).toContainText('Nothing was signed or sent. Trying again does not help. An extension wallet (KasWare or Kaspire) holding this key can do this action now');
   await expect(page.getByTestId('signer-overlay')).toBeHidden();
   expect(await mock.submitted(false), 'nothing was sent').toHaveLength(0);
   const asked = (await mock.prevTxStats()).calls;
@@ -483,6 +484,61 @@ test('a previous transaction the index does not keep: the app says so and what t
   await runFlow(page, mock, null, { steps: 1 });
   await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
   expect((await mock.prevTxStats()).calls).toBeGreaterThan(asked);
+});
+
+/** Places a 2-token sell with the key, approving in the frame, and returns its covenant id and txid. */
+async function placeSell(page: Page, mock: Parameters<typeof placedBy>[0]): Promise<{ id: string; txid: string }> {
+  await sellTicket(page);
+  await clickPlace(page);
+  await approveInFrame(page, { title: 'Place order', lines: { 'Locked in orders': '2 KAS' }, orderTitles: ['Sell limit order'] });
+  const placed = await placedBy(mock, await waitSubmitted(page));
+  return { id: placed.views[0].covenant_id as string, txid: placed.txid };
+}
+
+test('a cancel right after the place, while the index has not learned the place yet: the page\'s own copy is given, and the index is not asked', async ({ appPage: page, mock }) => {
+  await fund(mock);
+  // the index answers a transaction the chain accepted not_found for a minute
+  await mock.prevTxLag(60_000);
+  await openMarket(page, mock, { connect: false });
+  await connectKey(page);
+  await expect(page.getByTestId('wallet-address')).toBeVisible();
+  const { id } = await placeSell(page, mock);
+  await gotoOrders(page);
+  await page.getByTestId(`order-cancel-${id}`).click();
+  await approveInFrame(page, { title: 'Cancel order' });
+  await runFlow(page, mock, null, { steps: 1 });
+  await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
+  expect(await mock.prevTxStats(), 'the cancel went with the place this page signed').toMatchObject({ calls: 0, lagMs: 60_000 });
+});
+
+test('a reload between the place and the cancel, and an index that keeps no copy: the copy this browser kept is given', async ({ appPage: page, mock }) => {
+  await fund(mock);
+  await openMarket(page, mock, { connect: false });
+  await connectKey(page);
+  await expect(page.getByTestId('wallet-address')).toBeVisible();
+  const { id, txid } = await placeSell(page, mock);
+  // what this browser keeps is the place, a public transaction: never the key
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kob.prev-txs.v1:')).map((k) => localStorage.getItem(k) ?? ''));
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain(txid);
+  expect(kept[0]).not.toContain(SECRET.slice(0, 16));
+
+  await page.reload();
+  await mock.prevTxs('not_kept');
+  await connectKey(page);
+  await expect(page.getByTestId('wallet-address')).toBeVisible();
+  await gotoOrders(page);
+  await page.getByTestId(`order-cancel-${id}`).click();
+  await approveInFrame(page, { title: 'Cancel order' });
+  await runFlow(page, mock, null, { steps: 1 });
+  await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
+  expect(await mock.prevTxStats(), 'the index was not asked').toMatchObject({ calls: 0, all: 'not_kept' });
+  // the cancel spent the order and its custody: the kept place notes both outputs spent, and stays
+  // only while another of its outputs (such as a token change) may still be spent without a
+  // signature
+  const after = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kob.prev-txs.v1:')).flatMap((k) => JSON.parse(localStorage.getItem(k) ?? '[]') as [string, { outputs: unknown[] }, number[]][]));
+  const place = after.find((e) => e[0] === txid);
+  if (place) expect(place[2].length, 'the outputs the cancel spent').toBeGreaterThanOrEqual(2);
 });
 
 test.describe('the app\'s hints in the signer frame (a phone, 390 px)', () => {
