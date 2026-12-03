@@ -217,8 +217,9 @@ pub enum Missing {
     /// The store tracks no output of it.
     Unknown,
     /// The store tracks an output of it, unspent or spent inside the reorg window, but holds no
-    /// copy. It was created before the store kept transactions, or the record that created it
-    /// did not carry it (an operator import, a replay of an earlier log).
+    /// copy it can serve. It was created before the store kept transactions, the record that
+    /// created it did not carry it (an operator import, a replay of an earlier log), its id did
+    /// not recompute, or its stored row does not decode.
     NotKept,
     /// Every output of it the store tracked is spent, and each spend is final.
     Spent,
@@ -238,9 +239,7 @@ impl Missing {
     pub fn message(self) -> &'static str {
         match self {
             Missing::Unknown => "this index tracks no output of this transaction",
-            Missing::NotKept => {
-                "this index tracks an output of this transaction but does not keep the transaction: it was created before this index kept transactions"
-            }
+            Missing::NotKept => "this index tracks an output of this transaction but keeps no copy of the transaction",
             Missing::Spent => "every output of this transaction that this index tracked is spent",
         }
     }
@@ -281,15 +280,23 @@ fn missing(conn: &Connection, txid: &Hash32) -> DbResult<Missing> {
 pub fn get(conn: &Connection, txid: &Hash32) -> DbResult<Lookup> {
     let row: Option<Vec<u8>> =
         conn.prepare_cached("SELECT tx FROM prev_txs WHERE txid = ?1")?.query_row([&txid.0[..]], |r| r.get(0)).optional()?;
-    match row {
-        Some(b) => Ok(Lookup::Kept(decode(txid, &b)?)),
+    match row.as_deref().map(|b| decode(txid, b)) {
+        Some(Some(p)) => Ok(Lookup::Kept(p)),
+        Some(None) => Ok(Lookup::Missing(Missing::NotKept)),
         None => Ok(Lookup::Missing(missing(conn, txid)?)),
     }
 }
 
-/// A stored row, decoded.
-fn decode(txid: &Hash32, b: &[u8]) -> DbResult<ProofTx> {
-    kcc23::decode_tx(b).map_err(|e| DbError::Invalid(format!("stored transaction {txid}: {e}")))
+/// A stored row, decoded. `None`, with a warning, for a row that does not decode: it is answered
+/// as not kept, so one bad row fails neither its own read nor a batch that names it.
+fn decode(txid: &Hash32, b: &[u8]) -> Option<ProofTx> {
+    match kcc23::decode_tx(b) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            tracing::warn!(%txid, error = %e.0, "a stored previous transaction does not decode: answered as not kept");
+            None
+        }
+    }
 }
 
 /// One id of a batch read.
@@ -311,14 +318,20 @@ pub fn get_many(conn: &Connection, ids: &[Hash32]) -> DbResult<Vec<(Hash32, Batc
     let mut out = Vec::with_capacity(ids.len());
     let mut bytes = 0usize;
     for id in ids.iter().take(MAX_BATCH) {
-        let row: Option<Vec<u8>> =
-            conn.prepare_cached("SELECT tx FROM prev_txs WHERE txid = ?1")?.query_row([&id.0[..]], |r| r.get(0)).optional()?;
+        // Past the answer's size only the row's presence is read, never its bytes.
+        let row: Option<Option<Vec<u8>>> = conn
+            .prepare_cached("SELECT CASE WHEN ?2 THEN NULL ELSE tx END FROM prev_txs WHERE txid = ?1")?
+            .query_row(params![&id.0[..], bytes >= MAX_BATCH_BYTES], |r| r.get(0))
+            .optional()?;
         let item = match row {
-            Some(_) if bytes >= MAX_BATCH_BYTES => BatchItem::Deferred,
-            Some(b) => {
-                bytes += b.len();
-                BatchItem::Kept(decode(id, &b)?)
-            }
+            Some(None) => BatchItem::Deferred,
+            Some(Some(b)) => match decode(id, &b) {
+                Some(p) => {
+                    bytes += b.len();
+                    BatchItem::Kept(p)
+                }
+                None => BatchItem::Missing(Missing::NotKept),
+            },
             None => BatchItem::Missing(missing(conn, id)?),
         };
         out.push((*id, item));

@@ -314,6 +314,53 @@ async fn a_replay_keeps_the_same_transactions() {
     assert_eq!(replayed, live);
 }
 
+/// A logged transaction whose id does not recompute is not kept on a replay, and the replay goes on: the rest of the log is
+/// applied and the others are kept.
+#[tokio::test]
+async fn a_replay_does_not_keep_a_logged_transaction_whose_id_does_not_recompute() {
+    let dir = tempfile::tempdir().unwrap();
+    let (log, _) = kobd::indexer::recordlog::RecordLog::open(dir.path(), 1 << 20, 0).unwrap();
+    let c = full(Ctx::with(Harness::new(conn(), Some(log))));
+    let r = resting(&c, SIDE_ASK, P250).await;
+    let tok = c.w.token_for(Family::Kron, TAKER, 1_000);
+    send(&c, Family::Kron, tok, TAKER, MAKER_A, 300).await;
+    assert_eq!(kept(&c), 2);
+    drop(c);
+    let mut logged = kobd::indexer::recordlog::read_all(dir.path()).unwrap();
+    let mut altered = 0;
+    for t in logged.records.iter_mut().flat_map(|(_, b)| &mut b.blocks).flat_map(|b| &mut b.txs) {
+        if t.txid.0 == r.create.tx.id {
+            t.prev_tx.as_mut().unwrap().lock_time += 1;
+            altered += 1;
+        }
+    }
+    assert_eq!(altered, 1);
+    let before = prev_txs::refused_total();
+    let mut ing = kobd::indexer::ingest::Ingest::new(open_memory("testnet-10").unwrap(), processor(), None).with_config(wide_window());
+    ing.init_cursor(&kobd::indexer::ingest::Cursor { hash: logged.records[0].1.start, daa: 0 }).unwrap();
+    ing.replay(logged.records).unwrap();
+    assert!(prev_txs::refused_total() > before);
+    assert_eq!(ing.conn().query_row("SELECT COUNT(*) FROM orders", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "its record is applied");
+    assert_eq!(ing.conn().query_row("SELECT COUNT(*) FROM prev_txs", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "the other one is kept");
+    assert_eq!(prev_txs::get(ing.conn(), &Hash32(r.create.tx.id)).unwrap(), Lookup::Missing(Missing::NotKept));
+}
+
+/// A stored row that does not decode is answered as not kept, alone and in a batch, and the batch serves the others.
+#[tokio::test]
+async fn a_stored_row_that_does_not_decode_is_answered_as_not_kept() {
+    let c = full(Ctx::new());
+    let r = resting(&c, SIDE_ASK, P250).await;
+    let tok = c.w.token_for(Family::Kron, TAKER, 1_000);
+    let (sent, _, _) = send(&c, Family::Kron, tok, TAKER, MAKER_A, 300).await;
+    let (bad, good) = (Hash32(r.create.tx.id), Hash32(sent.tx.id));
+    let g = c.hs.ingest.lock().unwrap();
+    g.conn().execute("UPDATE prev_txs SET tx = x'ff' WHERE txid = ?1", [&bad.0[..]]).unwrap();
+    assert_eq!(prev_txs::get(g.conn(), &bad).unwrap(), Lookup::Missing(Missing::NotKept));
+    let many = prev_txs::get_many(g.conn(), &[bad, good]).unwrap();
+    assert_eq!(many[0], (bad, prev_txs::BatchItem::Missing(Missing::NotKept)));
+    assert!(matches!(&many[1], (id, prev_txs::BatchItem::Kept(_)) if *id == good));
+}
+
 /// A store of a build that kept no transactions opens with the table empty: the outputs it already tracks are not kept, the
 /// ones created from then on are.
 #[tokio::test]

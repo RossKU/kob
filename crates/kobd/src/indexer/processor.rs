@@ -843,7 +843,8 @@ impl Processor {
     /// Replay path: applies the already extracted records of one logged chain block.
     ///
     /// With `keep_prev_txs`, the transaction a record carries is kept as the live path keeps it,
-    /// when it creates an output the store tracks and its id recomputes.
+    /// when it creates an output the store tracks and its id recomputes. One whose id does not
+    /// recompute is not kept and is counted.
     pub fn apply_records(
         &self,
         conn: &Connection,
@@ -857,7 +858,14 @@ impl Processor {
             self.apply_tx(conn, &ctx, rec, None, delta)?;
             if let Some(full) = rec.prev_tx.as_ref().filter(|_| keep_prev_txs) {
                 if super::prev_txs::creates_tracked(conn, &rec.txid)? {
-                    super::prev_txs::keep(conn, &rec.txid, full, ctx.seq)?;
+                    // As on the live path, one whose id does not recompute is not kept and the
+                    // replay goes on.
+                    match super::prev_txs::check(full, &rec.txid) {
+                        Ok(()) => {
+                            super::prev_txs::keep(conn, &rec.txid, full, ctx.seq)?;
+                        }
+                        Err(e) => super::prev_txs::note_refused(&e),
+                    }
                 }
             }
             delta.relevant_txs += 1;

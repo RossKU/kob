@@ -1322,7 +1322,7 @@ curl -s $API/v1/txs/$TXID
 | `200` | | the index keeps the transaction |
 | `400` | `bad_request` | `txid` is not 32 bytes of hex |
 | `404` | `not_found` | the index tracks no output of the transaction |
-| `404` | `not_kept` | the index tracks an output of it but holds no copy: it was created before this index kept transactions (a store upgraded in place keeps them from its first open on), or it came from an operator import |
+| `404` | `not_kept` | the index tracks an output of it but holds no copy it can serve: it was created before this index kept transactions (a store upgraded in place keeps them from its first open on), it came from an operator import or a replay of a log that did not carry it, its id did not recompute when it was read from the chain, or its stored row does not decode |
 | `404` | `spent` | every output of it the index tracked is spent, and each spend is final (out of the reorg window) |
 
 A `200` is cached for a day (5.7); a `404` never. A lean store (an Executor's) keeps none.
