@@ -14,6 +14,9 @@
 //! - Activity totals, N = 10 with `stale-while-revalidate=10`.
 //! - KAS/USD price (`/v1/price/kas-usd`, opt-in), N = 60.
 //! - Token declarations (the KCC-23 launch proof of a token), N = 60.
+//! - One transaction (`/v1/txs/{txid}`), N = 86400: the fields served under an id are the ones the
+//!   id commits to, so they never change. A reorg can only remove the transaction from the store,
+//!   and that answer is a 404. The batch form is live (N = 1): an id missing now may be kept later.
 //! - Closed candles, N = 3600: a candle query whose `to` is at least an hour in the past, while
 //!   the store is caught up (N = 3 otherwise). No bucket in it can change.
 //! - Never, `no-store`: health, readiness, metrics, the WebSocket, every method other than `GET`
@@ -45,6 +48,9 @@ const CLOSED_AFTER_MS: i64 = 3_600_000;
 
 /// The TTL of a closed candle window.
 const CLOSED_SECS: u32 = 3_600;
+
+/// The TTL of one transaction: a day. Its fields are fixed by its id.
+const TX_SECS: u32 = 86_400;
 
 /// The `Cache-Control` choice for one answer.
 ///
@@ -131,6 +137,7 @@ pub fn policy(method: &Method, path: &str, query: &str, now_ms: i64) -> Policy {
         ["v1", "health" | "metrics" | "ws" | "logo-reports"] | ["v1", "health", "ready"] => Policy::NoStore,
         ["v1", "tokens"] | ["v1", "pairs"] => Policy::Public { secs: 5, stale: 5 },
         ["v1", "tokens", _, "declaration"] => public(60),
+        ["v1", "txs", _] => public(TX_SECS),
         ["v1", "price", "kas-usd"] => public(60),
         ["v1", "stats"] => Policy::Public { secs: 10, stale: 10 },
         ["v1", "stats", _] => public(2),

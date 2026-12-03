@@ -3557,3 +3557,125 @@ fn the_pair_list_body_splits_into_its_flag_and_its_array() {
     assert_eq!(super::rest::split_pairs_body(&page(true)), Some((true, axum::body::Bytes::from_static(b"[]"))));
     assert_eq!(super::rest::split_pairs_body(&page(false)), Some((false, axum::body::Bytes::from_static(b"[]"))));
 }
+
+/// A transaction in the fields its id commits to: one input spending `seed`, one output, `payload`.
+fn proof_tx_of(seed: u8, payload: Vec<u8>) -> (Hash32, kob_protocol::kcc23::ProofTx) {
+    use kob_protocol::kcc23::{ProofInput, ProofOutput, ProofSpk, ProofTx};
+    let p = ProofTx {
+        version: 1,
+        inputs: vec![ProofInput { transaction_id: [seed; 32], index: 0, sequence: 0 }],
+        outputs: vec![ProofOutput {
+            value: 2_000_000,
+            script_public_key: ProofSpk { version: 0, script: vec![0x20, seed, 0xac] },
+            covenant: None,
+        }],
+        lock_time: 7,
+        subnetwork_id: vec![0; 20],
+        gas: 0,
+        payload,
+    };
+    (crate::indexer::kcc23::proof_txid(&p).unwrap(), p)
+}
+
+/// `GET /v1/txs/{txid}`: a kept transaction is the `ProofTx` JSON a client reads with `prevOutput` (the id recomputes), cached
+/// for a day; a missing one is a 404 that says why (no tracked output, created before the store kept transactions, every
+/// output spent and final), never cached; a malformed id is a 400. CORS as every route.
+#[tokio::test]
+async fn one_transaction_is_served_as_the_fields_its_id_commits_to() {
+    let e = env(|c| c.cors_allow_origin = Some("https://kob.example".into()));
+    seed_all(&e.w);
+    let (id, p) = proof_tx_of(1, b"KOB1 payload".to_vec());
+    crate::indexer::prev_txs::keep(&e.w, &id, &p, 9).unwrap();
+    // the custody of order 4 is spent in a block that left the window (the window starts at block 9)
+    e.w.execute("UPDATE token_utxos SET spent_block = 5 WHERE txid = ?1", params![cid(104)]).unwrap();
+    let app = router(e.state.clone());
+
+    let (s, hd, body) = raw(&app, &format!("/v1/txs/{id}"), &[]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(hd.get("cache-control").unwrap(), "public, max-age=86400, s-maxage=86400");
+    assert_eq!(hd.get("access-control-allow-origin").unwrap(), "https://kob.example");
+    let text = String::from_utf8(body).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), serde_json::to_value(&p).unwrap());
+    // what the web signer does with it
+    let out = kob_protocol::prev_tx::prev_output_json(&text, 0).unwrap();
+    assert_eq!((out.transaction_id, out.value, out.script_public_key), (id.0, 2_000_000, vec![0, 0, 0x20, 1, 0xac]));
+    // upper case is the same id
+    assert_eq!(get(&app, &format!("/v1/txs/{}", id.to_hex().to_uppercase())).await.0, StatusCode::OK);
+
+    for (txid, code) in [(h(0x99), "not_found"), (h(101), "not_kept"), (h(104), "spent")] {
+        let (s, hd, v) = get_from(&app, &format!("/v1/txs/{txid}"), "127.0.0.1", &[]).await;
+        assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some(code)), "{txid}");
+        assert!(v["error"]["message"].as_str().is_some_and(|m| !m.is_empty()));
+        assert_eq!(hd.get("cache-control").unwrap(), "no-store");
+    }
+    let (s, v) = get(&app, "/v1/txs/zz").await;
+    assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+}
+
+/// `GET /v1/txs?ids=`: up to 64 distinct ids in one answer, the kept ones under `txs` and the others under `missing` with
+/// their reason; duplicates count once; 65 ids, none, or a malformed one are a 400. Past the answer's size a kept one is
+/// `deferred`. The batch costs what a scanning read does in the rate limit.
+#[tokio::test]
+async fn a_batch_of_transactions_is_bounded() {
+    use crate::indexer::prev_txs::{keep, MAX_BATCH, MAX_BATCH_BYTES};
+    let e = env(|_| {});
+    seed_all(&e.w);
+    let (a, pa) = proof_tx_of(1, vec![]);
+    let (b, pb) = proof_tx_of(2, vec![0xab; 100]);
+    keep(&e.w, &a, &pa, 9).unwrap();
+    keep(&e.w, &b, &pb, 9).unwrap();
+    let app = router(e.state.clone());
+    let (s, hd, body) = raw(&app, &format!("/v1/txs?ids={a},{},{},{}", h(0x99), h(101), b.to_hex().to_uppercase()), &[]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(hd.get("cache-control").unwrap(), "public, max-age=1, s-maxage=1", "an id missing now may be kept later");
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["txs"][a.to_hex()], serde_json::to_value(&pa).unwrap());
+    assert_eq!(v["txs"][b.to_hex()], serde_json::to_value(&pb).unwrap());
+    assert_eq!(v["missing"][h(0x99)]["code"], "not_found");
+    assert_eq!(v["missing"][h(101)]["code"], "not_kept");
+    assert_eq!((v["txs"].as_object().unwrap().len(), v["missing"].as_object().unwrap().len()), (2, 2));
+    // each served transaction reads as the client reads it
+    let back = serde_json::to_string(&v["txs"][b.to_hex()]).unwrap();
+    assert_eq!(kob_protocol::prev_tx::prev_output_json(&back, 0).unwrap().transaction_id, b.0);
+
+    // 64 distinct ids (with a duplicate) are one answer; 65 are refused
+    let many: Vec<String> = (0..MAX_BATCH as u32)
+        .map(|i| hex::encode(&[(i % 251) as u8; 31].iter().copied().chain([(i / 251) as u8]).collect::<Vec<_>>()))
+        .collect();
+    let (s, v) = get(&app, &format!("/v1/txs?ids={},{}", many.join(","), many[0])).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["missing"].as_object().unwrap().len(), MAX_BATCH);
+    let (s, v) = get(&app, &format!("/v1/txs?ids={},{}", many.join(","), h(0x98))).await;
+    assert_eq!((s, v["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+    for q in ["/v1/txs", "/v1/txs?ids=", "/v1/txs?ids=zz", "/v1/txs?ids=,"] {
+        assert_eq!(get(&app, q).await.0, StatusCode::BAD_REQUEST, "{q}");
+    }
+
+    // past the answer's size the rest are deferred, the first is always served
+    let (c1, p1) = proof_tx_of(3, vec![1; MAX_BATCH_BYTES]);
+    let (c2, p2) = proof_tx_of(4, vec![2; 10]);
+    keep(&e.w, &c1, &p1, 9).unwrap();
+    keep(&e.w, &c2, &p2, 9).unwrap();
+    let (s, v) = get(&app, &format!("/v1/txs?ids={c1},{c2}")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["txs"].as_object().unwrap().keys().cloned().collect::<Vec<_>>(), [c1.to_hex()]);
+    assert_eq!(v["missing"][c2.to_hex()]["code"], "deferred");
+    assert_eq!(get(&app, &format!("/v1/txs?ids={c2}")).await.1["txs"][c2.to_hex()], serde_json::to_value(&p2).unwrap());
+
+    // a batch is a scanning read in the rate limit, one transaction a light one
+    assert_eq!((route_cost("/v1/txs", 5), route_cost("/v1/txs/", 5), route_cost(&format!("/v1/txs/{a}"), 5)), (5, 5, 1));
+}
+
+/// `/v1/health` counts the kept transactions and their bytes; `/v1/metrics` has them as gauges.
+#[tokio::test]
+async fn health_counts_the_kept_transactions() {
+    let e = env(|c| c.metrics = true);
+    let (a, pa) = proof_tx_of(1, vec![5; 40]);
+    let n = crate::indexer::prev_txs::keep(&e.w, &a, &pa, 9).unwrap();
+    let app = router(e.state.clone());
+    let (_, v) = get(&app, "/v1/health").await;
+    assert_eq!((v["counters"]["prev_txs"].as_i64(), v["counters"]["prev_tx_bytes"].as_i64()), (Some(1), Some(n as i64)));
+    let (_, _, body) = raw(&app, "/v1/metrics", &[]).await;
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.contains("\nkob_indexer_prev_txs 1\n") && text.contains(&format!("\nkob_indexer_prev_tx_bytes {n}\n")), "{text}");
+}

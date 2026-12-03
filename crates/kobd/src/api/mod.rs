@@ -305,6 +305,8 @@ pub(crate) fn build(state: ApiState, limiter: Option<RateLimiter>) -> (Router, A
         .route("/v1/strays", get(rest::strays))
         .route("/v1/token-events", get(rest::token_events))
         .route("/v1/token-utxos", get(rest::token_utxos))
+        .route("/v1/txs", get(rest::txs))
+        .route("/v1/txs/{txid}", get(rest::tx))
         .route("/v1/creator-locks", get(rest::creator_locks))
         .route("/v1/trades/{token}", get(rest::trades))
         .route("/v1/candles/{token}", get(rest::candles))
@@ -390,7 +392,8 @@ impl tower_http::compression::predicate::Predicate for JsonAboveMin {
 ///
 /// The queries that scan cost `heavy` tokens, and everything else costs one. The scanning routes
 /// are the candles, quotes, stats, depth, trades, books, token UTXOs, strays, pairs, fills, token
-/// events and the order list. One order and its events are a light read by id.
+/// events, the order list and a batch of transactions (up to 64 reads by id). One order and its
+/// events, and one transaction, are a light read by id.
 fn route_cost(path: &str, heavy: u32) -> u32 {
     const HEAVY: [&str; 12] = [
         "/v1/candles/",
@@ -406,7 +409,8 @@ fn route_cost(path: &str, heavy: u32) -> u32 {
         "/v1/fills",
         "/v1/token-events",
     ];
-    if path.trim_end_matches('/') == "/v1/orders" || HEAVY.iter().any(|p| path.starts_with(p)) {
+    let exact = path.trim_end_matches('/');
+    if exact == "/v1/orders" || exact == "/v1/txs" || HEAVY.iter().any(|p| path.starts_with(p)) {
         heavy.max(1)
     } else {
         1

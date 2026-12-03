@@ -3714,6 +3714,10 @@ pub struct Counters {
     pub fills_total: i64,
     pub last_block_seq: i64,
     pub last_block_daa: i64,
+    /// The previous transactions the store keeps (`super::prev_txs`).
+    pub prev_txs: i64,
+    /// The bytes of their encoding.
+    pub prev_tx_bytes: i64,
 }
 
 fn count(conn: &Connection, sql: &str) -> DbResult<i64> {
@@ -3781,6 +3785,8 @@ pub fn counters(conn: &Connection) -> DbResult<Counters> {
             fills_total: get("fills"),
             last_block_seq,
             last_block_daa,
+            prev_txs: get("prev_txs"),
+            prev_tx_bytes: get("prev_tx_bytes"),
         });
     }
     counted(conn, last_block_seq, last_block_daa)
@@ -3794,6 +3800,7 @@ pub fn counted(conn: &Connection, last_block_seq: i64, last_block_daa: i64) -> D
         let (s, n) = r?;
         by_status.insert(s, n);
     }
+    let prev = conn.prepare_cached("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'prev_txs'")?.exists([])?;
     Ok(Counters {
         orders_total: count(conn, "SELECT COUNT(*) FROM orders")?,
         orders_listed: count(conn, "SELECT COUNT(*) FROM orders WHERE listed = 1")?,
@@ -3802,6 +3809,9 @@ pub fn counted(conn: &Connection, last_block_seq: i64, last_block_daa: i64) -> D
         fills_total: count(conn, "SELECT COUNT(*) FROM order_events WHERE kind = 'fill'")?,
         last_block_seq,
         last_block_daa,
+        // A store no writer of this build has opened has no table yet.
+        prev_txs: if prev { count(conn, "SELECT COUNT(*) FROM prev_txs")? } else { 0 },
+        prev_tx_bytes: if prev { count(conn, "SELECT COALESCE(SUM(length(tx)), 0) FROM prev_txs")? } else { 0 },
     })
 }
 

@@ -321,7 +321,18 @@ pub async fn metrics(State(app): State<Arc<App>>) -> ApiResult {
          # TYPE kob_open_node_connections gauge\nkob_open_node_connections {}\n",
         crate::rpc::idle::open_connections_total()
     );
-    let text = snap.metrics_text() + &snap.executor_metrics + &read_budget_metrics(&app) + &open;
+    // The store's kept transactions, from the counters `/v1/health` serves.
+    let (counters, _) = health_counters(&app, snap.lean).await;
+    let kept = counters.map_or(String::new(), |c| {
+        format!(
+            "# HELP kob_indexer_prev_txs Transactions kept for the outputs the store tracks.\n\
+             # TYPE kob_indexer_prev_txs gauge\nkob_indexer_prev_txs {}\n\
+             # HELP kob_indexer_prev_tx_bytes Bytes of the kept transactions.\n\
+             # TYPE kob_indexer_prev_tx_bytes gauge\nkob_indexer_prev_tx_bytes {}\n",
+            c.prev_txs, c.prev_tx_bytes
+        )
+    });
+    let text = snap.metrics_text() + &snap.executor_metrics + &read_budget_metrics(&app) + &open + &kept;
     Ok(([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], text).into_response())
 }
 
@@ -398,6 +409,62 @@ pub async fn token_declaration(State(app): State<Arc<App>>, Path(id): Path<Strin
         }
         None => Err(ApiError::not_found("no KCC-23 declaration for this covenant id")),
     }
+}
+
+/// `GET /v1/txs/{txid}`: the transaction that created an output this index tracks, in the fields its
+/// version 1 id commits to with its whole payload (`kob_protocol::kcc23::ProofTx` JSON, what kob-wasm
+/// `prevOutput` reads). The client recomputes the id from it, so nothing in it rests on this index's
+/// word. A 404 names why there is none: `not_found` (no tracked output of it), `not_kept` (created
+/// before this index kept transactions) or `spent` (every tracked output of it spent and final).
+pub async fn tx(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    use crate::indexer::prev_txs::{self, Lookup};
+    let id = parse_hash("txid", &id)?;
+    match app.state.pool.with_light(move |c| prev_txs::get(c, &id)).await? {
+        Lookup::Kept(p) => json_ok(p),
+        Lookup::Missing(m) => Err(ApiError::new(StatusCode::NOT_FOUND, m.code(), m.message())),
+    }
+}
+
+/// `GET /v1/txs?ids=<txid>,<txid>,...`: [`tx`] for up to 64 distinct ids
+/// (`prev_txs::MAX_BATCH`) in one answer: `{"txs": {<txid>: ProofTx}, "missing": {<txid>: {"code",
+/// "message"}}}`, keyed by the lower-case id. Once the transactions returned hold
+/// `prev_txs::MAX_BATCH_BYTES` of stored bytes, a further kept one is `missing` with the code
+/// `deferred`: ask for it again.
+pub async fn txs(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
+    use crate::indexer::prev_txs::{self, BatchItem, MAX_BATCH};
+    let raw = q.get("ids").ok_or_else(|| ApiError::bad_request("ids is required"))?;
+    let mut ids: Vec<Hash32> = Vec::new();
+    for s in raw.split(',') {
+        let id = parse_hash("each id", s)?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+        if ids.len() > MAX_BATCH {
+            return Err(ApiError::bad_request(format!("at most {MAX_BATCH} ids")));
+        }
+    }
+    let items = app.state.pool.with_light(move |c| prev_txs::get_many(c, &ids)).await?;
+    let mut txs = serde_json::Map::new();
+    let mut missing = serde_json::Map::new();
+    for (id, item) in items {
+        let key = id.to_hex();
+        match item {
+            BatchItem::Kept(p) => {
+                txs.insert(
+                    key,
+                    serde_json::to_value(p)
+                        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error"))?,
+                );
+            }
+            BatchItem::Missing(m) => {
+                missing.insert(key, json!({"code": m.code(), "message": m.message()}));
+            }
+            BatchItem::Deferred => {
+                missing.insert(key, json!({"code": "deferred", "message": "past this answer's size: ask for it again"}));
+            }
+        }
+    }
+    json_ok(json!({"txs": txs, "missing": missing}))
 }
 
 /// `GET /v1/creator-locks?key=`: the tokens whose KCC-23 declaration locks a share for `key` (an
