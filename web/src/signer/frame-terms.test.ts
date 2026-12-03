@@ -11,7 +11,7 @@ import type { BuiltTx, OrderState } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
 import { golden, goldenRequest, MAKER } from '../testing/chain-fixtures';
 import { summarize } from './summary';
-import { REFUND_TIP_CAP } from './terms';
+import { KEEPER_TIP_CAP, REFUND_TIP_CAP } from './terms';
 import { TOPUP_TIP_MAX } from '../kob/orders/delivery';
 
 const kob = loadKobNode();
@@ -86,6 +86,25 @@ describe('the refund tip is capped on every kind the web places', () => {
   it("an if-done entry's committed exit", () => {
     expectCapped(withExit('create.ifdBid', { refundTip: over }));
   });
+});
+
+describe('the keeper tip is capped on every kind that has a trigger', () => {
+  const KEEPER_REFUSAL = /^An order has a keeper tip of .* KAS, above the 0.5 KAS this signer signs./;
+  const over = (KEEPER_TIP_CAP + 1n).toString();
+  const at = KEEPER_TIP_CAP.toString();
+  const kinds = [
+    'create.condAsk', 'create.condBid', 'create.ifdBid', 'create.ifdBid.stopEntry', 'create.ifdAsk',
+    'kron.create.condAsk', 'kron.create.condBid', 'kron.create.ifdBid', 'kron.create.ifdAsk',
+    'pair.create.condAsk', 'pair.create.condBid', 'pair.create.ifdBid', 'pair.create.ifdAsk',
+  ];
+  for (const name of kinds) {
+    it(`${name}: refused above the cap, signed at it`, () => {
+      const s = frame(built(name, (r) => Object.assign(r.order.state, { keeperTip: over })));
+      expect(s.problemCodes).toEqual(['frame-terms']);
+      expect(s.lines.find((l) => l.label === REFUSED)!.value).toMatch(KEEPER_REFUSAL);
+      expect(frame(built(name, (r) => Object.assign(r.order.state, { keeperTip: at }))).problems).toBe(0);
+    });
+  }
 });
 
 describe('the other tips a third party may take', () => {

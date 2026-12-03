@@ -92,6 +92,7 @@ export default {
   'signer.order.refundOpen': 'Refund by anyone',
   'signer.order.refundOpenValue': 'from the expiry above, keeping up to {tip}. This signer cannot check the time: if that expiry has passed, anyone may refund the order as soon as it is on chain.',
   'signer.terms.refundTipCap': 'An order has a refund tip of {tip}, above the {cap} this signer signs. Anyone may refund an order once its expiry has passed and keep up to its refund tip, and this signer cannot check that the expiry is still ahead.',
+  'signer.terms.keeperTipCap': 'An order has a keeper tip of {tip}, above the {cap} this signer signs. Whoever arms or moves the trigger of an order keeps its keeper tip each time, and this signer cannot check that the trigger is not met already. Set a lower keeper tip, or use a wallet extension (KasWare or Kaspire).',
   'signer.net.pricePer': '{price} KAS per {unit}',
   'signer.net.orderTerms': '{id} (the id is the app\'s word): {terms}',
   'signer.info': 'Note',

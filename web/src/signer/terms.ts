@@ -12,8 +12,9 @@
 // Other fields that let someone else than the maker take value out of an order:
 // - `topupTip` and `exitTopupTip` are capped by the protocol (`TOPUP_TIP_MAX`) at placement, and
 //   an amend keeps them.
-// - `keeperTip` is a field of the ticket with no upper bound, so no cap here can tell an attack
-//   from the user's choice. The frame shows it as its own row.
+// - `keeperTip` is kept by whoever arms or moves an order's trigger, each time, out of what the
+//   order holds. The frame cannot check that a trigger is not met already, so it caps the tip too.
+//   The ticket lets the user type one, so a larger tip the user wants needs a wallet extension.
 // - `tip` is part of the fill price, and the all-in price row shows it.
 import type { SigningSummary } from '../kob/decode';
 import type { OrderDescription } from '../kob/order-facts';
@@ -31,6 +32,16 @@ import { t } from '../i18n';
  */
 export const REFUND_TIP_CAP = 50_000_000n;
 
+/**
+ * The largest keeper tip the frame signs on an order, 0.5 KAS. It bounds what a keeper may keep
+ * each time it arms or moves a trigger that the frame cannot check.
+ *
+ * The web planners default to the token program's keeper tip (the same tables, twice the measured
+ * update fee): at most 0.047 KAS, a pair order of two KCC20KaspaCom_0_2_5 tokens. The cap is about
+ * ten times that.
+ */
+export const KEEPER_TIP_CAP = 50_000_000n;
+
 /** The orders of a description: the order and an if-done entry's committed exit. */
 function withExit(d: OrderDescription): OrderDescription[] {
   return d.entry?.exit ? [d, d.entry.exit] : [d];
@@ -38,12 +49,14 @@ function withExit(d: OrderDescription): OrderDescription[] {
 
 /**
  * Why the frame refuses the terms of an order the transaction creates or continues, or null. A
- * refund tip above `REFUND_TIP_CAP` is refused.
+ * refund tip above `REFUND_TIP_CAP` and a keeper tip above `KEEPER_TIP_CAP` are refused.
  */
 export function termsOverCap(s: SigningSummary): string | null {
   for (const o of s.orders) {
     for (const d of withExit(o.description)) {
       if (d.refundTip > REFUND_TIP_CAP) return t('signer.terms.refundTipCap', { tip: `${formatKas(d.refundTip)} KAS`, cap: `${formatKas(REFUND_TIP_CAP)} KAS` });
+      const keeper = [d.trigger?.keeperTip ?? 0n, d.entry?.keeperTip ?? 0n].reduce((a, b) => (a > b ? a : b));
+      if (keeper > KEEPER_TIP_CAP) return t('signer.terms.keeperTipCap', { tip: `${formatKas(keeper)} KAS`, cap: `${formatKas(KEEPER_TIP_CAP)} KAS` });
     }
   }
   return null;
