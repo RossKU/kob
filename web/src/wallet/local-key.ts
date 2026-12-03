@@ -10,6 +10,7 @@ import type { RegistryRow } from '../signer/table';
 import { toSigner, parseSignerMessage, type AppToSigner, type GenesisClaim, type RejectReason, type SignerCap, type SignerNote, type TokenHint, type LockHint } from '../signer/protocol';
 import { SIGN_TIMEOUT_MS } from './sigs';
 import { WalletError, type SignOptions, type SigningSession, type WalletAdapter, type WalletInfo } from './types';
+import type { PrevTxSource } from './prev-txs';
 
 /** The wallet label shown for the private-key signer. */
 export const LOCAL_KEY_LABEL = 'Private key';
@@ -266,7 +267,7 @@ export class SignerHost {
    * preparation `prep` it spends, and to sign both once the user approves there. Resolves with the
    * signatures of each.
    */
-  signChain(prep: BuiltTx, built: BuiltTx, tokens: TokenHint[], timeoutMs = SIGN_TIMEOUT_MS, genesis?: GenesisClaim): Promise<{ prep: InputSignature[]; built: InputSignature[] }> {
+  signChain(prep: BuiltTx, built: BuiltTx, tokens: TokenHint[], timeoutMs = SIGN_TIMEOUT_MS, genesis?: GenesisClaim, prevTxs?: PrevTxs): Promise<{ prep: InputSignature[]; built: InputSignature[] }> {
     if (!this.pub) return Promise.reject(new WalletError('other', 'The private key signer holds no key: connect again.'));
     if (this.waiting || this.opening) return Promise.reject(new WalletError('other', 'The private key signer is busy with another request.'));
     const id = `r${Date.now().toString(36)}${(++this.seq).toString(36)}`;
@@ -280,7 +281,7 @@ export class SignerHost {
         resolve: (sigs, prepSigs) => (prepSigs ? resolve({ prep: prepSigs, built: sigs }) : reject(new WalletError('no-signature', 'The private key signer did not sign the preparation.'))),
       };
       this.events.onRequest?.(true);
-      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(), prep, ...(genesis ? { genesis } : {}) }));
+      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(), prep, ...(genesis ? { genesis } : {}), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
     });
   }
 
@@ -324,14 +325,20 @@ export class SignerHost {
   }
 
   /**
-   * The waiting request planned again. The frame shows it in its place when its own check lets it
-   * (signer/core.ts). Nothing happens while none waits.
+   * The waiting request planned again, with the previous transactions of its unsigned inputs. The
+   * frame shows it in its place when its own check lets it (signer/core.ts). Nothing happens while
+   * none waits, or while a request other than `forId` waits.
    */
-  update(built: BuiltTx, tokens: TokenHint[]): void {
+  update(built: BuiltTx, tokens: TokenHint[], prevTxs?: PrevTxs, forId?: string): void {
     const w = this.waiting;
-    if (!w) return;
+    if (!w || (forId !== undefined && w.id !== forId)) return;
     w.shown.set(built.tx.id, built);
-    this.post(toSigner({ type: 'update', id: w.id, built, tokens, ...this.table() }));
+    this.post(toSigner({ type: 'update', id: w.id, built, tokens, ...this.table(), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
+  }
+
+  /** The id of the request waiting for the user, or null. */
+  waitingId(): string | null {
+    return this.waiting?.id ?? null;
   }
 
   /** The node's DAA score now, for the times the frame says. Display only. */
@@ -383,6 +390,12 @@ export interface LocalKeyDeps {
    * Without it every registry label is shown as unverified.
    */
   registryTable?: () => RegistryRow[];
+  /**
+   * The page's previous transactions (wallet/prev-txs.ts). Before the frame is asked, every input
+   * it is not asked to sign gets the transaction that created it from here, and a transaction the
+   * frame signed is held here. Without it the frame is given none, and it refuses such an input.
+   */
+  prevTxs?: PrevTxSource;
 }
 
 /** The `WalletAdapter` over the signer frame (id `local-key`). */
@@ -419,7 +432,10 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       if (!host) throw new WalletError('other', 'No private key is loaded.');
       if ([...prep.sign, ...built.sign].some((s) => s.pubkey !== pubkey)) throw new WalletError('other', 'This transaction asks for a signature of another key.');
       host.registryTable = deps.registryTable?.();
-      const sigs = await host.signChain(prep, built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.genesisClaim);
+      // The genesis spends the preparation's output 0, which no index holds yet.
+      deps.prevTxs?.remember(prep.tx);
+      const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));
+      const sigs = await host.signChain(prep, built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.genesisClaim, prevTxs);
       // One signature per request, in each request's order. Anything else is not an answer to this
       // request.
       for (const [b, got] of [[prep, sigs.prep], [built, sigs.built]] as const) {
@@ -427,6 +443,7 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
           throw new WalletError('no-signature', 'The private key signer answered with other signatures than requested.');
         }
       }
+      deps.prevTxs?.remember(built.tx);
       return [sigs.prep, sigs.built];
     },
     canOpenSession: () => deps.host()?.supports('merge-session') === true,
@@ -449,11 +466,30 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       // it.
       if (opts.clockDaa !== undefined) host.clock(opts.clockDaa);
       host.registryTable = deps.registryTable?.();
-      const pending = host.sign(built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.retime === true, opts.signerNotes, opts.session, opts.locks, opts.prevTxs);
-      opts.live?.attach({ replace: (b) => host.update(b, deps.tokenHints?.(b) ?? []), clock: (daa) => host.clock(daa) });
+      // Collected before the frame is asked, so that the app says what is missing and the frame
+      // never opens for it.
+      const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));
+      const pending = host.sign(built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.retime === true, opts.signerNotes, opts.session, opts.locks, prevTxs);
+      const id = host.waitingId() ?? undefined;
+      // A replacement goes to the frame with its own previous transactions, and only the newest
+      // one. One whose transactions cannot be had is not sent: the frame keeps what it shows.
+      let newest = 0;
+      const replace = (b: BuiltTx) => {
+        const n = ++newest;
+        const tokens = deps.tokenHints?.(b) ?? [];
+        if (!deps.prevTxs) return host.update(b, tokens, undefined, id);
+        deps.prevTxs.collect(b).then(
+          (p) => {
+            if (n === newest) host.update(b, tokens, p, id);
+          },
+          () => undefined,
+        );
+      };
+      opts.live?.attach({ replace, clock: (daa) => host.clock(daa) });
       const sigs = await pending;
       // The transaction signed: the request, or the update of it that the frame showed last.
       const signed = host.signedTx() ?? built;
+      deps.prevTxs?.remember(signed.tx);
       if (opts.live) opts.live.signed = signed;
       else if (signed !== built) throw new WalletError('no-signature', 'The private key signer signed another transaction than requested.');
       // One signature per request, in the request's order. Anything else is not an answer to this

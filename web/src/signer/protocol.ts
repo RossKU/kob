@@ -242,6 +242,8 @@ const REASONS: readonly RejectReason[] = ['user', 'invalid', 'no-key', 'busy', '
  */
 const MAX_IO = 512;
 const MAX_JSON = 2_000_000;
+/** The most JSON characters the previous transactions of one message take. */
+export const MAX_PREV_TXS_JSON = MAX_JSON;
 /** The most tokens of a registry table. */
 const MAX_TABLE = 4096;
 

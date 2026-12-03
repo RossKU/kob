@@ -39,7 +39,7 @@ export interface Failure {
 // `genesis-pending` is a creation whose preparation went out and whose genesis did not. It is never
 // signed again here, and the Create token page sends the saved genesis (wallet/create.ts
 // `resumeCreation`).
-const REPLAN_CODES = new Set(['orphan', 'double-spend', 'fee', 'script', 'invalid', 'validation', 'network-mismatch', 'account-changed', 'inputs-changed', 'inputs-unconfirmed', 'clock-moved', 'genesis-pending']);
+const REPLAN_CODES = new Set(['orphan', 'double-spend', 'fee', 'script', 'invalid', 'validation', 'network-mismatch', 'account-changed', 'inputs-changed', 'inputs-unconfirmed', 'clock-moved', 'genesis-pending', 'prev-tx-spent']);
 
 /** Classifies whatever `signAndSubmit` threw. Never throws. */
 export function classifyFailure(e: unknown): Failure {
