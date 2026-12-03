@@ -1052,3 +1052,27 @@ CREATE TRIGGER IF NOT EXISTS book_live_flag_delete AFTER DELETE ON order_flags B
     UPDATE book_live SET ok = NULL, open = 1 WHERE order_id = (SELECT id FROM orders WHERE covenant_id = OLD.covenant_id);
     UPDATE pair_live SET ok = NULL, open = 1 WHERE order_id = (SELECT id FROM orders WHERE covenant_id = OLD.covenant_id);
 END;
+
+-- Previous transactions (`prev_txs.rs`): the transaction that created an output the store tracks (an order UTXO, a custody,
+-- bought-custody or stray of an order, a token holding), in the fields its version 1 id commits to with its whole payload, in the
+-- record-log encoding (`kcc23::encode_tx`). A client recomputes the id from them and reads the output (`kob_protocol::prev_tx`), so
+-- the store can withhold a transaction but never misstate one. Written when the creating transaction is applied and its id
+-- recomputes, stamped with that block (reverted with it); deleted once no output it created is unspent and every spend of them is
+-- final (`prev_txs::prune`). A lean store keeps none. Created in place; a store that had no table keeps the transactions of the
+-- outputs created from then on (`meta.prev_txs_since_daa`).
+CREATE TABLE IF NOT EXISTS prev_txs (
+    txid          BLOB PRIMARY KEY,
+    tx            BLOB NOT NULL,
+    created_block INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prev_txs_created ON prev_txs (created_block);
+-- `prev_txs` and `prev_tx_bytes` (`GET /v1/health` counters): the transactions kept and the bytes of their encoding. Counted
+-- once for a store without them (`db::backfill_prev_tx_counters`).
+CREATE TRIGGER IF NOT EXISTS counters_prev_txs_insert AFTER INSERT ON prev_txs BEGIN
+    INSERT INTO counters (name, n) VALUES ('prev_txs', 1) ON CONFLICT (name) DO UPDATE SET n = n + 1;
+    INSERT INTO counters (name, n) VALUES ('prev_tx_bytes', length(NEW.tx)) ON CONFLICT (name) DO UPDATE SET n = n + excluded.n;
+END;
+CREATE TRIGGER IF NOT EXISTS counters_prev_txs_delete AFTER DELETE ON prev_txs BEGIN
+    UPDATE counters SET n = n - 1 WHERE name = 'prev_txs';
+    UPDATE counters SET n = n - length(OLD.tx) WHERE name = 'prev_tx_bytes';
+END;

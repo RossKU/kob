@@ -285,15 +285,29 @@ pub fn proof_txid(t: &ProofTx) -> Option<Hash32> {
 /// The fields a `High` answer lacks are taken as the standard ones (see the module docs). The
 /// result is `None` when the fields do not hash to the id the node reported.
 pub fn proof_tx(tx: &Tx) -> Option<ProofTx> {
+    let p = proof_fields(tx, true)?;
+    (proof_txid(&p) == Some(tx.verbose_data.transaction_id)).then_some(p)
+}
+
+/// The fields of `tx` that its version 1 id commits to, as the node reported them.
+///
+/// With `standard`, a field a `High` answer lacks (the version, the lock time, the subnetwork,
+/// the gas, an input sequence) is taken as the standard one. Without it, a missing field gives
+/// `None`. `None` too for an output whose script public key has no version. The id is not
+/// checked here.
+pub fn proof_fields(tx: &Tx, standard: bool) -> Option<ProofTx> {
+    let or_standard = |v: Option<u64>| if standard { Some(v.unwrap_or(0)) } else { v };
     let inputs = tx
         .inputs
         .iter()
-        .map(|i| ProofInput {
-            transaction_id: i.previous_outpoint.transaction_id.0,
-            index: i.previous_outpoint.index,
-            sequence: i.sequence.unwrap_or(0),
+        .map(|i| {
+            Some(ProofInput {
+                transaction_id: i.previous_outpoint.transaction_id.0,
+                index: i.previous_outpoint.index,
+                sequence: or_standard(i.sequence)?,
+            })
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()?;
     let outputs = tx
         .outputs
         .iter()
@@ -309,16 +323,20 @@ pub fn proof_tx(tx: &Tx) -> Option<ProofTx> {
             Some(ProofOutput { value: o.value, script_public_key: ProofSpk { version, script: spk[2..].to_vec() }, covenant })
         })
         .collect::<Option<Vec<_>>>()?;
-    let p = ProofTx {
-        version: tx.version.unwrap_or(1),
+    let subnetwork_id = match &tx.subnetwork_id {
+        Some(s) => s.0.clone(),
+        None if standard => NATIVE_SUBNETWORK.to_vec(),
+        None => return None,
+    };
+    Some(ProofTx {
+        version: if standard { tx.version.unwrap_or(1) } else { tx.version? },
         inputs,
         outputs,
-        lock_time: tx.lock_time.unwrap_or(0),
-        subnetwork_id: tx.subnetwork_id.as_ref().map(|s| s.0.clone()).unwrap_or_else(|| NATIVE_SUBNETWORK.to_vec()),
-        gas: tx.gas.unwrap_or(0),
+        lock_time: or_standard(tx.lock_time)?,
+        subnetwork_id,
+        gas: or_standard(tx.gas)?,
         payload: tx.payload.0.clone(),
-    };
-    (proof_txid(&p) == Some(tx.verbose_data.transaction_id)).then_some(p)
+    })
 }
 
 /// Whether the payload of a transaction of this version is a declaration a reader accepts.

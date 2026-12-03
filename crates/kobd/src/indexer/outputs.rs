@@ -115,6 +115,7 @@ mod tests {
             payer: None,
             in_value: None,
             lane: None,
+            prev_tx: None,
         }
     }
 

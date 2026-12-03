@@ -813,6 +813,8 @@ struct MockState {
     contradict: bool,
     /// An older node without `getVirtualChainFromBlockV2`: it closes the connection on it.
     no_vspc_v2: bool,
+    /// The follower asks at `Full` verbosity (`set_full_windows`).
+    full_windows: bool,
     /// `getVirtualChainFromBlockV2` answers "RPC method not found".
     vspc_v2_not_found: bool,
     /// The header time of new blocks: `(DAA score, its time in Unix ms, ms per DAA)`. `None`: the
@@ -867,6 +869,7 @@ impl MockNode {
                 ids_calls: 0,
                 contradict: false,
                 no_vspc_v2: false,
+                full_windows: false,
                 vspc_v2_not_found: false,
                 block_clock: None,
             }),
@@ -980,6 +983,12 @@ impl MockNode {
     /// Sets what `getServerInfo` reports as `isSynced`.
     pub fn set_synced(&self, on: bool) {
         self.with(|s| s.synced = on)
+    }
+
+    /// The follower asks this node at `Full` verbosity, as a production follower asks its chain
+    /// authority, without the chain proofs.
+    pub fn set_full_windows(&self, on: bool) {
+        self.with(|s| s.full_windows = on)
     }
 
     /// While on, the node answers `getVirtualChainFromBlockV2` as an older node does: it closes
@@ -1248,6 +1257,13 @@ impl ChainSource for MockNode {
         // Blocks stamped by `set_block_clock` are on the real clock.
         self.with(|s| s.block_clock.is_none().then_some(MOCK_CLOCK_MS))
     }
+    fn authority_verbosity(&self) -> Verbosity {
+        if self.with(|s| s.full_windows) {
+            Verbosity::Full
+        } else {
+            Verbosity::High
+        }
+    }
     async fn vspc_v2(&self, req: VspcRequest) -> Result<RawVspcResponse, RpcError> {
         let full = match req.data_verbosity_level {
             Verbosity::High => false,
@@ -1487,6 +1503,7 @@ pub fn snapshot(conn: &Connection) -> String {
     );
     dump("SELECT txid, tx, created_block, daa FROM kcc23_candidates ORDER BY txid", 4, &mut out, "kcc23_candidate", &[2]);
     dump("SELECT txid, tx FROM kcc23_txs ORDER BY txid", 2, &mut out, "kcc23_tx", &[]);
+    dump("SELECT txid, tx, created_block FROM prev_txs ORDER BY txid", 3, &mut out, "prev_tx", &[2]);
     dump(
         "SELECT lock_key, genesis_block, covenant_id FROM kcc23_locks ORDER BY lock_key, covenant_id",
         3,
@@ -1864,6 +1881,9 @@ impl Harness {
 }
 
 /// Snapshot of a database that applied `chain` (blocks after the anchor) in one go, from scratch.
+///
+/// The transactions are read as a follower of a [`MockNode`] at `High` verbosity reads them: without
+/// version and lock time, so no transaction is kept whole (`indexer::prev_txs`).
 pub fn fresh_snapshot(chain: &[MBlock]) -> String {
     let conn = crate::indexer::db::open_memory("testnet-10").unwrap();
     let mut ing = Ingest::new(conn, processor(), None).with_config(wide_window());
@@ -1880,7 +1900,7 @@ pub fn fresh_snapshot(chain: &[MBlock]) -> String {
                 timestamp: 1_790_000_000_000u64 + b.daa * 100,
                 ..ChainBlockHeader::default()
             },
-            txs: b.txs.clone(),
+            txs: b.txs.iter().cloned().map(|t| Tx { version: None, lock_time: None, ..t }).collect(),
         })
         .collect();
     ing.apply_batch(anchor, &VspcBatch { removed: vec![], added, wire_bytes: 0 }).unwrap();

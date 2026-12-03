@@ -115,6 +115,16 @@ pub struct IngestConfig {
     pub archive: Option<super::archive::ArchiveConfig>,
 }
 
+impl IngestConfig {
+    /// Whether the store keeps the transactions that create its tracked outputs (`super::prev_txs`).
+    ///
+    /// A lean store does not: it is an executor's, which serves no web client, and its record log
+    /// is off.
+    pub fn keeps_prev_txs(&self) -> bool {
+        self.lean.is_none()
+    }
+}
+
 impl Default for IngestConfig {
     fn default() -> Self {
         IngestConfig {
@@ -675,6 +685,7 @@ impl Ingest {
             }
         }
         let mut log_blocks = Vec::new();
+        let keep_prev_txs = self.cfg.keeps_prev_txs();
         match &blocks {
             Blocks::Live(added) => {
                 // The pure work of the whole batch comes first, on several threads. The database
@@ -682,7 +693,7 @@ impl Ingest {
                 let txs: Vec<&[crate::rpc::types::Tx]> = added.iter().map(|b| b.txs.as_slice()).collect();
                 let pre = super::record::precompute(&txs, self.cfg.verify_threads);
                 for b in *added {
-                    let recs = self.proc.extract_and_apply_block_pre(&tx, &b.header, &b.txs, Some(&pre), &mut delta)?;
+                    let recs = self.proc.extract_and_apply_block_pre(&tx, &b.header, &b.txs, Some(&pre), keep_prev_txs, &mut delta)?;
                     if !recs.is_empty() {
                         log_blocks.push(LogBlock {
                             hash: b.header.hash,
@@ -703,7 +714,7 @@ impl Ingest {
                         timestamp: b.ts,
                         ..ChainBlockHeader::default()
                     };
-                    self.proc.apply_records(&tx, &header, &b.txs, &mut delta)?;
+                    self.proc.apply_records(&tx, &header, &b.txs, keep_prev_txs, &mut delta)?;
                 }
             }
         }
@@ -737,6 +748,10 @@ impl Ingest {
         // window. A logged genesis carries the preparations it binds, so a replay never depends on
         // this table for them. A replay prunes at the logged cursors only.
         super::kcc23::prune(&tx, cursor.daa.saturating_sub(self.cfg.declaration_window_daa))?;
+        // Delete the kept transactions whose outputs are all spent, each spend now final.
+        if keep_prev_txs {
+            super::prev_txs::prune(&tx)?;
+        }
 
         let checkpoint_due = blocks.len() > 0 && cursor.daa >= logged_daa(&tx)?.saturating_add(self.cfg.checkpoint_daa);
         let loggable =

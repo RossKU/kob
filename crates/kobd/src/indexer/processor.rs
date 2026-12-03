@@ -777,7 +777,8 @@ impl Spent {
 impl Processor {
     /// Live path: extracts the relevant transactions of one chain block and applies them.
     ///
-    /// It returns the records to append to the log.
+    /// It returns the records to append to the log. The store keeps the transactions that create
+    /// tracked outputs (`super::prev_txs`).
     pub fn extract_and_apply_block(
         &self,
         conn: &Connection,
@@ -785,18 +786,21 @@ impl Processor {
         txs: &[Tx],
         delta: &mut Delta,
     ) -> DbResult<Vec<TxRecord>> {
-        self.extract_and_apply_block_pre(conn, header, txs, None, delta)
+        self.extract_and_apply_block_pre(conn, header, txs, None, true, delta)
     }
 
     /// [`Processor::extract_and_apply_block`] with the precomputed pure work of the batch.
     ///
-    /// See [`super::record::precompute`].
+    /// See [`super::record::precompute`]. With `keep_prev_txs`, a transaction that creates an
+    /// output the store tracks is kept whole (`super::prev_txs`), and its record carries it to the
+    /// log when it is small enough. Its id must recompute from its fields, or the block is refused.
     pub fn extract_and_apply_block_pre(
         &self,
         conn: &Connection,
         header: &ChainBlockHeader,
         txs: &[Tx],
         pre: Option<&super::record::PreBatch>,
+        keep_prev_txs: bool,
         delta: &mut Delta,
     ) -> DbResult<Vec<TxRecord>> {
         let ctx = BlockCtx::new(conn, header)?;
@@ -806,6 +810,13 @@ impl Processor {
             let p = pre.and_then(|m| m.get(&tx.verbose_data.transaction_id));
             if let Some(mut rec) = ex.extract_with(tx, pos as u32, p)? {
                 self.apply_tx(conn, &ctx, &rec, p, delta)?;
+                if keep_prev_txs && super::prev_txs::creates_tracked(conn, &rec.txid)? {
+                    if let Some(full) = super::prev_txs::fields_of(tx)? {
+                        if super::prev_txs::keep(conn, &rec.txid, &full, ctx.seq)? <= super::prev_txs::MAX_LOGGED_BYTES {
+                            rec.prev_tx = Some(full);
+                        }
+                    }
+                }
                 // A candidate KCC-23 preparation that no genesis has bound is kept in the database
                 // only. The record log is permanent, and any transaction can carry a 16 KiB
                 // `0x00{..}` payload. A transaction with nothing of KOB in it is not logged at all.
@@ -825,10 +836,25 @@ impl Processor {
     }
 
     /// Replay path: applies the already extracted records of one logged chain block.
-    pub fn apply_records(&self, conn: &Connection, header: &ChainBlockHeader, recs: &[TxRecord], delta: &mut Delta) -> DbResult<()> {
+    ///
+    /// With `keep_prev_txs`, the transaction a record carries is kept as the live path keeps it,
+    /// when it creates an output the store tracks and its id recomputes.
+    pub fn apply_records(
+        &self,
+        conn: &Connection,
+        header: &ChainBlockHeader,
+        recs: &[TxRecord],
+        keep_prev_txs: bool,
+        delta: &mut Delta,
+    ) -> DbResult<()> {
         let ctx = BlockCtx::new(conn, header)?;
         for rec in recs {
             self.apply_tx(conn, &ctx, rec, None, delta)?;
+            if let Some(full) = rec.prev_tx.as_ref().filter(|_| keep_prev_txs) {
+                if super::prev_txs::creates_tracked(conn, &rec.txid)? {
+                    super::prev_txs::keep(conn, &rec.txid, full, ctx.seq)?;
+                }
+            }
             delta.relevant_txs += 1;
         }
         Ok(())
@@ -3277,6 +3303,7 @@ pub fn revert_block(conn: &Connection, seq: i64, delta: &mut Delta) -> DbResult<
     changed += conn.execute("DELETE FROM order_state WHERE order_id IN (SELECT id FROM orders WHERE genesis_block = ?1)", [seq])?;
     changed += conn.execute("DELETE FROM orders WHERE genesis_block = ?1", [seq])?;
     changed += super::kcc23::revert(conn, seq)?;
+    changed += super::prev_txs::revert(conn, seq)?;
     conn.execute("DELETE FROM blocks WHERE seq = ?1", [seq])?;
     for cov in &affected {
         refresh_order_state(conn, cov)?;

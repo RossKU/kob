@@ -235,6 +235,12 @@ fn migrate(conn: &Connection) -> DbResult<()> {
     if backfill_candidate_bytes(conn)? {
         tracing::info!("counted the bytes of the KCC-23 candidate preparations once (kept by triggers from now on)");
     }
+    if backfill_prev_tx_counters(conn)? {
+        tracing::info!("counted the kept previous transactions once (kept by triggers from now on)");
+    }
+    if super::prev_txs::ensure(conn)? {
+        tracing::info!("the store keeps the transactions that create its tracked outputs from now on");
+    }
     let (programs, holdings) = backfill_holding_programs(conn)?;
     if holdings > 0 {
         tracing::info!(programs, holdings, "counted the programs of the token holdings once (kept by triggers from now on)");
@@ -750,6 +756,23 @@ pub fn backfill_candidate_bytes(conn: &Connection) -> DbResult<bool> {
         "INSERT INTO counters (name, n) SELECT 'kcc23_candidate_bytes', \
            (SELECT COALESCE(SUM(length(tx) + 64), 0) FROM kcc23_candidates) \
          WHERE NOT EXISTS (SELECT 1 FROM counters WHERE name = 'kcc23_candidate_bytes')",
+        [],
+    )?;
+    Ok(n > 0)
+}
+
+/// Counts the previous transactions the store keeps and their bytes (`counters.prev_txs`,
+/// `counters.prev_tx_bytes`, schema.sql) once, for a store whose row counters an earlier build counted.
+///
+/// The triggers keep them from then on. It does nothing (returns false) when the rows are there.
+pub fn backfill_prev_tx_counters(conn: &Connection) -> DbResult<bool> {
+    let n = conn.execute(
+        "INSERT INTO counters (name, n) SELECT 'prev_txs', (SELECT COUNT(*) FROM prev_txs) \
+         WHERE NOT EXISTS (SELECT 1 FROM counters WHERE name = 'prev_txs')",
+        [],
+    )? + conn.execute(
+        "INSERT INTO counters (name, n) SELECT 'prev_tx_bytes', (SELECT COALESCE(SUM(length(tx)), 0) FROM prev_txs) \
+         WHERE NOT EXISTS (SELECT 1 FROM counters WHERE name = 'prev_tx_bytes')",
         [],
     )?;
     Ok(n > 0)

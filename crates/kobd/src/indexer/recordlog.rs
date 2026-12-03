@@ -33,6 +33,8 @@
 //!   transaction's inputs held), likewise.
 //! - Format 6 ([`FORMAT_LANE`]) is format 5 with records of user-lane transactions, which only end what the store
 //!   tracks (R9-K), likewise.
+//! - Format 7 ([`FORMAT_PREV_TX`]) is format 6 with the transactions that created tracked outputs, in the fields
+//!   their ids commit to (`indexer::prev_txs`), likewise.
 //!
 //! A frame this build cannot decode (format 1, which has no marker, or a newer format) is kept and
 //! skipped by [`read_all`] with a counted warning. `open` checks the chain only and never decodes a
@@ -242,6 +244,13 @@ pub const FORMAT_IN_VALUE: u8 = 5;
 /// too. Every other frame stays format 2 to 5, so an older build skips only those frames, with a counted "newer format"
 /// warning, instead of reading a user-lane spend as a native transaction.
 pub const FORMAT_LANE: u8 = 6;
+
+/// Format 7: format 6 whose records may carry a previous-transaction section (`record::TxRecord::prev_tx`, flagged by
+/// bit 26 of a record's position): the fields the id of a transaction that created a tracked output commits to, so that
+/// `kobd db replay` keeps it (`indexer::prev_txs`). Only a frame that holds one is written as format 7, and every other
+/// section may be in it too. Every other frame stays format 2 to 6, so an older build skips only those frames, with a
+/// counted "newer format" warning, instead of misreading them.
+pub const FORMAT_PREV_TX: u8 = 7;
 
 impl LogOp {
     fn encode(&self, w: &mut Writer) {
@@ -458,12 +467,15 @@ impl LogBatch {
     /// Encodes the batch as a frame body.
     ///
     /// The body is format 2, or format 3 when a record carries a KCC-23 declaration section, 4 when
-    /// one carries a payer section, and 5 when one carries an input-value section.
+    /// one carries a payer section, 5 when one carries an input-value section, 6 when one is of a
+    /// user-lane transaction, and 7 when one carries a previous transaction.
     pub fn encode(&self, now_ms: u64) -> Vec<u8> {
         let mut w = Writer::new();
         w.u8(0);
         let txs = || self.blocks.iter().flat_map(|b| &b.txs);
-        w.u8(if txs().any(|t| t.lane.is_some()) {
+        w.u8(if txs().any(|t| t.prev_tx.is_some()) {
+            FORMAT_PREV_TX
+        } else if txs().any(|t| t.lane.is_some()) {
             FORMAT_LANE
         } else if txs().any(|t| t.in_value.is_some()) {
             FORMAT_IN_VALUE
@@ -503,10 +515,10 @@ impl LogBatch {
         w.buf
     }
 
-    /// Decodes a frame body (format 2 to 6).
+    /// Decodes a frame body (format 2 to 7).
     pub fn decode(body: &[u8]) -> Result<DecodedBatch, WireError> {
         match body {
-            [0, FORMAT | FORMAT_KCC23 | FORMAT_PAYER | FORMAT_IN_VALUE | FORMAT_LANE, rest @ ..] => {
+            [0, FORMAT | FORMAT_KCC23 | FORMAT_PAYER | FORMAT_IN_VALUE | FORMAT_LANE | FORMAT_PREV_TX, rest @ ..] => {
                 let mut r = Reader::new(rest);
                 let written_ms = r.var()?;
                 let orders = read_table(&mut r)?;
@@ -1473,6 +1485,7 @@ mod tests {
                     payer: None,
                     in_value: None,
                     lane: None,
+                    prev_tx: None,
                 }],
             }],
             ops: vec![LogOp::CloseGap { txid: Hash32([1; 32]), index: 2, covenant_id: Hash32([3; 32]) }],
@@ -2192,6 +2205,7 @@ mod tests {
             payer: None,
             in_value: None,
             lane: None,
+            prev_tx: None,
         }
     }
 

@@ -32,6 +32,7 @@ pub mod packed_dicts;
 pub mod pair_volume;
 pub mod pairs;
 pub mod prefetch;
+pub mod prev_txs;
 pub mod processor;
 pub mod quotes;
 pub mod reads;

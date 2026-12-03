@@ -195,6 +195,14 @@ pub struct TxRecord {
     /// with the reason `spent_on_other_lane`. `None` for a native transaction. It is flagged by bit 27 of the encoded
     /// `pos`. A frame holding one is written as record-log format 6 (`recordlog::FORMAT_LANE`).
     pub lane: Option<[u8; 4]>,
+    /// The transaction in the fields its id commits to, with its whole payload, when it created an
+    /// output the store tracks and the store keeps such transactions (`super::prev_txs`).
+    ///
+    /// It is set when the record is applied, and logged only when its encoding is at most
+    /// `prev_txs::MAX_LOGGED_BYTES`. `None` otherwise, and in a record written before this section
+    /// existed. It is flagged by bit 26 of the encoded `pos`. A frame holding one is written as
+    /// record-log format 7 (`recordlog::FORMAT_PREV_TX`).
+    pub prev_tx: Option<kob_protocol::kcc23::ProofTx>,
 }
 
 /// Stand-in stored for a KOB1 payload that did not decode.
@@ -264,6 +272,8 @@ const PAYER_FLAG: u64 = 1 << 29;
 const IN_VALUE_FLAG: u64 = 1 << 28;
 /// Set in the encoded `pos` when the record is of a user-lane transaction ([`TxRecord::lane`]).
 const LANE_FLAG: u64 = 1 << 27;
+/// Set in the encoded `pos` when the record has a previous-transaction section ([`TxRecord::prev_tx`]).
+const PREV_TX_FLAG: u64 = 1 << 26;
 /// The longest payer script kept, in bytes.
 ///
 /// A standard script public key is at most 37 bytes with its version. A longer one is not kept.
@@ -414,7 +424,8 @@ impl TxRecord {
                 | if self.kcc23.is_none() { 0 } else { KCC23_FLAG }
                 | if self.payer.is_none() { 0 } else { PAYER_FLAG }
                 | if self.in_value.is_none() { 0 } else { IN_VALUE_FLAG }
-                | if self.lane.is_none() { 0 } else { LANE_FLAG },
+                | if self.lane.is_none() { 0 } else { LANE_FLAG }
+                | if self.prev_tx.is_none() { 0 } else { PREV_TX_FLAG },
         );
         w.bytes(&self.payload);
         w.var(self.inputs.len() as u64);
@@ -473,6 +484,9 @@ impl TxRecord {
         if let Some(l) = &self.lane {
             w.raw(l);
         }
+        if let Some(t) = &self.prev_tx {
+            super::kcc23::put_tx(w, t);
+        }
     }
 
     /// Adds the templates the record uses to a frame's tables.
@@ -503,7 +517,8 @@ impl TxRecord {
         let has_payer = raw_pos & PAYER_FLAG != 0;
         let has_in_value = raw_pos & IN_VALUE_FLAG != 0;
         let has_lane = raw_pos & LANE_FLAG != 0;
-        let pos = (raw_pos & !(HOLDS_FLAG | KCC23_FLAG | PAYER_FLAG | IN_VALUE_FLAG | LANE_FLAG)) as u32;
+        let has_prev_tx = raw_pos & PREV_TX_FLAG != 0;
+        let pos = (raw_pos & !(HOLDS_FLAG | KCC23_FLAG | PAYER_FLAG | IN_VALUE_FLAG | LANE_FLAG | PREV_TX_FLAG)) as u32;
         let payload = r.bytes()?.to_vec();
         let n_in = r.count(34)?;
         let mut inputs = Vec::with_capacity(n_in);
@@ -555,7 +570,8 @@ impl TxRecord {
         };
         let in_value = if has_in_value { Some(r.var()?) } else { None };
         let lane = if has_lane { Some(<[u8; 4]>::try_from(r.raw(4)?).expect("4 bytes")) } else { None };
-        Ok(TxRecord { txid, pos, payload, inputs, outputs, tok_outs, holds, kcc23, payer, in_value, lane })
+        let prev_tx = if has_prev_tx { Some(super::kcc23::get_tx(r)?) } else { None };
+        Ok(TxRecord { txid, pos, payload, inputs, outputs, tok_outs, holds, kcc23, payer, in_value, lane, prev_tx })
     }
 
     /// The record of a transaction relevant only for its KCC-23 declaration section.
@@ -575,6 +591,7 @@ impl TxRecord {
             payer: None,
             in_value: None,
             lane: None,
+            prev_tx: None,
         }
     }
 
@@ -905,6 +922,7 @@ fn raw_record(tx: &Tx) -> TxRecord {
         payer: None,
         in_value: None,
         lane: None,
+        prev_tx: None,
     }
 }
 
@@ -1094,6 +1112,7 @@ impl Extractor<'_> {
             payer: None,
             in_value: None,
             lane: Some(lane),
+            prev_tx: None,
         }))
     }
 
@@ -1349,7 +1368,7 @@ impl Extractor<'_> {
         let spends_order = inputs.iter().any(|i| i.daa > 0 || i.reveal.is_some());
         let payer = if spends_order { payer_of(tx) } else { None };
         let in_value = if spends_order { in_value_of(tx) } else { None };
-        Ok(Some(TxRecord { txid, pos, payload, inputs, outputs, tok_outs, holds, kcc23, payer, in_value, lane: None }))
+        Ok(Some(TxRecord { txid, pos, payload, inputs, outputs, tok_outs, holds, kcc23, payer, in_value, lane: None, prev_tx: None }))
     }
 }
 
@@ -1388,6 +1407,7 @@ mod tests {
             payer: Some([&[0u8, 0, 0x20][..], &[7u8; 32], &[0xac]].concat()),
             in_value: Some(u64::MAX - 1),
             lane: None,
+            prev_tx: None,
         };
         let mut w = Writer::new();
         rec.encode(&mut w);
@@ -1432,6 +1452,7 @@ mod tests {
             payer: None,
             in_value: None,
             lane: None,
+            prev_tx: None,
         };
         let mut w = Writer::new();
         rec.encode(&mut w);
@@ -1472,6 +1493,7 @@ mod tests {
                 payer: None,
                 in_value: None,
                 lane: None,
+                prev_tx: None,
             };
             let mut w = Writer::new();
             rec.encode(&mut w);
