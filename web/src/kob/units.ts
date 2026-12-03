@@ -172,9 +172,20 @@ export const formatKas = (sompi: bigint, opt?: FormatOptions): string => formatU
 export const parseTokenAmount = (text: string, decimals: number): bigint => parseUnits(text, decimals);
 /** Parses a token amount into base units, or returns null. */
 export const tryParseTokenAmount = (text: string, decimals: number): bigint | null => tryParseUnits(text, decimals);
-/** Returns the decimals a scale stands for, a power of ten up to 10^18, or null for any other. */
+/** Most decimals a token may have, in every reader: registry, declaration and signer frame. */
+export const MAX_TOKEN_DECIMALS = 18;
+/** Most decimals the standard price scale follows. A token of more quotes per 10^9 base units. */
+export const MAX_SCALE_DECIMALS = 9;
+/** Whether `d` is a token's decimals: an integer from 0 to MAX_TOKEN_DECIMALS. */
+export const isTokenDecimals = (d: unknown): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= MAX_TOKEN_DECIMALS;
+/** The standard price scale of a token of `decimals`: 10^min(decimals, MAX_SCALE_DECIMALS). */
+export const standardScale = (decimals: number): bigint => 10n ** BigInt(Math.min(decimals, MAX_SCALE_DECIMALS));
+/**
+ * Returns the decimals a scale stands for, a power of ten up to 10^MAX_TOKEN_DECIMALS, or null for
+ * any other.
+ */
 export function decimalsOfScale(scale: bigint): number | null {
-  for (let d = 0, p = 1n; d <= 18; d++, p *= 10n) if (p === scale) return d;
+  for (let d = 0, p = 1n; d <= MAX_TOKEN_DECIMALS; d++, p *= 10n) if (p === scale) return d;
   return null;
 }
 

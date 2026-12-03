@@ -25,13 +25,14 @@ import { extensionOfState, familyOfProgram, isKronState } from './token-state';
 import type { Hex, TokenProgram, TokenState } from './types';
 import type { KobWasm } from './wasm';
 import { badMask, hasBadChar, hasLookalike, replaceBad } from './display';
+import { MAX_TOKEN_DECIMALS, standardScale } from './units';
 
 /** Registry schema version this build reads. */
 export const REGISTRY_SCHEMA_VERSION = 1;
 /** The networks a registry may name. */
 export const NETWORKS = ['mainnet', 'testnet-10', 'devnet'] as const;
 /** Most decimals a registry token may declare. */
-export const MAX_DECIMALS = 18;
+export const MAX_DECIMALS = MAX_TOKEN_DECIMALS;
 /** The token families. */
 export const FAMILIES = ['kcc20', 'kron'] as const;
 /** A token family: `kcc20` or `kron`. */
@@ -776,7 +777,7 @@ export function verifyIndexerToken(token: TokenInfo, view: IndexerTokenView): Ve
   if (view.decimals != null && view.decimals !== token.decimals) problems.push({ code: 'decimals-mismatch', message: 'the indexer reports other decimals' });
   // The token's standard scale (10^decimals, at most 10^9). A different scale means a different
   // book, with prices of another whole token.
-  const scale = 10n ** BigInt(Math.min(token.decimals, 9));
+  const scale = standardScale(token.decimals);
   if (view.scale != null && BigInt(view.scale) !== scale) problems.push({ code: 'scale-mismatch', message: 'the indexer lists another price scale' });
   return { ok: problems.length === 0 && missing.length === 0, problems, missing };
 }
