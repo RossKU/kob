@@ -45,15 +45,17 @@
 // node shows afterwards into it.
 //
 // While active, the app's indexer (`modeIndexer`) answers the book, the orders of the book, the
-// token list and the market data from here. What needs the indexer's records fails as it does
-// with the indexer down. That covers pair books, holders and token UTXOs, the order lists of My
-// orders, and the notifications.
+// token list and the market data from here. It also answers the previous transactions of the
+// private-key signer from the blocks it read (data/stream-prev-txs.ts), with no request of its
+// own. What needs the indexer's records fails as it does with the indexer down. That covers pair
+// books, holders and token UTXOs, the order lists of My orders, and the notifications.
 import type { IndexerApi, OrderList } from './indexer';
 import { IndexerError } from './indexer';
 import type { BookView, CandleInterval, CandlesView, EventView, HealthView, IndexerTokenView, OrderView, StatsView, TradesView } from './indexer-types';
 import type { BlockSubscription, NodeApi } from './node';
 import type { StreamBlock } from './block-stream';
 import { StreamBook, bookViewOf, listingOf, orderViewOf, tokensViewOf, type ListingContext, type RegistryFacts, type StreamOrigin } from './stream-book';
+import { StreamPrevTxs } from './stream-prev-txs';
 import { IndexerCarry, mergeCandles, mergeStats, mergeTokens, mergeTrades } from './stream-carry';
 import { MAX_FILLS_PER_TOKEN, candlesView, depthView, statsView, tradesView, type SeenFill } from './stream-market';
 import { SnapshotError, snapshotFromOrderView, type OrderSnapshot } from '../kob/cancel';
@@ -278,6 +280,11 @@ export class StandaloneController {
   private readonly lagReturn: number;
   private readonly fastFallback: boolean;
   private readonly book = new StreamBook();
+  /**
+   * The transactions of the blocks read, for the private-key signer (data/stream-prev-txs.ts). They
+   * are kept across the modes, because a transaction under an id never changes.
+   */
+  readonly prevTxs: StreamPrevTxs;
   /** When a view last read each market's book. A full book forgets the others' orders first. */
   private readonly looked = new Map<string, number>();
   private readonly listeners = new Set<(s: StandaloneState) => void>();
@@ -329,6 +336,7 @@ export class StandaloneController {
 
   constructor(d: StandaloneDeps) {
     this.kob = d.kob;
+    this.prevTxs = new StreamPrevTxs(d.kob);
     this.node = d.node;
     this.toAddress = d.toAddress;
     this.network = d.network;
@@ -855,6 +863,7 @@ export class StandaloneController {
         let changed = false;
         for (const tx of b.transactions) {
           if (this.seenTx(tx.id)) continue;
+          this.prevTxs.note(tx);
           if (await this.readTx(tx, b, gen)) changed = true;
           if (gen !== this.gen) return;
         }
@@ -1106,6 +1115,8 @@ function standaloneIndexer(c: StandaloneController): IndexerApi {
     // There is no history of its own, so the Activity summary is not shown in standalone mode.
     activity: async () => null,
     depth: async (token, q) => c.depthView(token, q?.levels),
+    // The transactions of the blocks it read. One it did not see is `not_seen`.
+    txs: async (ids) => c.prevTxs.txs(ids),
     pairBook: no('the pair book'),
     pairs: no('the pair list'),
     pairCandles: no('the pair chart'),

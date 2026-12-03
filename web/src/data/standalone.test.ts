@@ -578,6 +578,28 @@ describe('the book from the node', () => {
     h.c.setPrefs({ manual: true });
     expect(h.c.bookView(TOKEN).asks).toEqual([]);
   });
+
+  it('answers the previous transactions of the blocks it read, with no node request of its own', async () => {
+    const h = harness({ manual: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const reads = vi.spyOn(h.node, 'getUtxosByAddresses');
+    const ask = placeGolden(kob, 'create.ask');
+    const ix = modeIndexer({ health: async () => health('following') } as unknown as IndexerApi, h.c);
+    const unseen = 'ab'.repeat(32);
+    await expect(ix.txs!([ask.txid, unseen])).resolves.toEqual({ txs: {}, missing: { [ask.txid]: expect.objectContaining({ code: 'not_seen' }), [unseen]: expect.objectContaining({ code: 'not_seen' }) } });
+    h.block([ask.signed.tx]);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = reads.mock.calls.length;
+    const answer = await ix.txs!([ask.txid]);
+    expect(answer.missing).toEqual({});
+    expect(kob.prevOutput(answer.txs[ask.txid]!, 0).transactionId).toBe(ask.txid);
+    // the answer reads the node for nothing
+    expect(reads.mock.calls.length).toBe(before);
+    // a transaction under an id never changes, so it is kept when the mode ends and starts again
+    h.c.setPrefs({ manual: false });
+    h.c.setPrefs({ manual: true });
+    expect(Object.keys((await ix.txs!([ask.txid])).txs)).toEqual([ask.txid]);
+  });
 });
 
 describe('the book starts from the resting orders the indexer gave', () => {

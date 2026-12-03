@@ -33,3 +33,18 @@ export function proofTxOf(tx: Pick<TxJson, 'version' | 'inputs' | 'outputs' | 'l
 
 /** The previous transactions of a request, keyed by the transaction id each is given for. */
 export type PrevTxs = Record<Hex, ProofTx>;
+
+/** Whether an output is a plain P2PK payment (Schnorr or ECDSA), which is spent with a signature. */
+function isPlainPayment(o: ProofTx['outputs'][number]): boolean {
+  if (o.covenant) return false;
+  const s = o.scriptPublicKey.script;
+  return o.scriptPublicKey.version === 0 && ((s.length === 68 && s.startsWith('20') && s.endsWith('ac')) || (s.length === 70 && s.startsWith('21') && s.endsWith('ab')));
+}
+
+/**
+ * The indices of the outputs of `tx` that may be spent without a signature: every output but a
+ * plain payment. An order, a custody, a token or a lock coin is one.
+ */
+export function unsignedOutputs(tx: ProofTx): number[] {
+  return tx.outputs.flatMap((o, i) => (isPlainPayment(o) ? [] : [i]));
+}
