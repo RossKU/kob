@@ -31,12 +31,9 @@
 // - an unsigned KRON token input that is not the wallet's own holding, next to a signed coin of the
 //   wallet's key (`kronByPresence`);
 // - a creator lock's coin in any transaction but its unlock (`lockOutsideUnlock`);
-// - an unsigned order input of the wallet's key next to anything but its own UTXOs and the
-//   wallet's (`ownOrderUnsigned`);
-// - in a take, an unsigned input that is neither a taken order, nor a UTXO the decoder counts as
-//   one of theirs, nor claimed as the wallet's own (`outsideTake`).
+// - an unsigned input outside the closed list of `unsignedNotAdmitted`.
 import { isGenesisBinding } from '../kob/covenant-id';
-import type { DecodedInput, DecodedOutput, SigningSummary } from '../kob/decode';
+import { fillArg, type DecodedInput, type DecodedOutput, type SigningSummary } from '../kob/decode';
 import { creatorLock } from '../kob/creator-lock';
 import { custodiesOf } from '../kob/order-facts';
 import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, holderOwnerOf } from '../kob/token-state';
@@ -124,46 +121,64 @@ export function lockOutsideUnlock(s: SigningSummary, built: BuiltTx, maker: Hex,
 }
 
 /**
- * The first unsigned order input whose claimed state names the wallet as maker, in a transaction
- * that also spends anything but that order's own UTXOs and inputs claimed as the wallet's, or null.
+ * The first input the wallet does not sign that the frame does not admit, or null.
  *
- * On chain anyone may fill a resting order, and the fill also authorises the order's custody,
- * because KCC-20 owner scheme 0x04 asks only that the order's input be in the transaction. A full
- * fill pins the maker's payout and not where the tokens go. So next to a take of another order, a
- * fill of the wallet's own resting order could leave its whole custody in the taken order, where
- * the take shows it as that order's own remainder. The maker's refund of its own order, paid from
- * a coin of the key (kob/cancel.ts `planRefund`), spends that order and its UTXOs only, and passes.
- * A claim that an input is another key's order is bound by the frame's engine run: every entry
- * that needs no signature pins output i to the order's maker or continues the order under a script
- * that commits to the maker (signer/frame-own-fill.test.ts).
+ * On chain anyone may fill or refund a resting order without its maker's signature. The order's
+ * input also authorises every UTXO the order owns, because KCC-20 owner scheme 0x04 asks only that
+ * the order's input be in the transaction. Of an unsigned input the wallet's signature binds only
+ * the outpoint. So the app's claim of what an unsigned input is may hide the wallet's own resting
+ * order or its custody, and a full fill of it pins the maker's payout but not where the custody
+ * goes. The decoder counts the value of every unsigned covenant-owned input as released, not as
+ * the wallet's. So every unsigned input must be one of:
+ * - (a) in a take the decoder reads: an order the take fills, or a UTXO such an order owns;
+ * - (b) a UTXO owned by an order input the wallet signs (its custody, bought-custody or strays);
+ * - (c) claimed as the wallet's own holding, which counts as spent by the wallet, the worst case
+ *   for it (`kronByPresence` and `lockOutsideUnlock` bound which holdings may be unsigned);
+ * - (d) the wallet's own order in its refund, with the UTXOs it owns, next to inputs of (c) only.
+ *
+ * Every transaction that the web app builds for a private-key wallet meets one of these. A fill of
+ * another key's curve, conditional, pair or if-done order is no take the decoder reads, and the
+ * app builds none (kob/take.ts), so it is refused.
+ *
+ * An order of the wallet in (a) is no take: the decoder reads only other keys' plain KobAsk and
+ * KobBid fills as takes. In (b) the shape that follows pays no other key, so whatever an input
+ * claimed as the signed order's really is comes back to the wallet or into its new orders. The
+ * coin of an automatic creator lock is not in (c): the decoder counts it as released, and its
+ * release needs no signature. In (d) the claimed entry is a refund (a settle or fill entry with
+ * n == 0), with no fill, placement or payment to another key. A refund pins the order's value to
+ * its maker at output i, in another form than a fill pins there, so a claimed refund that is a
+ * fill on chain fails there or in the frame's own engine run (signer/frame-own-fill.test.ts).
  */
-export function ownOrderUnsigned(s: SigningSummary): DecodedInput | null {
-  const own = s.inputs.find((d) => !d.willSign && d.type === 'order' && !!d.order?.makerIsWallet);
-  if (!own) return null;
-  const id = own.order!.covenantId?.toLowerCase() ?? null;
-  const ofOrder = (d: DecodedInput) => !!id && !!d.token?.escrowOf && d.token.escrowOf.toLowerCase() === id;
-  const lone = s.inputs.every((d) => d === own || d.ownedBy === 'maker' || (!d.willSign && ofOrder(d)));
-  return lone ? null : own;
+export function unsignedNotAdmitted(s: SigningSummary, built: BuiltTx): DecodedInput | null {
+  const lower = (h: Hex | null | undefined) => h?.toLowerCase() ?? '';
+  const ownedByOneOf = (d: DecodedInput, ids: ReadonlySet<string>) => !!d.token?.escrowOf && ids.has(lower(d.token.escrowOf));
+  const fills = new Set(s.take?.fills.map((f) => f.input) ?? []);
+  const taken = new Set((s.take?.fills ?? []).map((f) => lower(f.covenantId)).filter((c) => !!c));
+  const signedOrders = new Set(s.inputs.filter((d) => d.willSign && d.type === 'order').map((d) => lower(d.order?.covenantId)).filter((c) => !!c));
+  const walletOwn = (d: DecodedInput) => d.ownedBy === 'maker' && !d.autoLockCoin;
+  const ownUnsigned = s.inputs.filter((d) => !d.willSign && d.type === 'order' && !!d.order?.makerIsWallet);
+  let refund: DecodedInput | null = null;
+  if (ownUnsigned.length) {
+    const own = ownUnsigned[0]!;
+    if (ownUnsigned.length > 1 || !isOwnRefund(own, built) || s.take || signedOrders.size || s.orders.length) return own;
+    if (s.outputs.some((o) => o.kind === 'payment-out' || o.kind === 'token-out' || o.kind === 'fill-payout' || o.kind === 'fill-continue')) return own;
+    refund = own;
+  }
+  const refunded = new Set(refund ? [lower(refund.order!.covenantId)] : []);
+  const admitted = (d: DecodedInput) => fills.has(d.index) || ownedByOneOf(d, taken) || ownedByOneOf(d, signedOrders) || walletOwn(d) || d === refund || ownedByOneOf(d, refunded);
+  return s.inputs.find((d) => !d.willSign && !admitted(d)) ?? null;
 }
 
 /**
- * In a take, the first unsigned input that is neither an order the take fills, nor a UTXO the
- * decoder counts as one of theirs, nor claimed as the wallet's own, or null. Null when the
- * transaction is no take.
- *
- * The decoder counts the KAS and tokens of every other covenant-owned input as released, and its
- * take labels a token output owned by a taken order as that order's own remainder. So an input
- * outside the taken orders could leave its value in a taken order behind an honest take. The UTXOs
- * of a taken order are those owned by its covenant id: its custody, its bought-custody and strays
- * that its fill spends. An input claimed as the wallet's own is counted as spent by the wallet,
- * which is the worst case for the wallet.
+ * Whether unsigned order input `d` is claimed as a refund: a refund or close entry, or a settle or
+ * fill entry with n == 0.
  */
-export function outsideTake(s: SigningSummary): DecodedInput | null {
-  if (!s.take) return null;
-  const fills = new Set(s.take.fills.map((f) => f.input));
-  const taken = new Set(s.take.fills.map((f) => f.covenantId?.toLowerCase()).filter((c): c is string => !!c));
-  const ofTaken = (d: DecodedInput) => !!d.token?.escrowOf && taken.has(d.token.escrowOf.toLowerCase());
-  return s.inputs.find((d) => !d.willSign && !fills.has(d.index) && !ofTaken(d) && d.ownedBy !== 'maker') ?? null;
+function isOwnRefund(d: DecodedInput, built: BuiltTx): boolean {
+  const plan = built.plans[d.index];
+  if (!d.order?.covenantId || d.order.action !== 'refund' || plan?.kind !== 'entry') return false;
+  const entry = plan.entry.toLowerCase();
+  if (entry === 'refund' || entry === 'close') return true;
+  return (entry === 'settle' || entry === 'fill') && fillArg(plan.args[0]) === 0n;
 }
 
 /** Judges a decoded transaction's shape for the frame. */
@@ -184,10 +199,8 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   if (presence) return refuse(t('signer.shape.kronByPresence', { input: presence.index }));
   const lockStray = lockOutsideUnlock(s, built, maker, kob);
   if (lockStray) return refuse(t('signer.shape.lockOutsideUnlock', { input: lockStray.index }));
-  const ownUnsigned = ownOrderUnsigned(s);
-  if (ownUnsigned) return refuse(t('signer.shape.ownOrderUnsigned', { input: ownUnsigned.index }));
-  const outside = outsideTake(s);
-  if (outside) return refuse(t('signer.shape.outsideTake', { input: outside.index }));
+  const notAdmitted = unsignedNotAdmitted(s, built);
+  if (notAdmitted) return refuse(t('signer.shape.unsignedInput', { input: notAdmitted.index }));
   const own = signed.filter(isOwnOrder);
   // an order input the wallet does not sign is a fill of a resting order, whoever its claimed maker
   const others = unsigned.filter((d) => d.type === 'order');

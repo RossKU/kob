@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { genesisCovenantId } from '../kob/covenant-id';
 import type { BuiltTx } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
-import { golden, goldenRequest, keyUtxo, MAKER, placeGolden, strayFor } from '../testing/chain-fixtures';
+import { golden, goldenRequest, keyUtxo, MAKER, OTHER, placeGolden, strayFor } from '../testing/chain-fixtures';
 import { planSweep, type CancelEnv } from '../kob/cancel';
 import type { BookOrderUtxo, BookView, PlanEnv } from '../kob/plan-types';
 import { planOrder } from '../kob/plan';
@@ -19,6 +19,16 @@ import { decodeSigning } from '../kob/decode';
 const kob = loadKobNode();
 const build = (name: string): BuiltTx => kob.build(goldenRequest(name, MAKER.pk) as never);
 const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/**
+ * The golden fills of a resting order. `goldenRequest` gives the resting order's maker and the
+ * taker the same key, which makes each a fill of the wallet's own order, and no app flow builds
+ * that (kob/take.ts takes only other keys' orders). The honest form has the resting maker OTHER
+ * and the wallet as the taker.
+ */
+const FILLS = ['take.ask.ioc', 'take.ask.fok', 'take.ask.market', 'take.bid.ioc', 'take.bid.fok', 'take.bid.market', 'take.bid.acc.close', 'take.bid.acc.closeDust', 'kron.take.bid.ioc', 'kron.take.bid.fok', 'kron.take.bid.market', 'take.curve.close'];
+const GOLDEN_MAKER = '1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f';
+const GOLDEN_TAKER = '462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b';
+const takeBuild = (name: string): BuiltTx => kob.build(JSON.parse(JSON.stringify(golden().transactions.find((g) => g.name === name)!.request).split(GOLDEN_MAKER).join(OTHER.pk).split(GOLDEN_TAKER).join(MAKER.pk)));
 const cancelEnv = (): CancelEnv => ({ kob, maker: MAKER.pk, funding: [keyUtxo(MAKER.pk, 100n * 100_000_000n, 201)], tokenUtxos: [], clock: { daa: 78_000_000n } });
 const M = market3x3();
 /** A resting order of OTHER_PK, placed for real (kob/decode-take.test.ts). */
@@ -85,6 +95,9 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
   // the wallet's own unit on chain (signer/frame-kron-presence.test.ts).
   // A row marked `may` is refused only where its golden pays from a coin of the key.
   const refusedByDesign = (n: string): { why: string; may?: true } | null => {
+    // The decoder reads only other keys' plain KobAsk and KobBid fills as takes, and every other
+    // unsigned order input is refused (signer/shapes.ts `unsignedNotAdmitted`).
+    if (n === 'take.curve.close') return { why: "a fill of another key's curve ask: kob/take.ts fills plain asks and bids only" };
     if (/^kron\d*\.take\.ask\./.test(n)) return { why: 'a buy from KRON asks: each ask custody is an unsigned KRON input next to the coin that pays' };
     if (n === 'kron.cancelReplace.askToOco.partial') return { why: 'a KRON replace whose new orders are funded from a coin of the key, next to the old custody' };
     if (n === 'kron.cancelReplace.ask.topUp') return { why: "a KRON replace topped up from the wallet's KRON units and a coin of the key, next to the old custody" };
@@ -97,7 +110,7 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
     for (const n of honest) {
       let b: BuiltTx;
       try {
-        b = build(n);
+        b = FILLS.includes(n) ? takeBuild(n) : build(n);
       } catch {
         continue;
       }
@@ -113,6 +126,18 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
     }
     expect(refused).toEqual([]);
     expect(designed.length).toBeGreaterThan(0);
+  });
+
+  it('the golden fills pass as takes of another key\'s plain order, and are refused as fills of the wallet\'s own', () => {
+    for (const n of FILLS) {
+      const take = frame(takeBuild(n));
+      if (n !== 'take.curve.close') expect(take.problemCodes, n).toEqual([]);
+      else expect(take.problemCodes, n).toEqual(['frame-shape']);
+      const s = frame(build(n));
+      expect(s.decoded!.inputs.some((x) => !x.willSign && x.order?.makerIsWallet && x.order.action === 'fill'), n).toBe(true);
+      expect(s.problemCodes, n).toEqual(['frame-shape']);
+      expect(s.lines.find((l) => l.label === refusedLabel)!.value, n).toMatch(/^Input \d+ is spent without your signature/);
+    }
   });
 
   it('a take lists each payment to a maker and the bound net, not the claimed fills', () => {
