@@ -1,9 +1,9 @@
 // A token's amounts in the signer frame are scaled, and its ticker is a unit, only from what the
-// frame verified itself: a row of the pinned table, a declaration whose launch proof it verified, or
-// the scale an order of the same transaction states. Anything the app names (a declared, issued,
-// program or scale hint, or a table it withholds) is said as the app's word, and the amounts stay
-// raw. The cases are a hostile app's: it builds a send of many more base units than the user asked
-// for and names decimals that would make it read as little.
+// frame verified itself: a row of the token table built into it, or a declaration whose launch
+// proof it verified. Anything the app names (a declared, issued, program or scale hint) is said as
+// the app's word, and the amounts stay in smallest units. The cases are a hostile app's: it builds
+// a send of many more base units than the user asked for and names decimals that would make it
+// read as little.
 import { describe, expect, it } from 'vitest';
 import { createSignerCore } from './core';
 import { SIGNER_PROTOCOL, parseAppMessage, type SignerToApp } from './protocol';
@@ -73,7 +73,7 @@ describe('the frame scales a token only from what it verified', () => {
       for (const rows of [undefined, OTHER_TABLE]) {
         const c = setup(OTHER_TABLE);
         const r = c.send({ type: 'sign', id: 'u1', built: bigSend(), tokens: [{ covenantId: ID, ...hint }], ...(rows ? { registry: rows } : {}) });
-        expect(tokenLines(r), JSON.stringify([hint, !!rows])).toEqual([`${name}: −1000000000000`, `${name} to other keys: 1000000000000 to the key ${OTHER_PK}`]);
+        expect(tokenLines(r), JSON.stringify([hint, !!rows])).toEqual([`${name}: −1000000000000 smallest units`, `${name} to other keys: 1000000000000 smallest units to the key ${OTHER_PK}`]);
       }
     }
   });
@@ -82,14 +82,15 @@ describe('the frame scales a token only from what it verified', () => {
     const c = setup(OTHER_TABLE);
     const r = c.send({ type: 'sign', id: 's1', built: bigSend(), tokens: [{ covenantId: ID, ticker: '', decimals: 12, source: 'scale' }] });
     expect(lines(r).join('\n')).not.toContain('from its price scale');
-    expect(tokenLines(r)[0]).toBe(`${ID} (raw amounts: nothing this signer verified states its decimals) 12 decimals by the app's word (not verified by this signer): −1000000000000`);
+    expect(tokenLines(r)[0]).toBe(`${ID} (raw amounts: nothing this signer verified states its decimals) 12 decimals by the app's word (not verified by this signer): −1000000000000 smallest units`);
   });
 
-  it('a scale hint next to an order of another scale: the order\'s own scale is used', () => {
+  it('a scale hint next to an order of another scale: neither names the decimals, the order reads in smallest units', () => {
     const c = setup(OTHER_TABLE);
     const ask = kob.build(goldenRequest('create.ask', MAKER_PK));
     const r = c.send({ type: 'sign', id: 's2', built: ask, tokens: [{ covenantId: ID, ticker: '', decimals: 12, source: 'scale' }] });
-    expect(r!.summary.orders[0]!.token).toBe(`${ID} (3 decimals, from its price scale)`);
+    expect(r!.summary.orders[0]!.token).toBe(`${ID} (raw amounts: nothing this signer verified states its decimals) 12 decimals by the app's word (not verified by this signer). Its prices are per the number of smallest units that the price scale of the order names`);
+    expect(r!.summary.orders[0]!.rows.find((x) => x.label === 'Amount')!.value).toBe('10000 smallest units');
     expect(r!.summary.problems).toBe(0);
   });
 
@@ -152,7 +153,7 @@ describe('a declaration the frame verifies from its launch proof', () => {
   it('without the proof the same token is raw', () => {
     const c = setup();
     const r = c.send({ type: 'sign', id: 'd3', built: send(), tokens: [{ covenantId: cov, ticker: 'NACHO', decimals: 8, source: 'declared' }] });
-    expect(declared(r)[0]).toBe(`${cov} (raw amounts: nothing this signer verified states its decimals) the app calls it NACHO, 8 decimals by the app's word (not verified by this signer): −1000000000000`);
+    expect(declared(r)[0]).toBe(`${cov} (raw amounts: nothing this signer verified states its decimals) the app calls it NACHO, 8 decimals by the app's word (not verified by this signer): −1000000000000 smallest units`);
   });
 
   it('a forged proof, or one given for another covenant id, refuses the request', () => {

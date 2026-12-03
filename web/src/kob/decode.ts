@@ -155,6 +155,12 @@ export interface TokenRef {
   display: string;
   inRegistry: boolean;
   tradable: boolean;
+  /**
+   * The signer frame did not verify the token's decimals. Every amount of it is said in smallest
+   * units, and every price per the number of smallest units its order's price scale names. The
+   * ticker is then only a name ("token", "token A"), never a unit of whole tokens.
+   */
+  smallestUnits?: boolean;
 }
 
 /** One input of the transaction, classified. */

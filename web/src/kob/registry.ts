@@ -298,6 +298,8 @@ export interface TokenInfo {
    * (kob/open-token.ts). Its decimals are inferred and its tick is 1.
    */
   openList?: boolean;
+  /** As TokenRef `smallestUnits` (kob/decode.ts): amounts in smallest units, set by the signer frame. */
+  smallestUnits?: boolean;
   /**
    * Display only (app/token-display.ts): where the decimals of a token the registry does not list
    * came from.

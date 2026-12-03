@@ -37,6 +37,9 @@ describe('signerTokenHints', () => {
   });
 });
 
+/** What the frame says of the prices of a token in smallest units. */
+const PER_SCALE = 'Its prices are per the number of smallest units that the price scale of the order names';
+
 describe('signerTokenHints: a token the registry does not list (never "base units")', () => {
   const empty: TokenRegistry = { network: '', templates: [], templateChecks: [], tokens: [], byCovenantId: new Map() };
   // the page's localStorage (the test runs in node): what the issuing browser remembered
@@ -50,28 +53,28 @@ describe('signerTokenHints: a token the registry does not list (never "base unit
     m.clear();
     const assumed = signerTokenHints(kob, ask, MAKER_PK, empty, 'testnet-10');
     expect(assumed).toEqual([{ covenantId: TOKEN_COV_ID, ticker: '', decimals: 0, source: 'assumed' }]);
-    // The frame names it by its covenant id, and reads its amounts on the scale the order names:
-    // the whole token the ticket used.
+    // The frame names it by its covenant id and says its amounts in smallest units, its prices per
+    // the scale the order names.
     const a = summarize(kob, ask, MAKER_PK, assumed);
-    expect(a.orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\)$/);
+    expect(a.orders[0]!.token).toBe(`${TOKEN_COV_ID} (raw amounts: nothing this signer verified states its decimals). ${PER_SCALE}`);
     expect(a.orders[0]!.rows.map((r) => r.value).join(' ')).not.toMatch(/base units/);
     store({ [TOKEN_COV_ID]: { decimals: 3, ticker: 'XYZ', name: 'Xyz' } });
     const issued = signerTokenHints(kob, ask, MAKER_PK, empty, 'testnet-10');
     expect(issued).toEqual([{ covenantId: TOKEN_COV_ID, ticker: 'XYZ', decimals: 3, source: 'issued' }]);
-    expect(summarize(kob, ask, MAKER_PK, issued).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\) the app calls it XYZ \(not verified by this signer\)$/);
+    expect(summarize(kob, ask, MAKER_PK, issued).orders[0]!.token).toBe(`${TOKEN_COV_ID} (raw amounts: nothing this signer verified states its decimals) the app calls it XYZ, 3 decimals by the app's word (not verified by this signer). ${PER_SCALE}`);
     // a registry entry wins over the issuing browser's record
     expect(signerTokenHints(kob, ask, MAKER_PK, registry, 'testnet-10')).toEqual([{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3 }]);
     m.clear();
   });
 
-  it('a token of a program with default decimals: no ticker, its decimals and their source (KaspaRocket convention); the frame does not take them and reads the order on its own scale', () => {
+  it('a token of a program with default decimals: no ticker, its decimals and their source (KaspaRocket convention); the frame does not take them and reads the order in smallest units', () => {
     const ask = kob.build(goldenRequest('create.ask', MAKER_PK));
     m.clear();
     resetDeclarationsForTests();
     noteTokenProgram('mainnet', TOKEN_COV_ID, 'KaspaRocketToken11458');
     const hints = signerTokenHints(kob, ask, MAKER_PK, empty, 'mainnet');
     expect(hints).toEqual([{ covenantId: TOKEN_COV_ID, ticker: '', decimals: 3, source: 'program', convention: 'KaspaRocket convention' }]);
-    expect(summarize(kob, ask, MAKER_PK, hints).orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\)$/);
+    expect(summarize(kob, ask, MAKER_PK, hints).orders[0]!.token).toBe(`${TOKEN_COV_ID} (raw amounts: nothing this signer verified states its decimals) 3 decimals by the app's word (not verified by this signer). ${PER_SCALE}`);
     resetDeclarationsForTests();
   });
 });
@@ -120,7 +123,7 @@ describe('signerLaunchProofs: the proofs this page verified go to the frame, whi
     const bare = core.receive(parseAppMessage(structuredClone({ p: SIGNER_PROTOCOL, type: 'sign', id: 'p2', built: b, tokens: signerTokenHints(kob, b, MAKER_PK, empty, NET) }))!)!;
     expect(bare.summary.lines.find((l) => l.label.startsWith(cov))).toMatchObject({
       label: `${cov} (raw amounts: nothing this signer verified states its decimals) the app calls it NACHO, 8 decimals by the app's word (not verified by this signer)`,
-      value: '−1000000000000',
+      value: '−1000000000000 smallest units',
     });
     resetDeclarationsForTests();
   });

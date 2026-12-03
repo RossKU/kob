@@ -129,19 +129,20 @@ describe('the confirmation table of a pair whose tokens have no ticker', () => {
     expect(token).toContain(`token B: ${B}`);
   });
 
-  it('reads each token on the scale the order names: the whole token the ticket used', () => {
+  it('says each token in smallest units, never in whole tokens of the scale the order names (finding R20A-1)', () => {
     const s = summarize(kob, built, MAKER.pk, signerTokenHints(kob, built, MAKER.pk, empty, NET));
-    expect(s.orders[0]!.token).toContain(`token A: ${A} (${decimalsOfScale(pair.base.scale)} decimals, from its price scale)`);
+    expect(s.orders[0]!.token).toBe(`token A: ${A} (raw amounts: nothing this signer verified states its decimals) · token B: ${B} (raw amounts: nothing this signer verified states its decimals). Its prices are per the number of smallest units that the price scale of the order names`);
     const held = pair.custodies[0]!.amount;
-    expect(s.orders[0]!.rows.find((r) => r.id === 'pairEscrowA')!.value).toBe(`${formatTokenAmount(held, decimalsOfScale(pair.base.scale)!, { group: ',' })} token A`);
+    expect(s.orders[0]!.rows.find((r) => r.id === 'pairEscrowA')!.value).toBe(`${held} smallest units of token A`);
+    expect(s.orders[0]!.rows.find((r) => r.id === 'price')!.value).toBe(`${decode(empty).orders[0]!.description.price} smallest units of token B per ${pair.base.scale} smallest units of token A`);
   });
 
   it('a declaration the frame verified comes first, as on the ticket; the app\'s declared hint alone is its word', () => {
     const decimals = decimalsOfScale(pair.base.scale)!;
     const s = summarize(kob, built, MAKER.pk, trustedHints([], undefined, new Map([[A, { ticker: 'AAA', decimals }]])));
     expect(s.orders[0]!.token).toContain(`token A: ${A} (AAA, ${decimals} decimals, from its declaration, verified by this signer)`);
-    // the app's word: its decimals are not taken, the order's scale is
+    // the app's word: neither its decimals nor the order's scale are taken
     const told = summarize(kob, built, MAKER.pk, trustedHints([{ covenantId: A, ticker: 'AAA', decimals: decimals + 2, source: 'declared' }], undefined));
-    expect(told.orders[0]!.token).toContain(`token A: ${A} (${decimals} decimals, from its price scale) the app calls it AAA (not verified by this signer)`);
+    expect(told.orders[0]!.token).toContain(`token A: ${A} (raw amounts: nothing this signer verified states its decimals) the app calls it AAA, ${decimals + 2} decimals by the app's word (not verified by this signer)`);
   });
 });

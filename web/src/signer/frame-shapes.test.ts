@@ -304,16 +304,17 @@ it('the frame lines of each action', async () => {
   fs.writeFileSync(out, text.join('\n'));
 });
 
-describe('a token the frame cannot name: the unit is "token", the token is named once in full (TN10 TUSD)', () => {
+describe('a token the frame cannot name: its amounts are smallest units, the token is named once in full (TN10 TUSD)', () => {
   it('a market buy with a scale hint and the app\'s name', () => {
     const b = build('create.bid.market');
     const cov = (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { state: { tokenCovId: string } }).state?.tokenCovId ?? (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { tokenCovId: string }).tokenCovId;
     const s = summarize(kob, b, MAKER.pk, [{ covenantId: cov, ticker: '', decimals: 8, source: 'scale', appName: 'TUSD' }]);
     const o = s.orders[0]!;
-    // the app's 8 decimals are not taken: the order's own scale (10^3) names them
-    expect(o.token).toBe(`${cov} (3 decimals, from its price scale) the app calls it TUSD (not verified by this signer)`);
+    // neither the app's 8 decimals nor the order's own scale (10^3) name its decimals
+    expect(o.token).toBe(`${cov} (raw amounts: nothing this signer verified states its decimals) the app calls it TUSD, 8 decimals by the app's word (not verified by this signer). Its prices are per the number of smallest units that the price scale of the order names`);
     const values = o.rows.map((r) => r.value).join(' | ');
-    expect(values).toMatch(/KAS per token/);
+    expect(values).toMatch(/KAS per 1000 smallest units/);
+    expect(values).not.toMatch(/KAS per token/);
     expect(values).not.toMatch(/[0-9a-f]{8}…[0-9a-f]{8}/);
     expect(values).not.toMatch(/TUSD/);
     expect(o.rows.some((r) => r.label === 'Buys with this budget')).toBe(true);

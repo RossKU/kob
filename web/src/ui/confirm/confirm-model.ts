@@ -219,10 +219,37 @@ const unitOf = (ref: TokenRef): string => (ref.ticker == null || tickerNeedsId(r
  * else its raw amount, said so.
  */
 export function tokenAmountText(ref: TokenRef, amount: bigint, tr: Translate = t): string {
+  if (ref.smallestUnits) return smallestText(ref, amount, tr);
   return ref.decimals === null
     ? tr('token.amount.assumed', { amount: formatTokenAmount(amount, RAW_TOKEN_DECIMALS, GROUP), token: unitOf(ref) })
     : `${formatTokenAmount(amount, ref.decimals, GROUP)} ${unitOf(ref)}`;
 }
+
+/** The name of a token whose amounts are in smallest units: "token A" on a pair order, else none. */
+const roleOf = (ref: TokenRef): string | null => (ref.ticker && ref.ticker !== t('signer.token.unit') ? ref.ticker : null);
+
+/**
+ * `amount` smallest units of `ref`, a token the signer frame did not verify, as in "2000 smallest
+ * units" or "1 smallest unit of token A". The amount is never scaled or grouped.
+ */
+export function smallestText(ref: TokenRef, amount: bigint, tr: Translate = t): string {
+  const role = roleOf(ref);
+  const key = amount === 1n ? (role ? 'signer.token.smallestOneOf' : 'signer.token.smallestOne') : role ? 'signer.token.smallestOf' : 'signer.token.smallest';
+  return tr(key, { amount: amount.toString(), role: role ?? '' });
+}
+
+/** The unit of `ref`'s amounts: its ticker, or "smallest units (of token A)" where it has none. */
+const amountUnitOf = (ref: TokenRef, tr: Translate): string => {
+  if (!ref.smallestUnits) return unitOf(ref);
+  const role = roleOf(ref);
+  return role ? tr('signer.token.smallestUnitsOf', { role }) : tr('signer.token.smallestUnits');
+};
+
+/**
+ * What a price of `ref` is per: a whole token, or for a token in smallest units the `scale` of them
+ * its order names, as in "per 100000000 smallest units".
+ */
+const perOf = (ref: TokenRef, scale: bigint, tr: Translate): string => (ref.smallestUnits && scale > 0n ? smallestText(ref, scale, tr) : unitOf(ref));
 
 /**
  * The decimals a price or an amount of `ref` is shown with: its own, else none (i18n
@@ -231,14 +258,14 @@ export function tokenAmountText(ref: TokenRef, amount: bigint, tr: Translate = t
 const decimalsOf = (ref: TokenRef): number => ref.decimals ?? RAW_TOKEN_DECIMALS;
 /**
  * `ref` read on the scale its order names, where nothing else states its decimals: what the order
- * quotes per.
+ * quotes per. A token in smallest units keeps them.
  */
-const onScale = (ref: TokenRef, scale: bigint): TokenRef => (ref.decimals === null ? { ...ref, decimals: decimalsOfScale(scale) } : ref);
+const onScale = (ref: TokenRef, scale: bigint): TokenRef => (ref.decimals === null && !ref.smallestUnits ? { ...ref, decimals: decimalsOfScale(scale) } : ref);
 
 function refOf(registry: TokenRegistry | null | undefined, covenantId: Hex): TokenRef {
   const t0 = registry?.byCovenantId.get(covenantId);
   return t0
-    ? { covenantId, ticker: t0.ticker, decimals: t0.decimals, display: '', inRegistry: true, tradable: t0.tradable }
+    ? { covenantId, ticker: t0.ticker, decimals: t0.decimals, display: '', inRegistry: true, tradable: t0.tradable, ...(t0.smallestUnits ? { smallestUnits: true } : {}) }
     : { covenantId, ticker: null, decimals: null, display: '', inRegistry: false, tradable: false };
 }
 
@@ -319,6 +346,8 @@ function kasPerToken(price: bigint, d: OrderDescription, f: Fmt): string {
 
 function priceText(price: bigint, d: OrderDescription, f: Fmt): { value: string; detail?: string } {
   if (d.scale <= 0n) return { value: `${formatKas(price, GROUP)} KAS` };
+  // a token in smallest units: the state price as it is, KAS per the scale of smallest units
+  if (f.ref.smallestUnits) return { value: f.tr('confirm.f.perUnit', { price: formatKas(price, GROUP), unit: 'KAS', per: perOf(f.ref, d.scale, f.tr) }) };
   return {
     // "X KAS per TOKEN" (whole tokens), never the pair notation "X TOKEN / KAS".
     value: f.tr('confirm.f.perUnit', { price: formatPricePerToken(price, decimalsOf(f.ref), d.scale, GROUP), unit: 'KAS', per: unitOf(f.ref) }),
@@ -353,6 +382,12 @@ const bUnit = (ref: TokenRef): string => unitOf(ref);
 function pairPriceText(price: bigint, d: OrderDescription, f: Fmt): { value: string; detail?: string } {
   const bRef = onScale(refOf(f.registry, d.pair!.quote.covId), d.pair!.quote.scale);
   const aName = unitOf(f.ref);
+  // A token in smallest units on either side: B said in its own units (smallest ones where B is
+  // unverified), per whole A, or per the scale of A's smallest units where A is unverified.
+  if (f.ref.smallestUnits || bRef.smallestUnits) {
+    const amount = f.ref.smallestUnits || d.scale <= 0n ? price : statePriceToTokenPrice(price, decimalsOf(f.ref), d.scale, 'nearest');
+    return { value: f.tr('confirm.f.per', { price: tokenAmountText(bRef, amount, f.tr), per: perOf(f.ref, d.scale, f.tr) }) };
+  }
   if (d.scale <= 0n) return { value: f.tr('confirm.f.perUnit', { price: pairNumber(bRef, price), unit: bUnit(bRef), per: aName }) };
   const perWholeA = statePriceToTokenPrice(price, decimalsOf(f.ref), d.scale, 'nearest');
   return { value: f.tr('confirm.f.perUnit', { price: pairNumber(bRef, perWholeA), unit: bUnit(bRef), per: aName }) };
@@ -379,7 +414,12 @@ function pairRows(d: OrderDescription, f: Fmt): Row[] {
   const aName = unitOf(f.ref);
   const bName = unitOf(bRef);
   const rows: Row[] = [];
-  rows.push(row('pairPair', tr('confirm.f.pairPair'), tr(d.side === 'sell' ? 'confirm.f.pairSells' : 'confirm.f.pairBuys', { base: aName, quote: bName })));
+  // a token in smallest units says what its prices are in: its smallest units, per the order's scale
+  const inSmallest = f.ref.smallestUnits || bRef.smallestUnits;
+  const pairText = inSmallest
+    ? tr(d.side === 'sell' ? 'confirm.f.pairSellsIn' : 'confirm.f.pairBuysIn', { base: aName, quote: bName, quoteUnit: amountUnitOf(bRef, tr), basePer: perOf(f.ref, d.scale, tr) })
+    : tr(d.side === 'sell' ? 'confirm.f.pairSells' : 'confirm.f.pairBuys', { base: aName, quote: bName });
+  rows.push(row('pairPair', tr('confirm.f.pairPair'), pairText));
   if (x.escrowA > 0n) rows.push(row('pairEscrowA', tr('confirm.f.pairEscrowA'), tokenAmountText(f.ref, x.escrowA, tr)));
   if (x.escrowB > 0n) rows.push(row('pairEscrowB', tr(x.kind === 'KobIfdPair' && d.side === 'sell' ? 'confirm.f.pairPrefundB' : 'confirm.f.pairEscrowB'), tokenAmountText(bRef, x.escrowB, tr)));
   // The whole amount at the order's own bound: a resting or auction pair order (KobPair). A
@@ -457,7 +497,10 @@ function curveRows(d: OrderDescription, c: NonNullable<OrderDescription['curve']
   ];
   if (d.tip > 0n) rows.push(row('tip', tr('confirm.f.tip'), p(d.tip), 'warn', tr('confirm.f.curveTipHint')));
   rows.push(row('minFill', tr('confirm.f.minFill'), tokenAmountText(f.ref, d.minFill, tr), 'muted', tr('confirm.f.minFillHint')));
-  rows.push(row('curveTable', tr('confirm.f.curveTable'), tablePreview(c.table, (x) => formatPricePerToken(x, decimalsOf(f.ref), d.scale, GROUP)), 'muted', tr('confirm.f.curveTableHint')));
+  const table = f.ref.smallestUnits
+    ? tr('confirm.f.curveTableIn', { table: tablePreview(c.table, (x) => formatKas(x, GROUP)), per: perOf(f.ref, d.scale, tr) })
+    : tablePreview(c.table, (x) => formatPricePerToken(x, decimalsOf(f.ref), d.scale, GROUP));
+  rows.push(row('curveTable', tr('confirm.f.curveTable'), table, 'muted', tr('confirm.f.curveTableHint')));
   return rows;
 }
 
@@ -512,7 +555,9 @@ export function orderRows(d: OrderDescription, extra: OrderExtra, f0: Fmt): Row[
     const allIn = sell ? (bound > tip ? bound - tip : 0n) : bound + tip;
     if (tip > 0n || d.entry || isCond || d.tif !== null || decays) {
       const a = p(allIn);
-      const label = decays ? (sell ? tr('confirm.f.worstAllInReceive') : tr('confirm.f.worstAllInPay')) : sell ? tr('confirm.f.allInReceive') : tr('confirm.f.allInPay');
+      // a price in smallest units is not per token: the label leaves the unit to the price
+      const inSmallest = f.ref.smallestUnits || (pair && refOf(f.registry, d.pair!.quote.covId).smallestUnits) ? 'In' : '';
+      const label = tr(`confirm.f.${decays ? (sell ? 'worstAllInReceive' : 'worstAllInPay') : sell ? 'allInReceive' : 'allInPay'}${inSmallest}`);
       rows.push(row('allIn', label, a.value, decays ? 'warn' : 'normal', a.detail));
     }
   }
@@ -559,9 +604,11 @@ export function orderRows(d: OrderDescription, extra: OrderExtra, f0: Fmt): Row[
     if (!pair) rows.push(row('exposure', tr('confirm.f.exposure'), tr(sell ? 'confirm.f.exposureValueSell' : 'confirm.f.exposureValueBuy', { amount: tokenAmountText(f.ref, trg.minTouch, tr), seconds: secondsOf(trg.minRestDaa) })));
     if (trg.keeperTip > 0n) rows.push(row('keeperTip', tr('confirm.f.keeperTip'), kas(trg.keeperTip), 'muted'));
     if (trg.trailStep > 0n) {
-      const step = pair ? p(trg.trailStep).value : kasPerToken(trg.trailStep, d, f);
-      const gap = pair ? p(trg.trailGap).value : kasPerToken(trg.trailGap, d, f);
-      rows.push(row('trail', tr(pair ? 'confirm.f.pairTrail' : 'confirm.f.trail'), tr(pair ? 'confirm.f.pairTrailValue' : 'confirm.f.trailValue', { step, gap, minutes: (Number(trg.trailWait) / DAA_PER_SECOND / 60).toString() })));
+      // a token in smallest units: each step and gap as a whole price, per the scale of them
+      const full = pair || !!f.ref.smallestUnits;
+      const step = full ? p(trg.trailStep).value : kasPerToken(trg.trailStep, d, f);
+      const gap = full ? p(trg.trailGap).value : kasPerToken(trg.trailGap, d, f);
+      rows.push(row('trail', tr(pair ? 'confirm.f.pairTrail' : 'confirm.f.trail'), tr(full ? 'confirm.f.pairTrailValue' : 'confirm.f.trailValue', { step, gap, minutes: (Number(trg.trailWait) / DAA_PER_SECOND / 60).toString() })));
     }
     rows.push(row('armed', tr('confirm.f.armed'), trg.armed > 0n ? tr('confirm.f.armedYes') : tr('confirm.f.armedNo'), 'muted'));
   }

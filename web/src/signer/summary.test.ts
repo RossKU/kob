@@ -151,14 +151,14 @@ describe('signer summary: timing without a clock', () => {
 });
 
 describe('signer summary: a token without a hint', () => {
-  it('says its amounts and prices in whole tokens on the scale its order names, as the ticket did (TN10 2026-10-15)', () => {
+  it('says its amounts in smallest units and its prices per the scale its order names, never in whole tokens of that scale (finding R20A-1)', () => {
     const s = summarize(kob, build('create.ask'), MAKER_PK, []);
     const rows = s.orders[0]!.rows;
-    // the unit is the plain word "token"; the token is named once, by its whole id, above
-    expect(rows.find((r) => /amount/i.test(r.label))?.value).toBe('10 token');
+    // the token is named once, by its whole id, above
+    expect(rows.find((r) => /amount/i.test(r.label))?.value).toBe('10000 smallest units');
     const price = rows.find((r) => /limit price/i.test(r.label))?.value ?? '';
-    expect(price).toMatch(/KAS per token$/);
-    expect(s.orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\)$/);
+    expect(price).toBe('2.5 KAS per 1000 smallest units');
+    expect(s.orders[0]!.token).toBe(`${s.decoded.orders[0]!.description.tokenCovId} (raw amounts: nothing this signer verified states its decimals). Its prices are per the number of smallest units that the price scale of the order names`);
     expect(rows.map((r) => r.value).join(' ')).not.toMatch(/base unit/);
     // with the decimals known the price stays per whole token
     const known = summarize(kob, build('create.ask'), MAKER_PK, HINTS).orders[0]!.rows.find((r) => /limit price/i.test(r.label))?.value ?? '';

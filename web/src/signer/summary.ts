@@ -31,7 +31,7 @@ const wholeId = (h: string): string => h;
  */
 const signUnit = (ticker: string, _covenantId?: string): string => (tickerNeedsId(ticker) ? t('signer.token.unit') : ticker);
 import type { BuiltTx, Hex } from '../kob/types';
-import { decimalsOfScale, formatKas, formatTokenAmount, standardScale } from '../kob/units';
+import { decimalsOfScale, formatKas, formatPricePerToken, formatTokenAmount, standardScale } from '../kob/units';
 import type { KobWasm } from '../kob/wasm';
 import { RAW_TOKEN_DECIMALS, t } from '../i18n';
 import { formatRowTime } from '../ui/kit/format';
@@ -173,20 +173,18 @@ const verifiedTicker = (h: TokenHint | undefined): string | null => (h && h.tick
  * the app gives it that the frame cannot vouch for, said to be the app's.
  */
 function frameTokenName(covenantId: Hex, hint: TokenHint | undefined): string {
-  const h = hint && (hint.source === 'program' || hint.source === 'issued') ? appWord(hint) : hint;
+  const h = hint && (hint.source === 'program' || hint.source === 'issued' || hint.source === 'scale') ? appWord(hint) : hint;
   // the ticker the label states: a vouched one, else the word "token"
   const ticker = verifiedTicker(h);
   const known = !h || h.source === 'assumed'
     ? t('signer.token.assumed')
-    : h.source === 'scale'
-      ? t('signer.token.scale', { decimals: h.decimals })
-      : h.source === 'declared'
-        ? h.listedElsewhere
-          ? t('signer.token.declaredNotListed', { ticker: h.listedElsewhere, decimals: h.decimals })
-          : ticker ? t('signer.token.declared', { ticker, decimals: h.decimals }) : t('signer.token.declaredNoTicker', { decimals: h.decimals })
-        : h.declaredDecimals !== undefined
-          ? t('signer.token.listedDeclared', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals, declared: h.declaredDecimals })
-          : t('signer.token.listed', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals });
+    : h.source === 'declared'
+      ? h.listedElsewhere
+        ? t('signer.token.declaredNotListed', { ticker: h.listedElsewhere, decimals: h.decimals })
+        : ticker ? t('signer.token.declared', { ticker, decimals: h.decimals }) : t('signer.token.declaredNoTicker', { decimals: h.decimals })
+      : h.declaredDecimals !== undefined
+        ? t('signer.token.listedDeclared', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals, declared: h.declaredDecimals })
+        : t('signer.token.listed', { ticker: ticker ?? t('signer.token.unit'), decimals: h.decimals });
   // Only the app's word is said as the app's. A vouched ticker that cannot be a unit is left out.
   const named = h?.appName ?? null;
   const stated = h?.appDecimals;
@@ -196,27 +194,28 @@ function frameTokenName(covenantId: Hex, hint: TokenHint | undefined): string {
   return `${covenantId} (${known})${app ? ` ${app}` : ''}`;
 }
 
+/** In the frame, a token whose decimals the frame did not verify: its amounts are smallest units. */
+const unverified = (h: TokenHint | undefined): boolean => !h || h.source === 'assumed';
+
+/** `v` smallest units of a token the frame did not verify, as in "2000 smallest units". */
+const smallest = (v: bigint): string => t(v === 1n ? 'signer.token.smallestOne' : 'signer.token.smallest', { amount: v.toString() });
+
 /**
  * A TokenRef from the app's hint. Its ticker and decimals are labels. Without a hint, amounts stay
  * in base units. In the frame the unit of every amount and price is a ticker the frame vouches for,
  * else the plain word "token" ("token A" / "token B" on a pair order): never an id fragment and never
- * the app's unverified ticker.
+ * the app's unverified ticker. A token the frame did not verify is in smallest units
+ * (`smallestUnits`), its prices per the scale its order names.
  */
 function refOfHint(covenantId: Hex, hints: TokenHint[], frame = false, role?: 'A' | 'B'): TokenRef {
   const h = hints.find((x) => x.covenantId === covenantId);
   const ticker = frame ? (verifiedTicker(h) ?? (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : h ? (h.ticker || (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : null;
-  return { covenantId, ticker, decimals: h?.decimals ?? null, display: tokenName(covenantId, h, frame), inRegistry: false, tradable: false };
+  const smallest = frame && unverified(h) ? { smallestUnits: true, decimals: RAW_TOKEN_DECIMALS } : {};
+  return { covenantId, ticker, decimals: h?.decimals ?? null, display: tokenName(covenantId, h, frame), inRegistry: false, tradable: false, ...smallest };
 }
 
-/**
- * Adds to the hints the scale the transaction's own orders name, for a token whose decimals nothing
- * else states. In the frame that is a token with no row of the pinned table and no declaration the
- * frame verified (an `assumed` hint, trusted-hints.ts).
- *
- * The order quotes per that whole token, as the ticket that planned it did. The scale is read from
- * the decoded transaction, in the frame too, so it is not the app's word.
- */
-function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenHint[] {
+/** The scale every order the transaction creates or spends names for each of its tokens. */
+function orderScales(s: SigningSummary): Map<Hex, bigint> {
   // Only the decoded orders state a scale here: their states are bound by their scripts.
   const scales = new Map<Hex, bigint>();
   const add = (d: OrderDescription | null | undefined): void => {
@@ -227,6 +226,17 @@ function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenH
   };
   for (const o of s.orders) add(o.description);
   for (const sp of s.spends) add(sp.description);
+  return scales;
+}
+
+/**
+ * Adds to the app's hints the scale the transaction's own orders name, for a token whose decimals
+ * nothing else states. The app's confirmation screen reads such a token per that whole token, as
+ * the ticket that planned it did. The signer frame never does: an order's scale is a term its maker
+ * picks, not a fact about the token (`withEveryToken`).
+ */
+function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenHint[] {
+  const scales = orderScales(s);
   const out = hints.filter((h) => h.source !== 'assumed' || !scales.has(h.covenantId) || decimalsOfScale(scales.get(h.covenantId)!) === null);
   for (const [covenantId, scale] of scales) {
     const decimals = decimalsOfScale(scale);
@@ -239,13 +249,24 @@ function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenH
 }
 
 /**
+ * The frame's hints with an `assumed` one added for every token the transaction names that has
+ * none: its amounts are then smallest units wherever they are said, a pair order's token B too.
+ */
+function withEveryToken(s: SigningSummary, hints: readonly TokenHint[]): TokenHint[] {
+  const ids = new Set<Hex>([...orderScales(s).keys(), ...s.net.tokens.map((x) => x.ref.covenantId), ...(s.take ? [s.take.ref.covenantId] : [])]);
+  const out = [...hints];
+  for (const id of ids) if (!out.some((h) => h.covenantId === id)) out.push({ covenantId: id, ticker: '', decimals: RAW_TOKEN_DECIMALS, source: 'assumed' });
+  return out;
+}
+
+/**
  * The hints as the confirmation model's registry lookup, which it uses for a pair order's quote
  * token B. Only the ticker and decimals are filled.
  */
 function hintRegistry(hints: TokenHint[], frame = false): TokenRegistry {
   // a pair order's quote token B: in the frame its unit is a vouched ticker or "token B"
   const tickerOf = (h: TokenHint) => (frame ? (verifiedTicker(h) ?? t('signer.token.unitRole', { role: 'B' })) : h.ticker || t('signer.token.unitRole', { role: 'B' }));
-  const byCovenantId = new Map(hints.map((h) => [h.covenantId, { covenantId: h.covenantId, ticker: tickerOf(h), decimals: h.decimals, tradable: false, ...(frame ? { openList: true } : {}) } as unknown as TokenInfo]));
+  const byCovenantId = new Map(hints.map((h) => [h.covenantId, { covenantId: h.covenantId, ticker: tickerOf(h), decimals: h.decimals, tradable: false, ...(frame ? { openList: true } : {}), ...(frame && unverified(h) ? { smallestUnits: true } : {}) } as unknown as TokenInfo]));
   return { network: '', templates: [], templateChecks: [], tokens: [], byCovenantId };
 }
 
@@ -271,9 +292,12 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   // row, and an if-done exit's open expiry starts only when the exit is created.
   const at = rows.findIndex((r) => r.id === 'expiry' || r.id === 'deadline');
   if (terms && at >= 0 && d.expiryDaa > 0n && d.expiryDaa < 1n << 60n) rows.splice(at + 1, 0, { id: 'refundOpen', label: t('signer.order.refundOpen'), value: t('signer.order.refundOpenValue', { tip: `${formatKas(d.refundTip)} KAS` }) });
+  // a token in smallest units: its prices are per the scale its order names, and the frame says so
+  const inSmallest = terms && (d.pair ? [d.pair.base.covId, d.pair.quote.covId].some((id) => unverified(hints.find((h) => h.covenantId === id))) : f.ref.smallestUnits);
+  const token = pairToken ?? f.ref.display;
   return {
     title: orderTitle(d, extra.deadline, f),
-    token: pairToken ?? f.ref.display,
+    token: inSmallest ? `${token}. ${t('signer.token.pricesPerScale')}` : token,
     rows,
     exit: exit ? { ...exit, title: t('confirm.exitOf', { title: exit.title }) } : null,
   };
@@ -318,6 +342,8 @@ function flippedSummary(o: DecodedOrder, hint: TokenHint | undefined, kob: KobWa
   const d = o.description;
   const kind = baseKind(d.kind);
   if (!hint?.inverted || d.pair || d.entry || (kind !== 'KobAsk' && kind !== 'KobBid') || d.scale <= 0n || d.price <= 0n) return null;
+  // in the frame a token in smallest units is said as the chain holds it, per its own scale
+  if (terms && unverified(hint)) return null;
   const T = hint.ticker ? signUnit(hint.ticker, d.tokenCovId) : t('signer.token.unit');
   const dec = hint.decimals;
   const scale = d.scale;
@@ -516,14 +542,15 @@ const MAX_CLOSED_LINES = 8;
 const MAX_FILLS_SEARCHED = 64n;
 
 /**
- * The orders whose price scale does not fit the decimals the app gave their token: those it creates,
- * spends or takes. Any such order blocks Approve.
+ * The orders whose price scale does not fit the verified decimals of their token: those it creates,
+ * spends or takes, an if-done entry's exit, and both tokens of a pair order. Any such order blocks
+ * Approve.
  *
- * Take a plain order of a token whose decimals the app says it knows, meaning any hint but an
- * `assumed` one. It quotes its price per the standard scale of `10^min(decimals, 9)` base units,
- * which is what the app plans. The frame cannot check the decimals themselves. But an order whose
- * scale disagrees with them reads differently under a different hint, so the same order could read
- * as 0.5, 500,000,000 or 0.05 tokens.
+ * In the frame a token's decimals are verified when a row of its table or a declaration it verified
+ * states them (any hint but an `assumed` one). An order of such a token quotes its price per the
+ * standard scale of `10^min(decimals, 9)` base units, which is what the app plans. An order whose
+ * scale disagrees could read as 0.5, 500,000,000 or 0.05 tokens. A token the frame did not verify
+ * is said in smallest units, per the order's own scale, so its scale is not held to any.
  */
 function scaleMismatches(s: SigningSummary, hints: TokenHint[]): { code: string }[] {
   const out: { code: string }[] = [];
@@ -535,14 +562,17 @@ function scaleMismatches(s: SigningSummary, hints: TokenHint[]): { code: string 
   // The orders it creates, the orders it spends (a cancel's token line uses the same decimals) and
   // the orders a take fills (its token line), so app decimals cannot misstate any of them by a power
   // of ten.
-  for (const d of [...s.orders.map((o) => o.description), ...s.spends.map((x) => x.description)]) {
-    if (d && !d.pair) check(d.tokenCovId, d.scale);
+  const order = (d: OrderDescription | null | undefined): void => {
+    if (!d) return;
+    if (!d.pair) check(d.tokenCovId, d.scale);
     // a pair order names the scale of both its tokens
-    if (d?.pair) {
+    if (d.pair) {
       check(d.pair.base.covId, d.pair.base.scale);
       check(d.pair.quote.covId, d.pair.quote.scale);
     }
-  }
+    order(d.entry?.exit);
+  };
+  for (const d of [...s.orders.map((o) => o.description), ...s.spends.map((x) => x.description)]) order(d);
   if (s.take) check(s.take.ref.covenantId, s.take.scale);
   return out;
 }
@@ -551,7 +581,7 @@ function scaleMismatches(s: SigningSummary, hints: TokenHint[]): { code: string 
  * Adds the delivery the order is signed with, a signed term. It names the mode, and for a top-up
  * its tip and threshold. An if-done entry's delivery goes on its exit.
  */
-function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[]): SummaryOrder {
+function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[], terms = false): SummaryOrder {
   const dl = o.delivery;
   if (!dl) return sum;
   const d = o.description;
@@ -561,7 +591,10 @@ function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[]): S
   const rows: SummaryOrder['rows'] = [{ id: 'delivery', label: t('signer.delivery.label'), value: t(`signer.delivery.${mode}`) }];
   if (dl.mode === 2n) {
     rows.push({ id: 'topupTip', label: t('signer.delivery.tip'), value: `${formatKas(dl.topupTip)} KAS` });
-    rows.push({ id: 'recvThreshold', label: t('signer.delivery.threshold'), value: formatTokenAmount(dl.recvThreshold, hint ? hint.decimals : RAW_TOKEN_DECIMALS) });
+    // in the frame with its unit: whole tokens of verified decimals, else smallest units
+    const unit = verifiedTicker(hint) ?? t('signer.token.unit');
+    const threshold = !terms ? formatTokenAmount(dl.recvThreshold, hint ? hint.decimals : RAW_TOKEN_DECIMALS) : unverified(hint) ? smallest(dl.recvThreshold) : `${formatTokenAmount(dl.recvThreshold, hint!.decimals)} ${unit}`;
+    rows.push({ id: 'recvThreshold', label: t('signer.delivery.threshold'), value: threshold });
   }
   if (dl.exit && sum.exit) return { ...sum, exit: { ...sum.exit, rows: [...sum.exit.rows, ...rows] } };
   return { ...sum, rows: [...sum.rows, ...rows] };
@@ -574,20 +607,29 @@ function withDelivery(sum: SummaryOrder, o: DecodedOrder, hints: TokenHint[]): S
  * - the fee.
  */
 export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: KobWasm, terms = false, built?: BuiltTx, facts?: InputFacts): SignerSummary {
-  // In the frame a scale, program or issuance hint is the app's word: only an order of the
-  // transaction states a scale (`withOrderScales`). The core gives the frame trusted hints only
-  // (trusted-hints.ts); this holds for any other caller too.
-  const hints = withOrderScales(s, terms ? appHints.map((h) => (h.source === 'scale' || h.source === 'program' || h.source === 'issued' ? appWord(h) : h)) : appHints);
+  // In the frame a scale, program or issuance hint is the app's word, and no order's scale names a
+  // token's decimals: a token the frame did not verify is in smallest units everywhere. The core
+  // gives the frame trusted hints only (trusted-hints.ts); this holds for any other caller too.
+  const hints = terms ? withEveryToken(s, appHints.map((h) => (h.source === 'scale' || h.source === 'program' || h.source === 'issued' ? appWord(h) : h))) : withOrderScales(s, appHints);
   const lines: SummaryLine[] = [];
   const k = s.net.kas;
   const kas = (v: bigint) => `${formatKas(v)} KAS`;
   lines.push({ label: t('signer.net.kas'), value: signed(k.walletDelta, kas), dir: k.walletDelta < 0n ? 'out' : k.walletDelta > 0n ? 'in' : null });
-  // Every token figure carries its unit, as in "−2 EXKCC". A token nothing names has none to
-  // carry. That is an assumed one, whose amount is raw and whose label is its covenant id.
-  // In the frame the unit is a ticker the frame vouches for, else the word "token" (the token is
-  // named in full in the line's label): never the app's ticker, never an id fragment.
+  // Every token figure carries its unit, as in "−2 EXKCC". In the frame the unit is a ticker the
+  // frame vouches for, else the word "token" (the token is named in full in the line's label):
+  // never the app's ticker, never an id fragment. A token the frame did not verify is said in
+  // smallest units (`tokenText`). Outside the frame an assumed token has no unit to carry.
   const unitOf = (hint: TokenHint | undefined): string =>
     terms ? (hint && hint.source !== 'assumed' ? ` ${verifiedTicker(hint) ?? t('signer.token.unit')}` : '') : hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
+  // A token amount: in the frame, whole tokens of verified decimals or else smallest units.
+  const tokenText = (hint: TokenHint | undefined, v: bigint): string => (terms && unverified(hint) ? smallest(v) : `${formatTokenAmount(v, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`);
+  // A state price (sompi per `scale` base units): in the frame, per whole token of verified
+  // decimals or else per that many smallest units.
+  const pricePer = (hint: TokenHint | undefined, v: bigint, scale: bigint, unit: string): string => {
+    if (terms && unverified(hint) && scale > 0n) return t('signer.net.pricePer', { price: formatKas(v), unit: smallest(scale) });
+    if (terms && hint && scale > 0n && scale !== 10n ** BigInt(hint.decimals)) return t('signer.net.pricePer', { price: formatPricePerToken(v, hint.decimals, scale), unit });
+    return t('signer.net.pricePer', { price: formatKas(v), unit });
+  };
   // Whom a payment or transfer to other keys goes to: each WHOLE key (never shortened in the
   // middle: a chosen head and tail is cheap to grind), and an output to a
   // script the decoder could not read as such.
@@ -599,7 +641,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   for (const tok of s.net.tokens) {
     const hint = hints.find((h) => h.covenantId === tok.ref.covenantId);
     const label = tokenName(tok.ref.covenantId, hint, terms);
-    const amount = (v: bigint) => `${formatTokenAmount(v, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
+    const amount = (v: bigint) => tokenText(hint, v);
     if (tok.walletDelta !== 0n) lines.push({ label, value: signed(tok.walletDelta, amount), dir: tok.walletDelta < 0n ? 'out' : 'in' });
     if (tok.toOthers > 0n) lines.push({ label: t('signer.net.tokensToOthers', { token: label }), value: to(s.outputs.filter((o) => o.kind === 'token-out' && o.token?.ref.covenantId === tok.ref.covenantId), amount(tok.toOthers)), dir: 'out', mono: true });
     // An unlock says what the wallet's creator lock held. The line above says it comes to this key.
@@ -608,7 +650,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   const merged = mergedTokens(s);
   for (const m of merged ?? []) {
     const hint = hints.find((h) => h.covenantId === m.ref.covenantId);
-    const amount = `${formatTokenAmount(m.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
+    const amount = tokenText(hint, m.amount);
     lines.push({ label: t('signer.net.merged', { token: tokenName(m.ref.covenantId, hint, terms) }), value: t('signer.net.mergedValue', { inCount: m.inCount, outCount: m.outCount, amount }), dir: null });
   }
   if (k.locked.total > 0n) lines.push({ label: t('signer.net.locked'), value: kas(k.locked.total), dir: null });
@@ -627,10 +669,11 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
       const n = amended.description;
       const hint = hints.find((h) => h.covenantId === d.tokenCovId);
       const unit = unitOf(hint).trim() || t('signer.token.unit');
-      const amt = (v: bigint | null) => (v === null ? '-' : hint && hint.source !== 'assumed' ? `${formatTokenAmount(v, hint.decimals)} ${unit}` : t('signer.shape.rawUnitsShort', { amount: String(v) }));
-      const price = (v: bigint) => t('signer.net.pricePer', { price: formatKas(v), unit });
+      const amt = (v: bigint | null) => (v === null ? '-' : hint && hint.source !== 'assumed' ? `${formatTokenAmount(v, hint.decimals)} ${unit}` : terms ? smallest(v) : t('signer.shape.rawUnitsShort', { amount: String(v) }));
+      // the price before and after, each per the scale of its own state
+      const price = (v: bigint, scale: bigint) => pricePer(hint, v, scale, unit);
       const parts = [
-        d.price !== n.price ? t('signer.net.changePrice', { was: price(d.price), now: price(n.price) }) : null,
+        d.price !== n.price || d.scale !== n.scale ? t('signer.net.changePrice', { was: price(d.price, d.scale), now: price(n.price, n.scale) }) : null,
         d.amountLeft !== n.amountLeft ? t('signer.net.changeAmount', { was: amt(d.amountLeft), now: amt(n.amountLeft) }) : null,
         d.expiryDaa !== n.expiryDaa ? t('signer.net.changeExpiry', { was: String(d.expiryDaa), now: String(n.expiryDaa) }) : null,
         // every other signed term that changes, so none changes behind an unmarked row
@@ -651,7 +694,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     const token = sp.description?.pair ? (sp.description.pair.side === 'buy' ? sp.description.pair.base.covId : sp.description.pair.quote.covId) : sp.description?.tokenCovId;
     if (!token) continue;
     const hint = hints.find((h) => h.covenantId === token);
-    const amount = (v: bigint) => `${formatTokenAmount(v, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
+    const amount = (v: bigint) => tokenText(hint, v);
     if (sp.action === 'claim') lines.push({ label: t('signer.net.claims'), value: sp.covenantId!, dir: null, mono: true });
     lines.push({ label: t('signer.net.claimed', { token: tokenName(token, hint, terms) }), value: amount(b.amount), dir: null });
     if (b.toYou !== undefined && b.toOrder !== undefined) {
@@ -667,9 +710,12 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   if (s.take) {
     const tk = s.take;
     const hint = hints.find((h) => h.covenantId === tk.ref.covenantId);
-    const unit = hint && hint.source !== 'assumed' && hint.ticker ? signUnit(hint.ticker, hint.covenantId) : t('signer.token.unit');
-    lines.push({ label: t('signer.take.fills'), value: t('signer.take.fillsValue', { orders: tk.fills.length, amount: `${formatTokenAmount(tk.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)} ${unit}` }), dir: null });
-    if (tk.avgPrice !== null) lines.push({ label: t('signer.take.price'), value: t('signer.take.priceValue', { price: formatKas(tk.avgPrice), unit }), dir: null });
+    const unit = terms ? (unverified(hint) ? smallest(tk.scale) : (verifiedTicker(hint) ?? t('signer.token.unit'))) : hint && hint.source !== 'assumed' && hint.ticker ? signUnit(hint.ticker, hint.covenantId) : t('signer.token.unit');
+    const amount = terms ? tokenText(hint, tk.amount) : `${formatTokenAmount(tk.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)} ${unit}`;
+    // the average is sompi per the scale of the orders it fills
+    const avg = (v: bigint) => (terms && hint && !unverified(hint) && tk.scale > 0n && tk.scale !== 10n ** BigInt(hint.decimals) ? formatPricePerToken(v, hint.decimals, tk.scale) : formatKas(v));
+    lines.push({ label: t('signer.take.fills'), value: t('signer.take.fillsValue', { orders: tk.fills.length, amount }), dir: null });
+    if (tk.avgPrice !== null) lines.push({ label: t('signer.take.price'), value: t('signer.take.priceValue', { price: avg(tk.avgPrice), unit }), dir: null });
   }
   const fromTokens = freedFromTokens(s);
   if (fromTokens > 0n) lines.push({ label: t('signer.net.fromTokens'), value: kas(fromTokens), dir: null });
@@ -681,7 +727,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     // order) is shown as the chain holds it, and the screen says so instead of reading as the other
     // side of what the user pressed.
     const native = hint?.inverted ? { ...chain, token: t('signer.flip.native', { token: chain.token }) } : chain;
-    return withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints);
+    return withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints, terms);
   });
   const flippedTokens = new Set(hints.filter((h) => h.inverted).map((h) => h.covenantId));
   const nativePrices = (s.take && flippedTokens.has(s.take.ref.covenantId)) || s.orders.some((o) => o.amendedFrom !== undefined && flippedTokens.has(o.description.tokenCovId));
@@ -705,7 +751,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
       const hint = hints.find((h) => h.covenantId === cov);
       // with no ticker the amount carries the token's own label, as the token line above names it
       if (hint && hint.source !== 'assumed') return `${formatTokenAmount(v, hint.decimals)}${unitOf(hint)}`;
-      return t('signer.shape.rawUnitsShort', { amount: String(v) });
+      return smallest(v);
     };
     const v = frameShape(s, built, s.maker, kob, fmtToken);
     const overCap = v.ok ? termsOverCap(s) : null;
@@ -939,7 +985,7 @@ export function sessionSummary(terms: Pick<SessionTermsView, 'covenantId' | 'lin
   // declaration or convention was hinted. So the amount is in base units and says so, never as a
   // bare integer.
   const raw = !hint || hint.source === 'assumed';
-  const amount = raw ? t('signer.session.rawAmount', { amount: formatTokenAmount(terms.amount, RAW_TOKEN_DECIMALS) }) : `${formatTokenAmount(terms.amount, hint.decimals)}${unit}`;
+  const amount = raw ? smallest(terms.amount) : `${formatTokenAmount(terms.amount, hint.decimals)}${unit}`;
   const lines: SummaryLine[] = [
     { label: t('signer.session.token'), value: tokenName(terms.covenantId, hint, true), dir: null },
     { label: t('signer.session.what'), value: t('signer.session.whatValue', { utxos: terms.utxos, outputs: terms.outputs, amount }), dir: null },

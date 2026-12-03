@@ -167,7 +167,8 @@ describe('the amend line names every term that changes', () => {
   it('a changed minimum fill and start are named next to the price', () => {
     const b = built('amend.bid', (r) => Object.assign(r.amended.state, { minFill: '2000', activeFrom: '5' }));
     const line = frame(b).lines.find((l) => l.label === 'Changes order')!.value;
-    expect(line).toContain('price 2.45 KAS per token → 2.4 KAS per token');
+    // the token is not verified: each price is per the 1000 smallest units its state's scale names
+    expect(line).toContain('price 2.45 KAS per 1000 smallest units → 2.4 KAS per 1000 smallest units');
     expect(line).toContain('minFill 1000 → 2000');
     expect(line).toContain('activeFrom 0 → 5');
   });
