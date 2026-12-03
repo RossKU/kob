@@ -198,3 +198,18 @@ describe('a declaration the frame verifies from its launch proof', () => {
     expect(parseAppMessage({ ...base, declarations: { [cov]: proof() } })).not.toBeNull();
   });
 });
+
+describe('the creation screen', () => {
+  it('a declared symbol that reads as KAS is no unit of the amounts created (finding R20A-3)', async () => {
+    const { genesisClaimOf } = await import('../wallet/create');
+    const funding = [{ transactionId: '0c'.repeat(32), index: 0, amount: (500n * 100_000_000n).toString(), blockDaaScore: '1', pubkey: MAKER_PK }];
+    const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Not Kaspa', ticker: 'KAS', decimals: 8, supply: '1000', description: 'on chain' }, { funding, maker: MAKER_PK, network: 'testnet-10' });
+    const c = setup();
+    const r = c.send({ type: 'sign', id: 'c1', built: plan.built, prep: plan.prep, genesis: genesisClaimOf(plan.token), tokens: [] })!;
+    const shown = Object.fromEntries(r.summary.lines.map((l) => [l.label, l.value]));
+    expect(shown['Ticker (recorded on chain)']).toBe('KAS');
+    expect(shown['Total supply']).toBe('1000 token');
+    expect(shown['To you']).toBe('+1000 token');
+    expect(r.summary.lines.map((l) => l.value).join('\n')).not.toContain('1000 KAS');
+  });
+});

@@ -835,6 +835,9 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
   });
   if (prep.tx.outputs.some((o) => o.covenant || o.scriptPublicKey !== own)) throw new Error('pays another key');
   const decl = decodeDeclaration(kob, prep.tx.payload).token;
+  // The unit of the amounts below: the declared symbol, or the word "token" where it reads as KAS or
+  // is not plain ASCII. The Symbol row still shows it as declared.
+  const symbolUnit = decl.symbol ? signUnit(decl.symbol) : '';
   // A creator lock of this key that the declaration states, its terms parsed by kob-wasm. The
   // outputs its hash owns are this key's share, locked. An automatic lock's script is derived from
   // the terms and the program the claimed token outputs are checked under (below), and its genesis
@@ -891,7 +894,7 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
     }
     const n = curveNumbersOfState(s as never);
     const tip = BigInt(String(s.tip));
-    const units = (v: bigint) => `${formatTokenAmount(v, decl.decimals!)} ${decl.symbol ?? ''}`.trim();
+    const units = (v: bigint) => `${formatTokenAmount(v, decl.decimals!)} ${symbolUnit}`.trim();
     curveLines = [
       { label: t('signer.declare.curve'), value: t('signer.declare.curveValue', { levels: table.length, first: formatKas(table[0] ?? 0n), last: formatKas(table[table.length - 1] ?? 0n) }), dir: null },
       { label: t('signer.declare.curveLevelSize'), value: units(BigInt(String(s.levelSize))), dir: null },
@@ -939,11 +942,11 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
       : []),
     ...(claim && decl.decimals !== null
       ? [
-          { label: t('signer.declare.supply'), value: `${formatTokenAmount(supply, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null },
-          { label: t('signer.declare.toYou'), value: `+${formatTokenAmount(toMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'in' as const },
-          ...(onCurve > 0n ? [{ label: t('signer.declare.onCurve'), value: `${formatTokenAmount(onCurve, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
-          ...(lockedToMaker > 0n ? [{ label: t(lock!.kind === 'auto' ? 'signer.declare.lockedAuto' : 'signer.declare.locked', { date: formatRowDate(Number(lock!.until)) }), value: `${formatTokenAmount(lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
-          ...(supply > toMaker + onCurve + lockedToMaker ? [{ label: t('signer.declare.toOthers'), value: `${formatTokenAmount(supply - toMaker - onCurve - lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'out' as const }] : []),
+          { label: t('signer.declare.supply'), value: `${formatTokenAmount(supply, decl.decimals)} ${symbolUnit}`.trim(), dir: null },
+          { label: t('signer.declare.toYou'), value: `+${formatTokenAmount(toMaker, decl.decimals)} ${symbolUnit}`.trim(), dir: 'in' as const },
+          ...(onCurve > 0n ? [{ label: t('signer.declare.onCurve'), value: `${formatTokenAmount(onCurve, decl.decimals)} ${symbolUnit}`.trim(), dir: null }] : []),
+          ...(lockedToMaker > 0n ? [{ label: t(lock!.kind === 'auto' ? 'signer.declare.lockedAuto' : 'signer.declare.locked', { date: formatRowDate(Number(lock!.until)) }), value: `${formatTokenAmount(lockedToMaker, decl.decimals)} ${symbolUnit}`.trim(), dir: null }] : []),
+          ...(supply > toMaker + onCurve + lockedToMaker ? [{ label: t('signer.declare.toOthers'), value: `${formatTokenAmount(supply - toMaker - onCurve - lockedToMaker, decl.decimals)} ${symbolUnit}`.trim(), dir: 'out' as const }] : []),
           ...curveLines,
         ]
       : []),
