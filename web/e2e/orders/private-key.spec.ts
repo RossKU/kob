@@ -7,7 +7,7 @@ import type { Frame, Page } from '@playwright/test';
 import { test, expect, TEST_KEYS } from '../fixtures';
 import { KAS, disconnectWallet, fund, mockClock, openConnect, openMarket, gotoOrders } from '../helpers/env';
 import { chooseOption } from '../helpers/dropdown';
-import { runFlow } from '../helpers/orders';
+import { runFlow, seedOrders } from '../helpers/orders';
 import { clickPlace, confirmReceipt, expectStopped, fillFields, pickType, placedBy, readReceipt, readSignerFrame, waitReviewable, waitSubmitted, type ReceiptRead } from '../helpers/ticket';
 import { formatKas } from '../../src/kob/units';
 /**
@@ -451,32 +451,38 @@ test('a late Approve (9 s in the frame) on a market order: the frame is not show
   expect(Number(state.activeFrom)).toBeGreaterThanOrEqual(shownStart);
   expect(Number(state.activeFrom) - shownStart).toBeLessThanOrEqual(40);
   expect(Number(state.expiryDaa)).toBeGreaterThan(Number(state.activeFrom));
-  // the asks it buys from are spent without the key's signature: their previous transactions came
-  // from the index, each of them id-true
-  expect((await mock.prevTxStats()).calls, 'the index gave the previous transactions').toBeGreaterThan(0);
 });
 
-test('a previous transaction the index does not keep: the app says so and what to do, the frame is never shown, nothing is sent', async ({ appPage: page, mock }) => {
+test('a previous transaction the index does not keep: the app says so and what to do, the frame is never shown; once it is kept, the cancel signs', async ({ appPage: page, mock }) => {
   await fund(mock);
+  // an order of this key that another session placed: its custody is spent without the key's
+  // signature, and this tab holds no transaction of it
+  const [id] = await seedOrders(mock, [{ side: 'ask', price: 2_700_000, tokens: 3 }]);
   await openMarket(page, mock, { connect: false });
   await connectKey(page);
   await expect(page.getByTestId('wallet-address')).toBeVisible();
   await expect(page.getByTestId('signer-overlay')).toBeHidden();
-  // a market buy spends resting asks of other keys, none of them signed by this key
+  await gotoOrders(page);
+
   await mock.prevTxs('not_kept');
-  await chooseOption(page.getByTestId('order-type'), 'market');
-  await page.getByTestId('order-side-buy').click();
-  await page.getByTestId('order-amount').fill('1');
-  await waitReviewable(page);
-  await page.getByTestId('order-place').click();
-  const read = await expectStopped(page, 'failed', { code: 'prev-tx-unkept' });
-  const words = 'the index keeps no copy of one of those transactions';
-  await expect(page.getByTestId('toast-error')).toContainText(words);
-  await expect(page.getByTestId('toast-error')).toContainText('Use a wallet extension (KasWare or Kaspire) for this action.');
-  if (read.text) expect(read.text).toContain(words);
+  await page.getByTestId(`order-cancel-${id}`).click();
+  const card = page.getByTestId('tx-flow');
+  await expect(card).toContainText('the index keeps no copy of one of those transactions', { timeout: 30_000 });
+  await expect(card).toContainText('Nothing was signed or sent. Use a wallet extension (KasWare or Kaspire) for this action.');
   await expect(page.getByTestId('signer-overlay')).toBeHidden();
   expect(await mock.submitted(false), 'nothing was sent').toHaveLength(0);
-  expect((await mock.prevTxStats()).calls).toBeGreaterThan(0);
+  const asked = (await mock.prevTxStats()).calls;
+  expect(asked).toBeGreaterThan(0);
+
+  // the index answers from its transactions again: the same cancel is shown verified and signs
+  await mock.prevTxs(null);
+  await page.getByTestId('tx-flow-dismiss').click();
+  await page.getByTestId(`order-cancel-${id}`).click();
+  const shown = await approveInFrame(page, { title: 'Cancel order' });
+  expect(shown.fee).toMatch(/KAS$/);
+  await runFlow(page, mock, null, { steps: 1 });
+  await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
+  expect((await mock.prevTxStats()).calls).toBeGreaterThan(asked);
 });
 
 test.describe('the app\'s hints in the signer frame (a phone, 390 px)', () => {
