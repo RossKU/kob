@@ -8,7 +8,8 @@ import { proofTxOf, unsignedOutputs } from '../kob/prev-tx';
 import type { TxJson } from '../kob/types';
 import { placeGolden } from '../testing/chain-fixtures';
 import { streamBlockOf, txJsonOfBlockTx } from './block-stream';
-import { STREAM_OWN_PREV_TXS_MAX, STREAM_PREV_TXS_MAX, StreamPrevTxs } from './stream-prev-txs';
+import { STREAM_OWN_ENTRY_CHARS, STREAM_OWN_PREV_TXS_MAX, STREAM_PREV_TXS_MAX, StreamPrevTxs } from './stream-prev-txs';
+import { STORE_MAX_ENTRY_CHARS } from '../wallet/prev-tx-store';
 
 const kob = loadKobNode();
 
@@ -100,6 +101,32 @@ describe('the transactions standalone mode read', () => {
     for (let i = 0; i < STREAM_OWN_PREV_TXS_MAX + 1; i++) kept.note(p2shTx(base, idOf('0e', i)), 'own');
     expect(kept.size()).toBe(STREAM_OWN_PREV_TXS_MAX);
     expect(Object.keys(kept.txs([idOf('0e', 0), idOf('0e', 1)]).txs)).toEqual([idOf('0e', 1)]);
+  });
+
+  it("a flood of own entries, 12 large and 512 small, leaves the transaction of the key's live order", () => {
+    const base = placeGolden(kob, 'create.ask').signed.tx;
+    const live = idOf('0d', 1);
+    const ended = idOf('0d', 2);
+    const kept = new StreamPrevTxs(anyId, () => new Set([live]));
+    kept.note(p2shTx(base, live), 'own');
+    kept.note(p2shTx(base, ended), 'own');
+    // About 180,000 characters each, above the own entry bound: kept only as another key's.
+    const fat = 'ff'.repeat(90_000);
+    const large = Array.from({ length: 12 }, (_, i) => idOf('1a', i));
+    for (const id of large) kept.note(p2shTx(base, id, fat), 'own');
+    const small = Array.from({ length: STREAM_OWN_PREV_TXS_MAX }, (_, i) => idOf('5a', i));
+    for (const id of small) kept.note(p2shTx(base, id), 'own');
+    expect(Object.keys(kept.txs([live]).txs)).toEqual([live]);
+    // The own entry that no live order needs went first, then the oldest small one.
+    expect(Object.keys(kept.txs([ended, small[0]!, small[1]!]).txs)).toEqual([small[1]]);
+    // The large ones are another key's, so a flood of those pushes them out and leaves the live one.
+    for (let i = 0; i < STREAM_PREV_TXS_MAX; i++) kept.note(p2shTx(base, idOf('aa', i)), 'tracked');
+    expect(Object.keys(kept.txs(large).txs)).toEqual([]);
+    expect(Object.keys(kept.txs([live]).txs)).toEqual([live]);
+  });
+
+  it('an own entry is bounded like an entry of the browser store', () => {
+    expect(STREAM_OWN_ENTRY_CHARS).toBe(STORE_MAX_ENTRY_CHARS);
   });
 });
 
