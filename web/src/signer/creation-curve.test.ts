@@ -8,7 +8,7 @@ import type { KeyUtxo } from '../kob/types';
 import { loadKobNode } from '../kob/wasm.node';
 import { pubkeyOf } from '../testing/local-signer';
 import { genesisClaimOf } from '../wallet/create';
-import { creationSummary } from './summary';
+import { creationSummary, curveSummaryLines } from './summary';
 
 const kob = loadKobNode();
 const KAS = 100_000_000n;
@@ -35,5 +35,38 @@ describe('creation with a curve (signer frame)', () => {
     const moved = clone(plan.curve!);
     moved.output = 0;
     expect(() => creationSummary(kob, plan.prep, plan.built, maker, [], genesisClaimOf(plan.token, moved))).toThrow('claim');
+  });
+});
+
+// The curve's prices are sompi per `scale` base units. The scale of a token of more than 9 decimals
+// is 10^9, so every price is said per whole token after conversion.
+describe('a created curve says its prices per whole token', () => {
+  const curveLines = (lines: { label: string; value: string }[]) => lines.filter((l) => l.label.startsWith('Curve') || l.label === 'Sell on a curve').map((l) => `${l.label}: ${l.value}`);
+
+  it('8 decimals: the state prices are per whole token as they are', () => {
+    const s = creationSummary(kob, plan.prep, plan.built, maker, [], genesisClaimOf(plan.token, plan.curve));
+    expect(curveLines(s.lines)).toEqual([
+      'Sell on a curve: 100 levels, 0.00446132 to 0.02230663 KAS per token',
+      'Curve: tokens per level: 9000 CURV',
+      'Curve: average price if sold out: 0.01111111 KAS per token',
+      'Curve: total if sold out: 9999.99999 KAS',
+      'Curve: tip taken from every level: 0 KAS per token',
+      'Curve: minimum fill: 2241.48906602 CURV',
+      'Curve: KAS per token, level by level: 0.00446132 · 0.00453444 · 0.00460876 … 0.02194693 · 0.02230663',
+    ]);
+  });
+
+  it('12 decimals at a scale of 10^9: each price is 1000 times its state value', () => {
+    const TOKEN = 10n ** 12n;
+    const state = { scale: '1000000000', table: ['100000000', '200000000'], tip: '1000000', levelSize: (5n * TOKEN).toString(), total: (10n * TOKEN).toString(), amountLeft: (10n * TOKEN).toString(), minFill: TOKEN.toString() };
+    expect(curveLines(curveSummaryLines(state, 12, 'CURV'))).toEqual([
+      'Sell on a curve: 2 levels, 1000 to 2000 KAS per token',
+      'Curve: tokens per level: 5 CURV',
+      'Curve: average price if sold out: 1500 KAS per token',
+      'Curve: total if sold out: 15000 KAS',
+      'Curve: tip taken from every level: 10 KAS per token',
+      'Curve: minimum fill: 1 CURV',
+      'Curve: KAS per token, level by level: 1000 · 2000',
+    ]);
   });
 });

@@ -31,7 +31,7 @@ const wholeId = (h: string): string => h;
  */
 const signUnit = (ticker: string, _covenantId?: string): string => (tickerNeedsId(ticker) ? t('signer.token.unit') : ticker);
 import type { BuiltTx, Hex } from '../kob/types';
-import { decimalsOfScale, formatKas, formatPricePerToken, formatTokenAmount, standardScale } from '../kob/units';
+import { decimalsOfScale, formatKas, formatPricePerToken, formatTokenAmount, standardScale, statePriceToTokenPrice } from '../kob/units';
 import type { KobWasm } from '../kob/wasm';
 import { RAW_TOKEN_DECIMALS, t } from '../i18n';
 import { formatRowTime } from '../ui/kit/format';
@@ -809,6 +809,35 @@ export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: Token
 }
 
 /**
+ * The lines of a created curve of a token of `decimals`, from its checked state. Its prices are
+ * sompi per `scale` base units, and every price here is said per whole token.
+ *
+ * The caller has checked that the scale is `standardScale(decimals)`. So `10^decimals` is a whole
+ * multiple of it, and each price per whole token is exact. The average is rounded to the sompi.
+ */
+export function curveSummaryLines(s: Record<string, unknown>, decimals: number, symbolUnit: string): SummaryLine[] {
+  const table = (s.table as string[]).map((p) => BigInt(p));
+  const scale = BigInt(String(s.scale));
+  const whole = 10n ** BigInt(decimals);
+  const perToken = (p: bigint) => formatKas(statePriceToTokenPrice(p, decimals, scale));
+  const kasPerToken = (sompi: bigint) => t('signer.net.pricePer', { price: formatKas(sompi), unit: t('signer.token.unit') });
+  const n = curveNumbersOfState(s as never);
+  const amount = BigInt(String(s.total));
+  // sompi per whole token, from the exact total
+  const average = amount > 0n ? (n.total * whole + amount / 2n) / amount : 0n;
+  const units = (v: bigint) => `${formatTokenAmount(v, decimals)} ${symbolUnit}`.trim();
+  return [
+    { label: t('signer.declare.curve'), value: t('signer.declare.curveValue', { levels: table.length, first: perToken(table[0] ?? 0n), last: perToken(table[table.length - 1] ?? 0n) }), dir: null },
+    { label: t('signer.declare.curveLevelSize'), value: units(BigInt(String(s.levelSize))), dir: null },
+    { label: t('signer.declare.curveAverage'), value: kasPerToken(average), dir: null },
+    { label: t('signer.declare.curveTotal'), value: `${formatKas(n.total)} KAS`, dir: null },
+    { label: t('signer.declare.curveTip'), value: kasPerToken(statePriceToTokenPrice(BigInt(String(s.tip)), decimals, scale)), dir: null },
+    { label: t('signer.declare.curveMinFill'), value: units(BigInt(String(s.minFill))), dir: null },
+    { label: t('signer.declare.curveTable'), value: tablePreview(table, perToken), dir: null },
+  ];
+}
+
+/**
  * Summarises a token creation (KCC-23) as one request. It is the preparation `prep` and the genesis
  * `built` that spends its output 0.
  *
@@ -887,7 +916,6 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
       throw new Error('claim');
     }
     verified.add(c.index);
-    const table = (s.table as string[]).map((p) => BigInt(p));
     // Stricter than the protocol. It needs:
     // - a table that never falls,
     // - a tip below every level,
@@ -899,18 +927,7 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
     } catch {
       throw new Error('claim');
     }
-    const n = curveNumbersOfState(s as never);
-    const tip = BigInt(String(s.tip));
-    const units = (v: bigint) => `${formatTokenAmount(v, decl.decimals!)} ${symbolUnit}`.trim();
-    curveLines = [
-      { label: t('signer.declare.curve'), value: t('signer.declare.curveValue', { levels: table.length, first: formatKas(table[0] ?? 0n), last: formatKas(table[table.length - 1] ?? 0n) }), dir: null },
-      { label: t('signer.declare.curveLevelSize'), value: units(BigInt(String(s.levelSize))), dir: null },
-      { label: t('signer.declare.curveAverage'), value: `${formatKas(n.average)} KAS`, dir: null },
-      { label: t('signer.declare.curveTotal'), value: `${formatKas(n.total)} KAS`, dir: null },
-      { label: t('signer.declare.curveTip'), value: `${formatKas(tip)} KAS`, dir: null },
-      { label: t('signer.declare.curveMinFill'), value: units(BigInt(String(s.minFill))), dir: null },
-      { label: t('signer.declare.curveTable'), value: tablePreview(table, (p) => formatKas(p)), dir: null },
-    ];
+    curveLines = curveSummaryLines(s, decl.decimals, symbolUnit);
   }
   if (claim) {
     const tokenGroups = built.covenants.filter((g) => !claim.curve || g.covenantId !== claim.curve.covenantId);
