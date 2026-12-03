@@ -6,19 +6,24 @@
 // custody stay outputs of one transaction. A built transaction moved this way keeps its stale
 // sighashes, which the decoder does not read. `buildWithPrevTxs` moves the request and builds it
 // again, so its sighashes are right and the frame can sign it.
+import type { OrderSnapshot } from '../kob/cancel';
 import type { PrevTxs } from '../kob/prev-tx';
 import type { BuiltTx, Hex, ProofTx, TxUtxoJson } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
+import { MAKER, keyUtxo, signAndValidate } from './chain-fixtures';
+import { holding, type ClaimOpts } from './claim-fixtures';
+
+const KAS = 100_000_000n;
 
 /** The inputs of `b` that no sign request covers. */
 export const unsignedInputs = (b: BuiltTx): number[] => b.tx.inputs.map((_, i) => i).filter((i) => !b.sign.some((s) => s.inputIndex === i));
 
 /**
  * A version 1 transaction whose output at each entry's index creates exactly that entry. The other
- * outputs are filler. `seed` is the outpoint its one input spends, so different seeds give
- * different ids.
+ * outputs are filler. An entry with no covenant id creates an output with no covenant. `seed` is
+ * the outpoint its one input spends, so different seeds give different ids.
  */
-export function prevTxOf(entries: readonly { index: number; utxo: Pick<TxUtxoJson, 'amount' | 'scriptPublicKey' | 'covenantId'> }[], seed: Hex): ProofTx {
+export function prevTxOf(entries: readonly { index: number; utxo: Pick<TxUtxoJson, 'amount' | 'scriptPublicKey'> & { covenantId?: Hex | null } }[], seed: Hex): ProofTx {
   const last = Math.max(...entries.map((e) => e.index));
   const outputs: ProofTx['outputs'] = Array.from({ length: last + 1 }, () => ({ value: '1000', scriptPublicKey: { version: 0, script: '51' }, covenant: null }));
   for (const e of entries) {
@@ -97,4 +102,47 @@ export function withRealPrevTxs(kob: KobWasm, claimed0: BuiltTx, real0: BuiltTx)
   if (swapped.length === 0) throw new Error('nothing is swapped');
   const { prevTxs } = bindPrevTxs(kob, real, swapped, [claimed]);
   return { claimed, real, prevTxs, swapped };
+}
+
+/**
+ * A copy of `b` with the outpoints of its inputs `at` (by default its unsigned inputs) moved to
+ * previous transactions made for their claimed entries, and those transactions. The copy keeps the
+ * stale sighashes of `b`, so it is for the decoder and the screen, not for signing
+ * (`buildWithPrevTxs` is).
+ */
+export function withPrevTxs(kob: KobWasm, b: BuiltTx, at?: readonly number[]): { built: BuiltTx; prevTxs: PrevTxs } {
+  const built = JSON.parse(JSON.stringify(b)) as BuiltTx;
+  const { prevTxs } = bindPrevTxs(kob, built, at ?? unsignedInputs(built));
+  return { built, prevTxs };
+}
+
+/**
+ * Previous transactions that show exactly the entries `b` claims at its inputs `at` (by default its
+ * unsigned inputs), given under the outpoints' transaction ids without moving them. Their ids do
+ * not recompute to those ids, so the frame refuses each at the id check.
+ */
+export function forgedPrevTxs(b: BuiltTx, at: readonly number[] = unsignedInputs(b)): PrevTxs {
+  const groups = new Map<Hex, number[]>();
+  for (const i of at) groups.set(b.tx.inputs[i]!.transactionId, []);
+  b.tx.inputs.forEach((inp, i) => groups.get(inp.transactionId)?.push(i));
+  const out: PrevTxs = {};
+  for (const [id, inputs] of groups) out[id] = prevTxOf(inputs.map((i) => ({ index: b.tx.inputs[i]!.index, utxo: b.tx.inputs[i]!.utxo })), id);
+  return out;
+}
+
+/**
+ * The claim of claim-fixtures.ts `claim`, built by `buildWithPrevTxs`, so that its sighashes are
+ * those of the moved transaction. A claim that places an order needs this, as the new order's
+ * covenant id derives from the outpoints. The result is run in the script engine.
+ */
+export function claimWithPrevTxs(kob: KobWasm, name: string, o: ClaimOpts = {}): { built: BuiltTx; prevTxs: PrevTxs; snap: OrderSnapshot } {
+  const { snap, custody } = holding(name);
+  const request = {
+    action: 'claimOrder', order: snap.order, boughtCustody: custody, tokens: o.tokens ?? [], end: !!o.end,
+    ...(o.place ? { place: { order: o.place, value: (10n * KAS).toString() } } : {}),
+    funding: [keyUtxo(MAKER.pk, 50n * KAS, 201)],
+  };
+  const { built, prevTxs } = buildWithPrevTxs(kob, request);
+  signAndValidate(kob, built, [MAKER.sk]);
+  return { built, prevTxs, snap };
 }

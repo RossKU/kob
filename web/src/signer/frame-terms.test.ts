@@ -7,7 +7,9 @@
 // order first, with no further signature. Each hostile transaction here is a golden request with
 // its order terms changed, built by kob-wasm, so the protocol's own checks pass.
 import { describe, expect, it } from 'vitest';
+import type { PrevTxs } from '../kob/prev-tx';
 import type { BuiltTx, OrderState } from '../kob/types';
+import { buildWithPrevTxs } from '../testing/prev-tx-fixtures';
 import { loadKobNode } from '../kob/wasm.node';
 import { golden, goldenRequest, MAKER } from '../testing/chain-fixtures';
 import { summarize } from './summary';
@@ -15,28 +17,30 @@ import { KEEPER_TIP_CAP, REFUND_TIP_CAP } from './terms';
 import { TOPUP_TIP_MAX } from '../kob/orders/delivery';
 
 const kob = loadKobNode();
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/** A built request and the previous transactions of the inputs it does not sign. */
+type Bound = { built: BuiltTx; prevTxs: PrevTxs };
+const frame = (b: Bound) => summarize(kob, b.built, MAKER.pk, [], undefined, undefined, { txs: b.prevTxs });
 const REFUSED = 'This signer does not sign this transaction';
 const CAP_REFUSAL = /^An order has a refund tip of .* KAS, above the 0\.5 KAS this signer signs\./;
 type Req = Record<string, any>;
 type State = Record<string, string>;
 
-/** Golden request `name` with `edit` applied, built by kob-wasm. */
-function built(name: string, edit: (r: Req) => void): BuiltTx {
+/** Golden request `name` with `edit` applied, built by kob-wasm with its previous transactions. */
+function built(name: string, edit: (r: Req) => void): Bound {
   const r = goldenRequest<Req>(name, MAKER.pk);
   edit(r);
-  return kob.build(r as never);
+  return buildWithPrevTxs(kob, r);
 }
 
 /** The frame refuses `b` for its terms, and for nothing else. */
-function expectCapped(b: BuiltTx): void {
+function expectCapped(b: Bound): void {
   const s = frame(b);
   expect(s.problemCodes).toEqual(['frame-terms']);
   expect(s.lines.find((l) => l.label === REFUSED)!.value).toMatch(CAP_REFUSAL);
 }
 
 /** Golden request `name`, a KAS if-done bid, with its committed exit's state changed by `patch`. */
-function withExit(name: string, patch: State): BuiltTx {
+function withExit(name: string, patch: State): Bound {
   return built(name, (r) => {
     const st = r.order.state as State;
     // the exit span without the repeat fields and the commitment the entry writes itself
@@ -130,7 +134,7 @@ describe('the honest goldens stay within the cap', () => {
 });
 
 describe('the screen says when anyone may refund', () => {
-  const rows = (b: BuiltTx) => frame(b).orders[0]!.rows;
+  const rows = (b: Bound) => frame(b).orders[0]!.rows;
 
   it('an expiry of 0 is a row that says the refund is open at once and what the refunder keeps', () => {
     const b = built('create.bid', (r) => Object.assign(r.order.state, { expiryDaa: '0' }));

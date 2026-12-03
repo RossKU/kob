@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignerCore, SignerKeyError } from './core';
 import { RETIME_MAX_COUNT } from './retime';
 import { SIGNER_PROTOCOL, parseAppMessage, parseSignerMessage, type SignerToApp } from './protocol';
-import { summarize, summaryLines } from './summary';
+import { creationSummary, summarize, summaryLines } from './summary';
 import { tableHash, type RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
-import { MAKER_PK, MAKER_SK, OTHER_SK, TOKEN_COV_ID } from '../testing/token-fixtures';
+import { MAKER_PK, MAKER_SK, OTHER_SK, TOKEN_COV_ID, sendTokensRequest } from '../testing/token-fixtures';
 import { assertConsensusValid, buildCancel, buildSend, kob } from '../testing/wallet-fixtures';
 import { decodeSigning } from '../kob/decode';
 import type { BuiltTx } from '../kob/types';
+import type { PrevTxs } from '../kob/prev-tx';
+import { goldenRequest } from '../testing/golden';
+import { buildWithPrevTxs, forgedPrevTxs, unsignedInputs } from '../testing/prev-tx-fixtures';
 import { planOrder } from '../kob/plan';
 import { MAKER_SK as FIXTURE_SK, level } from '../testing/fixtures';
 import { buildIntent } from '../ui/ticket/form-state';
@@ -31,7 +34,7 @@ function setup() {
   return { core, sent, app, send };
 }
 
-const signReq = (built: BuiltTx, id = 'r1') => ({ type: 'sign' as const, id, built, tokens: [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3 }], registry: TABLE });
+const signReq = (built: BuiltTx, id = 'r1', prevTxs?: PrevTxs) => ({ type: 'sign' as const, id, built, tokens: [{ covenantId: TOKEN_COV_ID, ticker: 'EXKCC', decimals: 3 }], registry: TABLE, ...(prevTxs && Object.keys(prevTxs).length > 0 ? { prevTxs } : {}) });
 
 describe('signer core: the key', () => {
   it('derives the x-only public key and announces only that', () => {
@@ -74,11 +77,13 @@ describe('signer core: the key', () => {
 
 describe('signer core: signing', () => {
   it('a request alone signs nothing; the approval signs exactly the requested inputs and the result is consensus-valid', () => {
-    for (const build of [buildSend, buildCancel]) {
+    // the cancel's custody input is unsigned: it comes with its previous transaction
+    for (const request of [sendTokensRequest(), goldenRequest('cancel.ask', MAKER_PK)]) {
       const { core, sent, app, send } = setup();
       core.importKey(MAKER_SK);
-      const built = build();
-      const req = send(signReq(built));
+      const { built, prevTxs } = buildWithPrevTxs(kob, request);
+      const req = send(signReq(built, 'r1', prevTxs));
+      expect(req!.summary.problemCodes).toEqual([]);
       expect(req?.id).toBe('r1');
       expect(req!.summary.lines.length).toBeGreaterThan(0);
       expect(sent.filter((m) => m.type === 'signed')).toEqual([]); // nothing without the user's click
@@ -395,5 +400,54 @@ describe('signer core: the ids it answers with', () => {
     b.core.importKey(MAKER_SK);
     expect(b.send(mk(swapped, plan.built))).not.toBeNull();
     expect(b.core.approve('c1')).toBe(false);
+  });
+});
+
+describe('signer core: the previous transactions of a token creation', () => {
+  it('the genesis input is checked against the preparation given for it, and one that does not match refuses the creation', async () => {
+    const { defaultSaleForm } = await import('../kob/curve');
+    const { emptyIssueForm, planIssue } = await import('../kob/issue');
+    const { genesisClaimOf } = await import('../wallet/create');
+    const { proofTxOf } = await import('../kob/prev-tx');
+    const utxo = { transactionId: '07'.repeat(32), index: 1, amount: (500n * 100_000_000n).toString(), blockDaaScore: '5000', pubkey: MAKER_PK };
+    const issue = (name: string) => planIssue(kob, { ...emptyIssueForm(), name, ticker: 'CURV', decimals: 8, supply: '1000000', sale: { ...defaultSaleForm(), mode: 'keep' } } as never, { funding: [utxo], maker: MAKER_PK, network: 'testnet-10' });
+    const plan = issue('Curve Coin');
+    const prepId = plan.prep.tx.id;
+    // The genesis spends only the preparation's output 0, and this key signs it. It has no unsigned
+    // input, so it needs no previous transaction, and one given is checked all the same.
+    expect(plan.built.tx.inputs.map((i) => [i.transactionId, i.index])).toEqual([[prepId, 0]]);
+    expect(unsignedInputs(plan.built)).toEqual([]);
+    const claim = genesisClaimOf(plan.token);
+    const mk = (prevTxs: PrevTxs | undefined, built = plan.built) => ({ type: 'sign' as const, id: 'c1', built, prep: plan.prep, genesis: claim, tokens: [], registry: TABLE, ...(prevTxs ? { prevTxs } : {}) });
+
+    // the preparation itself, as the app holds it once built: shown and signed
+    const real: PrevTxs = { [prepId]: proofTxOf(plan.prep.tx) };
+    expect(creationSummary(kob, plan.prep, plan.built, MAKER_PK, [], claim, { txs: real }).problems).toBe(0);
+    for (const prevTxs of [real, undefined]) {
+      const a = setup();
+      a.core.importKey(MAKER_SK);
+      expect(a.send(mk(prevTxs))?.summary.problems).toBe(0);
+      expect(a.core.approve('c1')).toBe(true);
+      expect(a.app().at(-1)).toMatchObject({ type: 'signed', id: 'c1' });
+    }
+
+    // Another preparation under the id, a made-up one that shows the claimed output 0, and the real
+    // preparation for a genesis that claims another KAS amount for its input.
+    const lie = JSON.parse(JSON.stringify(plan.built)) as BuiltTx;
+    lie.tx.inputs[0]!.utxo.amount = String(BigInt(lie.tx.inputs[0]!.utxo.amount) + 1n);
+    const cases: [PrevTxs, BuiltTx][] = [
+      [{ [prepId]: proofTxOf(issue('Curve Cain').prep.tx) }, plan.built],
+      [forgedPrevTxs(plan.built, [0]), plan.built],
+      [real, lie],
+    ];
+    for (const [prevTxs, built] of cases) {
+      expect(() => creationSummary(kob, plan.prep, built, MAKER_PK, [], claim, { txs: prevTxs })).toThrow('input facts');
+      const b = setup();
+      b.core.importKey(MAKER_SK);
+      expect(b.send(mk(prevTxs, built))).toBeNull();
+      expect(b.sent.at(-1)).toEqual({ p: P, type: 'rejected', id: 'c1', reason: 'invalid' });
+      expect(b.core.pending()).toBeNull();
+      expect(b.sent.some((m) => m.type === 'signed')).toBe(false);
+    }
   });
 });

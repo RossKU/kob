@@ -19,7 +19,8 @@ import { blake2b } from '@noble/hashes/blake2.js';
 import { decodeSigning } from '../kob/decode';
 import { kronByPresence } from './shapes';
 import { summarize } from './summary';
-import { withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { forgedPrevTxs, unsignedInputs, withPrevTxs, withRealPrevTxs } from '../testing/prev-tx-fixtures';
+import { t } from '../i18n';
 
 const kob = loadKobNode();
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -34,7 +35,28 @@ const held = (n: number, amount: string): { transactionId: string; index: number
   transactionId: n.toString(16).padStart(2, '0').repeat(32), index: n, state: { owner: MAKER.pk, id_type: 3, amount, is_minter: 0 } as KronState,
 });
 type Kron = { kind: 'kronToken'; template: 'KronToken2433' | 'KronToken2732'; state: KronState; witnesses: string; nextStates: KronState[] };
-const frame = (b: BuiltTx) => summarize(kob, b, MAKER.pk, []);
+/**
+ * The frame on `b` with previous transactions that show exactly the entries it claims. For an
+ * honest request that is the chain. For a swapped outpoint it is the claim the frame could not tell
+ * from the chain without them, and the shape rule still refuses it.
+ */
+const frame = (b: BuiltTx) => {
+  const bound = withPrevTxs(kob, b);
+  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+};
+/** The frame on the app's claim alone, with no previous transactions and none required. */
+const onClaim = (b: BuiltTx) => summarize(kob, b, MAKER.pk, [], undefined, undefined, { required: false });
+/**
+ * The frame refuses `b` with previous transactions that show its claimed entries under its own
+ * outpoints: their ids are not those outpoints' ids.
+ */
+function expectForgedRefused(b: BuiltTx): void {
+  const s = summarize(kob, b, MAKER.pk, [], undefined, undefined, { txs: forgedPrevTxs(b) });
+  expect(s.problemCodes).toContain('frame-prev-tx');
+  expect(s.problemCodes).not.toContain('frame-shape');
+  const line = s.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value;
+  expect(line).toMatch(new RegExp(`^Input ${unsignedInputs(b)[0]}: the previous transaction the app gives for it has the id `));
+}
 const kronAt = (b: BuiltTx) => b.plans.findIndex((p) => p.kind === 'kronToken');
 const coinAt = (b: BuiltTx) => b.plans.findIndex((p) => p.kind === 'p2pk');
 const orderAt = (b: BuiltTx) => b.plans.findIndex((p) => p.kind === 'entry');
@@ -97,6 +119,7 @@ describe('a KRON buy from the book is refused: the ask custody it spends may be 
     expect((b.plans[k] as unknown as Kron).state).toMatchObject({ owner: ORDER_COV, id_type: 2, amount: '10000' });
     expect(b.sign.map((r) => r.inputIndex)).toEqual([coin]);
     expectRefused(b, k);
+    expectForgedRefused(b);
     // the honest take looks the same to the frame and is refused alike
     expectRefused(honest, kronAt(honest));
     expect(frame(b).lines).toEqual(frame(honest).lines);
@@ -124,6 +147,7 @@ describe('a KRON buy from the book is refused: the ask custody it spends may be 
     req.legs[0].amount = '10000';
     const b = kob.build(req);
     expectRefused(b, kronAt(b));
+    expectForgedRefused(b);
     expect(() => realWorld(b, kronAt(b), H, coinAt(b), orderAt(b))).not.toThrow();
   });
 
@@ -135,6 +159,7 @@ describe('a KRON buy from the book is refused: the ask custody it spends may be 
     const k = kronAt(b);
     expect((b.plans[k] as unknown as Kron).template).toBe('KronToken2732');
     expectRefused(b, k);
+    expectForgedRefused(b);
     expect(() => realWorld(b, k, H2, coinAt(b), orderAt(b))).not.toThrow();
   });
 });
@@ -156,6 +181,7 @@ describe('a KRON cancel paid from a coin of the key is refused: its custody inpu
       expect(b.tx.inputs[k]).toMatchObject({ transactionId: H.transactionId, index: H.index });
       expect(BigInt((b.plans[k] as unknown as Kron).state.amount)).toBe(10000n);
       expectRefused(b, k);
+      expectForgedRefused(b);
       expect(frame(b).lines).toEqual(frame(honest).lines);
       expect(() => signAndValidate(kob, b, [MAKER.sk])).not.toThrow();
       // the genuine order's cancel entry accepts the swap: no other covenant is needed
@@ -170,17 +196,28 @@ describe('a KRON cancel paid from a coin of the key is refused: its custody inpu
 
 describe('a KRON input the app calls the wallet\'s own holding is not refused: the frame counts it as spent by the wallet', () => {
   it('the ask custody of a take claimed as the wallet\'s own unit is shown as the wallet\'s spend, never as a gain', () => {
-    const b = clone(kob.build(takeRequest('kron.take.ask.partial')));
+    const real = kob.build(takeRequest('kron.take.ask.partial'));
+    const b = clone(real);
     const k = kronAt(b);
     const plan = b.plans[k] as unknown as Kron;
     plan.state = { owner: MAKER.pk, id_type: 3, amount: '10000', is_minter: 0 } as KronState;
     b.tx.inputs[k]!.utxo = { ...b.tx.inputs[k]!.utxo, scriptPublicKey: kob.tokenScriptPublicKey(plan.template, plan.state) };
-    const s = frame(b);
+    // on the claim alone
+    const s = onClaim(b);
+    expect(s.problemCodes).not.toContain('frame-prev-tx');
     expect(kronByPresence(s.decoded!, b, MAKER.pk)).toBeNull();
     // the wallet is shown spending 10000 and receiving 4000, a net of -6000: the take does not add up
     const tok = s.decoded!.net.tokens.find((x) => x.ref.covenantId === '70'.repeat(32))!;
     expect(tok.walletDelta).toBe(-6000n);
     expect(s.problems).toBeGreaterThan(0);
+    // with the real previous transaction of the custody, its script is not the one claimed
+    const facts = withRealPrevTxs(kob, b, real);
+    expect(facts.swapped).toEqual([k]);
+    const f = summarize(kob, facts.claimed, MAKER.pk, [], undefined, undefined, { txs: facts.prevTxs });
+    expect(f.problemCodes).toContain('frame-prev-tx');
+    expect(f.lines.find((l) => l.label === 'This signer does not sign this transaction')!.value).toBe(
+      t('signer.prevTx.script', { input: k, claimed: b.tx.inputs[k]!.utxo.scriptPublicKey, fact: real.tx.inputs[k]!.utxo.scriptPublicKey }),
+    );
   });
 });
 

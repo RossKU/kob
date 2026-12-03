@@ -46,7 +46,7 @@ function signedGoldens(): { name: string; request: unknown }[] {
 }
 
 describe('honest previous transactions: every golden with an unsigned input reads the same, verified', () => {
-  it('the same findings as without them, every unsigned input verified, with the option off and on', () => {
+  it('the same findings as on the claim alone, every unsigned input verified, required or not', () => {
     const passing: string[] = [];
     let withUnsigned = 0;
     for (const { name, request } of signedGoldens()) {
@@ -54,13 +54,14 @@ describe('honest previous transactions: every golden with an unsigned input read
       const unsigned = unsignedInputs(built);
       if (unsigned.length === 0) continue;
       withUnsigned++;
-      const today = frame(built);
+      const claimOnly = frame(built, undefined, false);
+      expect(frame(built).problemCodes, name).toContain('frame-prev-tx');
       const checked = frame(built, prevTxs);
-      expect(checked.problemCodes, name).toEqual(today.problemCodes);
+      expect(checked.problemCodes, name).toEqual(claimOnly.problemCodes);
       expect(checked.unsignedChecked, name).toEqual({ verified: unsigned, unverified: [] });
       expect(unsignedNote(checked), name).toBe(t('signer.unsignedVerified'));
-      expect(frame(built, prevTxs, true).problemCodes, name).toEqual(today.problemCodes);
-      if (today.problemCodes.length === 0) passing.push(name);
+      expect(frame(built, prevTxs, false).problemCodes, name).toEqual(claimOnly.problemCodes);
+      if (claimOnly.problemCodes.length === 0) passing.push(name);
     }
     expect(withUnsigned).toBeGreaterThan(150);
     // cancels with custody, refunds, takes of both sides and families, and KRON actions
@@ -97,26 +98,29 @@ describe('honest previous transactions: every golden with an unsigned input read
     expect(s.unsignedChecked).toEqual({ verified: unsignedInputs(b), unverified: [] });
   });
 
-  it('some inputs verified: the screen names which are checked and which are the app\'s word', () => {
+  it('some inputs verified, not required: the screen names which are checked and which are the app\'s word', () => {
     const b = kob.build(takeRequest('take.sell.twoBids'));
     const unsigned = unsignedInputs(b);
     expect(unsigned.length).toBeGreaterThan(1);
     const { prevTxs } = bindPrevTxs(kob, b, [unsigned[0]!]);
-    const s = frame(b, prevTxs);
+    const s = frame(b, prevTxs, false);
     const verified = unsigned.filter((i) => b.tx.inputs[i]!.transactionId === b.tx.inputs[unsigned[0]!]!.transactionId);
     expect(s.unsignedChecked).toEqual({ verified, unverified: unsigned.filter((i) => !verified.includes(i)) });
     expect(unsignedNote(s)).toBe(t('signer.unsignedPartly', { verified: verified.join(', '), unverified: unsigned.filter((i) => !verified.includes(i)).join(', ') }));
-    // without previous transactions the note is the app's report, as before
-    expect(unsignedNote(frame(b))).toBe(t('signer.unsignedKas'));
+    // without previous transactions, not required, the note is the app's report
+    expect(unsignedNote(frame(b, undefined, false))).toBe(t('signer.unsignedKas'));
   });
 });
 
 describe('the option that makes previous transactions mandatory', () => {
-  it('is off: an unsigned input with no previous transaction is judged as without them', () => {
-    expect(PREV_TX_REQUIRED).toBe(false);
+  it('is on: an unsigned input with no previous transaction is refused, and `required: false` judges the claim', () => {
+    expect(PREV_TX_REQUIRED).toBe(true);
     const b = kob.build(goldenRequest('cancel.ask', MAKER.pk) as never);
-    expect(frame(b).problemCodes).toEqual([]);
-    expect(inputFacts(kob, b, undefined)).toEqual({ ok: true, verified: [], unverified: unsignedInputs(b) });
+    const required = t('signer.prevTx.required', { inputs: unsignedInputs(b).join(', ') });
+    expect(refusal(b)).toBe(required);
+    expect(inputFacts(kob, b, undefined)).toEqual({ ok: false, reason: required });
+    expect(frame(b, undefined, false).problemCodes).toEqual([]);
+    expect(inputFacts(kob, b, undefined, false)).toEqual({ ok: true, verified: [], unverified: unsignedInputs(b) });
   });
 
   it('on: an unsigned input with no previous transaction is refused, and naming every one', () => {
@@ -198,7 +202,7 @@ describe('a previous transaction that does not hold what the request claims is r
   it('a signed input with a previous transaction is checked as well', () => {
     const b = kob.build(goldenRequest('cancel.ask', MAKER.pk) as never);
     const signedAt = b.sign[0]!.inputIndex;
-    const { prevTxs } = bindPrevTxs(kob, b, [signedAt]);
+    const { prevTxs } = bindPrevTxs(kob, b, [signedAt, ...unsignedInputs(b)]);
     expect(frame(b, prevTxs).problemCodes).toEqual([]);
     b.tx.inputs[signedAt]!.utxo.amount = String(BigInt(b.tx.inputs[signedAt]!.utxo.amount) + 1n);
     expect(refusal(b, prevTxs)).toMatch(new RegExp(`^Input ${signedAt}: the app claims `));
@@ -250,13 +254,13 @@ describe('the frame core passes previous transactions on every path to a signatu
     expect(core.approve('r1')).toBe(false);
   });
 
-  it('a request without previous transactions is handled as before', () => {
+  it('a request with an unsigned input and no previous transactions is shown refused and never signed', () => {
     const built = kob.build(goldenRequest('cancel.ask', MAKER.pk) as never);
-    const { core, send } = setup();
+    const { core, sent, send } = setup();
     const p = send({ type: 'sign', id: 'r1', built, tokens: [] })!;
-    expect(p.summary.problemCodes).toEqual([]);
-    expect(p.summary.unsignedChecked).toEqual({ verified: [], unverified: unsignedInputs(built) });
-    expect(unsignedNote(p.summary)).toBe(t('signer.unsignedKas'));
-    expect(core.approve('r1')).toBe(true);
+    expect(p.summary.problemCodes).toContain('frame-prev-tx');
+    expect(p.summary.lines.find((l) => l.label === REFUSED)!.value).toBe(t('signer.prevTx.required', { inputs: unsignedInputs(built).join(', ') }));
+    expect(core.approve('r1')).toBe(false);
+    expect(sent.some((m) => m.type === 'signed')).toBe(false);
   });
 });
