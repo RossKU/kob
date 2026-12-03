@@ -140,6 +140,12 @@ export interface WalletAdapter {
    */
   announce?(tx: TxJson, opts?: { timeoutMs?: number }): Promise<void>;
   /**
+   * Hears that KOB's node accepted `tx`, a transaction this page finalized, validated and sent
+   * (wallet/visibility.ts `noteSent`). The private-key signer notes the outputs it spends as spent
+   * then, not when it signs. It must not throw.
+   */
+  accepted?(tx: TxJson): void;
+  /**
    * Signs a text with the account's key by Kaspa's personal-message standard (BIP340 Schnorr over
    * the BLAKE2b hash keyed `PersonalMessageSigningHash`), as KasWare's `signMessage` and Kaspire's
    * `signMessage` do. No transaction, no fee. A logo vote uses it (data/logo-votes.ts).

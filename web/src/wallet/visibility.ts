@@ -75,8 +75,9 @@ function prune(now: number): void {
 }
 
 /**
- * Notes that KOB's node accepted `tx`, which this page sent. It is remembered as fresh, and handed
- * to the wallet's own node when the adapter can (`announce`).
+ * Notes that KOB's node accepted `tx`, which this page sent. It is remembered as fresh, the adapter
+ * hears of it (`accepted`), and it is handed to the wallet's own node when the adapter can
+ * (`announce`).
  *
  * It resolves with whether the wallet's node has it, and never rejects. Call it only with a
  * transaction that was finalized, validated and accepted.
@@ -85,6 +86,11 @@ export function noteSent(adapter: WalletAdapter | null, tx: TxJson, o: { now?: (
   const now = (o.now ?? now0)();
   prune(now);
   sent.set(tx.id.toLowerCase(), { at: now });
+  try {
+    adapter?.accepted?.(tx);
+  } catch {
+    /* The adapter's bookkeeping must not stop the flow. */
+  }
   if (!adapter || !needsVisibility(adapter) || typeof adapter.announce !== 'function') return Promise.resolve(false);
   try {
     return adapter.announce(tx, { timeoutMs: o.timeoutMs ?? ANNOUNCE_TIMEOUT_MS }).then(

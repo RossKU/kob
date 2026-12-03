@@ -62,6 +62,16 @@ describe('noteSent / freshInputs', () => {
     expect(await noteSent(offline, tx(A))).toBe(false);
     expect(offline.announced).toEqual([]);
   });
+
+  it('tells the adapter that the node accepted the transaction, the private-key signer included', async () => {
+    const heard: string[] = [];
+    const offline = wallet({ inputPolicy: 'offline', accepted: (t) => void heard.push(t.id) });
+    expect(await noteSent(offline, tx(A))).toBe(false);
+    expect(heard).toEqual([A]);
+    // an adapter whose bookkeeping throws does not stop the flow
+    const throwing = wallet({ accepted: () => { throw new Error('boom'); }, announce: async () => undefined });
+    expect(await noteSent(throwing, tx(B))).toBe(true);
+  });
 });
 
 describe('awaitVisible', () => {
