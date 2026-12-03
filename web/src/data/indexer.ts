@@ -18,7 +18,7 @@ import type {
 } from './indexer-types';
 import { recordAnchor } from '../kob/chain-present';
 import { adaptPairCandles, adaptPairFills, adaptPairSummaries, sanitizePairBook } from './pair-api';
-import type { Hex } from '../kob/types';
+import type { Hex, ProofTx } from '../kob/types';
 import { dropZeroDepthLevels, dropEmptyRows } from './book-view';
 import { plainUntrusted } from '../kob/registry';
 import { BYPASS_PARAM, bypassValue, isLiveRoute, recentOwnAction } from './fresh';
@@ -254,9 +254,28 @@ function adaptActivity(r: Record<string, unknown>): ActivityStatsView | null {
  */
 const isUnsupported = (e: unknown): boolean => e instanceof IndexerError && (e.status === 404 || e.status === 405 || e.status === 501);
 
+/** The most transaction ids one `GET /v1/txs?ids=` asks for. */
+export const MAX_TXS_BATCH = 64;
+
+/**
+ * The answer of `GET /v1/txs?ids=`: the kept transactions and why each other id is missing, both
+ * keyed by the lower-case id. A transaction is the index's word until its id is recomputed.
+ */
+export interface TxsBatchView {
+  txs: Record<Hex, ProofTx>;
+  /** `not_found`, `not_kept`, `spent`, or `deferred` (kept, past this answer's size: ask again). */
+  missing: Record<Hex, { code: string; message: string }>;
+}
+
 /** The indexer reads the app uses. */
 export interface IndexerApi {
   health(o?: RequestOptions): Promise<HealthView>;
+  /**
+   * `GET /v1/txs?ids=`: the transactions that created outputs the index tracks, for 1 to
+   * `MAX_TXS_BATCH` distinct ids. An index that does not serve the route has no such method, or
+   * throws.
+   */
+  txs?(ids: readonly Hex[], o?: RequestOptions): Promise<TxsBatchView>;
   /** The token list; `truncated` is set on the array when kobd cut it. */
   tokens(o?: RequestOptions): Promise<IndexerTokenView[] & { truncated?: true }>;
   /**
@@ -705,6 +724,22 @@ export class HttpIndexer implements IndexerApi {
     // Stopped at `maxPages` with more to read: the caller must not take the list as complete.
     if (cursor !== undefined) out.truncated = true;
     return out;
+  }
+
+  async txs(ids: readonly Hex[], o?: RequestOptions): Promise<TxsBatchView> {
+    const want = [...new Set(ids.map((id) => assertHash('id', id)))];
+    if (want.length === 0 || want.length > MAX_TXS_BATCH) throw new IndexerError('bad-request', 0, 'bad_request', `1 to ${MAX_TXS_BATCH} transaction ids are asked for at once, not ${want.length}`);
+    const r = await this.get<{ txs?: unknown; missing?: unknown }>('/v1/txs', { ids: want.join(',') }, o);
+    const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+    const asked = new Set(want);
+    const txs: Record<Hex, ProofTx> = {};
+    const missing: Record<Hex, { code: string; message: string }> = {};
+    for (const [id, tx] of Object.entries(obj(obj(r).txs))) if (asked.has(id) && tx && typeof tx === 'object') txs[id] = tx as ProofTx;
+    for (const [id, m] of Object.entries(obj(obj(r).missing))) {
+      const e = obj(m);
+      if (asked.has(id) && !(id in txs)) missing[id] = { code: typeof e.code === 'string' ? e.code : 'other', message: typeof e.message === 'string' ? e.message : '' };
+    }
+    return { txs, missing };
   }
 
   async creatorLocks(key: Hex, o?: RequestOptions): Promise<{ covenant_id: Hex }[] | null> {
