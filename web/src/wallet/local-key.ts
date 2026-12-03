@@ -7,7 +7,7 @@ import type { BuiltTx, Hex, InputSignature } from '../kob/types';
 import type { PrevTxs } from '../kob/prev-tx';
 import { normalizeNetwork, pubkeyToAddress, type KaspaSdk } from '../data/kaspa-sdk';
 import type { RegistryRow } from '../signer/table';
-import { toSigner, parseSignerMessage, type AppToSigner, type GenesisClaim, type RejectReason, type SignerCap, type SignerNote, type TokenHint, type LockHint } from '../signer/protocol';
+import { toSigner, parseSignerMessage, type AppToSigner, type GenesisClaim, type LaunchProofs, type RejectReason, type SignerCap, type SignerNote, type TokenHint, type LockHint } from '../signer/protocol';
 import { SIGN_TIMEOUT_MS } from './sigs';
 import { WalletError, type SignOptions, type SigningSession, type WalletAdapter, type WalletInfo } from './types';
 import type { PrevTxSource } from './prev-txs';
@@ -108,6 +108,11 @@ export class SignerHost {
    * token's ticker and decimals only if they are the pinned ones.
    */
   registryTable: RegistryRow[] | undefined;
+  /**
+   * The launch proofs the app holds for the tokens of a transaction (app/token-hints.ts). The frame
+   * verifies each itself and takes a token's declared ticker and decimals only from one that does.
+   */
+  launchProofs: ((built: BuiltTx) => LaunchProofs | undefined) | undefined;
 
   constructor(private readonly post: (m: AppToSigner) => void, private readonly events: SignerHostEvents = {}) {}
 
@@ -281,7 +286,7 @@ export class SignerHost {
         resolve: (sigs, prepSigs) => (prepSigs ? resolve({ prep: prepSigs, built: sigs }) : reject(new WalletError('no-signature', 'The private key signer did not sign the preparation.'))),
       };
       this.events.onRequest?.(true);
-      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(), prep, ...(genesis ? { genesis } : {}), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
+      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(built), prep, ...(genesis ? { genesis } : {}), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
     });
   }
 
@@ -308,12 +313,13 @@ export class SignerHost {
       // at once when the frame ends the session.
       if (retimeOf || sid) this.waiting.show = setTimeout(() => this.waiting?.id === id && this.events.onRequest?.(true), RETIME_SHOW_MS);
       else this.events.onRequest?.(true);
-      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(), ...(!sid && notes.length > 0 ? { notes } : {}), ...(retimeOf ? { retimeOf } : {}), ...(sid ? { session: sid } : {}), ...(!sid && locks?.length ? { locks } : {}), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
+      this.post(toSigner({ type: 'sign', id, built, tokens, ...this.table(built), ...(!sid && notes.length > 0 ? { notes } : {}), ...(retimeOf ? { retimeOf } : {}), ...(sid ? { session: sid } : {}), ...(!sid && locks?.length ? { locks } : {}), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
     });
   }
 
-  private table(): { registry?: RegistryRow[] } {
-    return this.registryTable ? { registry: this.registryTable } : {};
+  private table(built?: BuiltTx): { registry?: RegistryRow[]; declarations?: LaunchProofs } {
+    const declarations = built ? this.launchProofs?.(built) : undefined;
+    return { ...(this.registryTable ? { registry: this.registryTable } : {}), ...(declarations ? { declarations } : {}) };
   }
 
   /**
@@ -333,7 +339,7 @@ export class SignerHost {
     const w = this.waiting;
     if (!w || (forId !== undefined && w.id !== forId)) return;
     w.shown.set(built.tx.id, built);
-    this.post(toSigner({ type: 'update', id: w.id, built, tokens, ...this.table(), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
+    this.post(toSigner({ type: 'update', id: w.id, built, tokens, ...this.table(built), ...(prevTxs && Object.keys(prevTxs).length ? { prevTxs } : {}) }));
   }
 
   /** The id of the request waiting for the user, or null. */
@@ -390,6 +396,8 @@ export interface LocalKeyDeps {
    * Without it every registry label is shown as unverified.
    */
   registryTable?: () => RegistryRow[];
+  /** The launch proofs the app holds for the tokens of a transaction. The frame verifies each. */
+  launchProofs?: (built: BuiltTx) => LaunchProofs | undefined;
   /**
    * The page's previous transactions (wallet/prev-txs.ts). Before the frame is asked, every input
    * it is not asked to sign gets the transaction that created it from here, and a transaction the
@@ -432,6 +440,7 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       if (!host) throw new WalletError('other', 'No private key is loaded.');
       if ([...prep.sign, ...built.sign].some((s) => s.pubkey !== pubkey)) throw new WalletError('other', 'This transaction asks for a signature of another key.');
       host.registryTable = deps.registryTable?.();
+      host.launchProofs = deps.launchProofs;
       // The genesis spends the preparation's output 0, which no index holds yet.
       deps.prevTxs?.remember(prep.tx);
       const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));
@@ -453,6 +462,7 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       if (!host || plan.length === 0) return null;
       if (plan.some((b) => b.sign.some((s) => s.pubkey !== pubkey))) throw new WalletError('other', 'This transaction asks for a signature of another key.');
       host.registryTable = deps.registryTable?.();
+      host.launchProofs = deps.launchProofs;
       return host.openSession(plan, deps.tokenHints?.(plan[0]!) ?? [], opts.timeoutMs);
     },
     closeSession: (sid: string) => deps.host()?.closeSession(sid),
@@ -466,6 +476,7 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       // it.
       if (opts.clockDaa !== undefined) host.clock(opts.clockDaa);
       host.registryTable = deps.registryTable?.();
+      host.launchProofs = deps.launchProofs;
       // Collected before the frame is asked, so that the app says what is missing and the frame
       // never opens for it.
       const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));

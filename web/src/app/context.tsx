@@ -11,7 +11,7 @@ import { createPrevTxStore } from '../wallet/prev-tx-store';
 import { isPhoneBrowser } from '../ui/shell/platform';
 import type { WalletAdapter, WalletId, WalletInfo } from '../wallet/types';
 import type { BuiltTx } from '../kob/types';
-import { signerRegistryTable, signerTokenHints } from './token-hints';
+import { signerLaunchProofs, signerRegistryTable, signerTokenHints } from './token-hints';
 import { SignerFrame, type SignerMode } from '../ui/shell/SignerFrame';
 import { privateKeySigningAllowed } from './mirror';
 import type { Services } from './services';
@@ -144,6 +144,7 @@ export function WalletProvider(props: { services: Services; children: ComponentC
         prevTxs,
         tokenHints: (built: BuiltTx) => signerTokenHints(kob, built, infoRef.current?.pubkey ?? null, registry, config.network),
         registryTable: () => signerRegistryTable(registry),
+        launchProofs: (built: BuiltTx) => signerLaunchProofs(kob, built, infoRef.current?.pubkey ?? null, config.network),
       }),
     [sdk, registry, kob, prevTxs],
   );

@@ -57,7 +57,7 @@ const MAX_KEPT = 500;
  */
 const NONE_TTL_MS = 60_000;
 
-type Entry = { decl: DeclaredToken } | { none: number };
+type Entry = { decl: DeclaredToken; proof: unknown } | { none: number };
 const memo = new Map<string, Entry>();
 const inflight = new Map<string, Promise<DeclaredToken | null>>();
 /**
@@ -139,7 +139,7 @@ export function adoptDeclaration(kob: KobWasm, network: string, covenantId: Hex,
   if (v.covenantId !== id) return null;
   const decl = factsOf(v);
   const prev = memo.get(k(network, id));
-  memo.set(k(network, id), { decl });
+  memo.set(k(network, id), { decl, proof });
   if (persist) keepProof(network, id, proof, storage);
   if (!prev || !('decl' in prev)) notify();
   return decl;
@@ -167,6 +167,15 @@ export function declaredToken(network: string, covenantId: Hex | null | undefine
   const e = memo.get(k(network, covenantId));
   if (!e) return undefined;
   return 'decl' in e ? e.decl : null;
+}
+
+/**
+ * The launch proof of a token's verified declaration, as it was verified, or null when none is
+ * known. The private-key signer frame verifies it again itself (signer/declarations.ts).
+ */
+export function declarationProof(network: string, covenantId: Hex): unknown | null {
+  const e = memo.get(k(network, covenantId));
+  return e && 'decl' in e ? e.proof : null;
 }
 
 /**

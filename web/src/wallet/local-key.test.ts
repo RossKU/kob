@@ -323,6 +323,38 @@ describe('private-key adapter: the registry table (AUDIT-2026-10, section 16)', 
     await createLocalKeyAdapter({ host: () => host, sdk }).signTx(buildSend(), {});
     expect('registry' in posted.find((m) => m.type === 'sign')!).toBe(false);
   });
+
+  it('the launch proofs the app holds go with the request, and none when it holds none', async () => {
+    const maker = pubkeyOf(MAKER_SK);
+    const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Nacho Coin', ticker: 'NACHO', decimals: 8, supply: '1000', description: 'on chain' }, {
+      funding: [{ transactionId: '0c'.repeat(32), index: 0, amount: (500n * 100_000_000n).toString(), blockDaaScore: '1', pubkey: maker }],
+      maker,
+      network: 'testnet-10',
+    });
+    const proofs = { [plan.token.covenantId]: plan.docs.launchProof };
+    const posted: Record<string, unknown>[] = [];
+    let host!: SignerHost;
+    const core = createSignerCore({ sdk, kob, post: (m) => queueMicrotask(() => host.receive(structuredClone(m))) });
+    host = new SignerHost(
+      (m) =>
+        queueMicrotask(() => {
+          posted.push(structuredClone(m) as unknown as Record<string, unknown>);
+          const parsed = parseAppMessage(structuredClone(m));
+          const req = parsed ? core.receive(parsed) : null;
+          if (req) core.approve(req.id);
+        }),
+      { onConnected: () => undefined, onRequest: () => undefined, onForgotten: () => undefined },
+    );
+    core.importKey(MAKER_SK);
+    await new Promise((r) => setTimeout(r, 0));
+    const asked: BuiltTx[] = [];
+    await createLocalKeyAdapter({ host: () => host, sdk, launchProofs: (b) => (asked.push(b), proofs) }).signTx(buildSend(), {});
+    expect(posted.find((m) => m.type === 'sign')!.declarations).toEqual(proofs);
+    expect(asked).toHaveLength(1);
+    posted.length = 0;
+    await createLocalKeyAdapter({ host: () => host, sdk, launchProofs: () => undefined }).signTx(buildSend(), {});
+    expect('declarations' in posted.find((m) => m.type === 'sign')!).toBe(false);
+  });
 });
 
 describe('private-key adapter: a one-approval merge session (signer/session.ts)', () => {
