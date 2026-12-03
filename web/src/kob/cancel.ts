@@ -371,6 +371,14 @@ export interface CancelOptions {
   maxOrdersPerTx?: number;
   /** `planCancelReplace`: always cancel and re-place, even where an in-place amend would do. */
   noInPlace?: boolean;
+  /**
+   * Spend none of the order's strays (its own token's and foreign ones), for the private-key
+   * signer: it cannot tie a stray to the order from bound data and refuses any
+   * (signer/shapes.ts `unsignedNotAdmitted`). The maker's cancel needs only the maker's signature,
+   * so the order still ends. The strays stay owned by its ended covenant id, where nothing can
+   * move them again. The plan says how many with `cancel.strays-left`.
+   */
+  leaveStrays?: boolean;
 }
 
 /** The `refundOrder` request of kob-wasm. It is not in the shared `ActionRequest` union. */
@@ -676,8 +684,17 @@ function prepareForeign(env: CancelEnv, snap: OrderSnapshot, opts: CancelOptions
  * own program slots and extension commitment. `extra` is the top-up inputs per token, for a
  * cancel-replace.
  */
-function prepare(env: CancelEnv, snap: OrderSnapshot, opts: CancelOptions, extra: ReadonlyMap<Hex, number> = new Map()): Prepared | { error: PlanIssue[] } {
+function prepare(env: CancelEnv, snap0: OrderSnapshot, opts: CancelOptions, extra: ReadonlyMap<Hex, number> = new Map()): Prepared | { error: PlanIssue[] } {
   const issues: PlanIssue[] = [];
+  let snap = snap0;
+  if (opts.leaveStrays) {
+    // the bought-custody is the order's holding, not a stray: it goes back with the cancel
+    const bought = snap0.boughtCustody ? outpointOf(snap0.boughtCustody) : null;
+    const strays = snap0.strays.filter((x) => outpointOf(x) === bought);
+    const left = snap0.strays.length - strays.length + (snap0.foreign ?? []).reduce((a, g) => a + g.utxos.length, 0);
+    if (left > 0) issues.push(issue('cancel.strays-left', 'warning', `${left} stray token UTXO(s) stay with the order when it closes: this signer moves none; a wallet extension can sweep them first`, { count: left, order: snap0.covenantId }));
+    snap = { ...snap0, strays, foreign: [] };
+  }
   const st = snap.order.state;
   if (st.state.maker !== env.maker) {
     return { error: [issue('cancel.not-maker', 'error', 'this order belongs to another key: only its maker can cancel it', { covenantId: snap.covenantId })] };
@@ -1138,12 +1155,14 @@ function buildPosition(env: CancelEnv, chunk: Prepared[]): CancelPlan {
  * prefund, carriers or keeper tips, so one maker funding UTXO is added from the start, and more
  * when the fee needs it.
  */
-export function planSweep(env0: CancelEnv, snap: OrderSnapshot): CancelPlan {
+export function planSweep(env0: CancelEnv, snap: OrderSnapshot, opts: Pick<CancelOptions, 'leaveStrays'> = {}): CancelPlan {
   const env = withUrgency(env0, 'normal');
   const only = retiredOnly(snap);
   if (only) return only;
   const st = snap.order.state;
   const cov = snap.covenantId;
+  // a sweep moves strays only, and the private-key signer signs none (CancelOptions.leaveStrays)
+  if (opts.leaveStrays) return failed([issue('sweep.signer-no-strays', 'error', 'this signer does not move stray tokens: sweep them with a wallet extension (KasWare or Kaspire)', { covenantId: cov })], [cov]);
   if (st.state.maker !== env.maker) {
     return failed([issue('cancel.not-maker', 'error', 'this order belongs to another key: only its maker can sweep its strays', { covenantId: cov })]);
   }

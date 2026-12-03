@@ -178,4 +178,17 @@ describe('checkBeforeSigning', () => {
     const free = K.build(goldenRequest('kron.cancel.ask', MAKER.pk) as never);
     expect(blockedBy(await checkBeforeSigning(servicesFor(free), local, { built: free, expected: { cancelIds: ['a1'.repeat(32)] } }))).toBeNull();
   });
+
+  it('stops, before the private-key signer opens, a cancel that sweeps a stray (the signer refuses it); a wallet extension signs it', async () => {
+    const built = K.build(goldenRequest('cancel.ask.sweepStray', MAKER.pk) as never);
+    const job = { built, expected: { cancelIds: ['a1'.repeat(32)] } };
+    const local = { ...wallet({ pubkey: MAKER.pk }), adapter: { id: 'local-key' } as WalletAdapter };
+    const stopped = blockedBy(await checkBeforeSigning(servicesFor(built), local, job));
+    expect(stopped?.code).toBe('signer-unsigned-input');
+    expect(stopped?.text).toMatch(/wallet extension/);
+    expect(blockedBy(await checkBeforeSigning(servicesFor(built), wallet({ pubkey: MAKER.pk }), job))).toBeNull();
+    // the same cancel without the stray goes to the private-key signer
+    const plain = K.build(goldenRequest('cancel.ask', MAKER.pk) as never);
+    expect(blockedBy(await checkBeforeSigning(servicesFor(plain), local, { built: plain, expected: { cancelIds: ['a1'.repeat(32)] } }))).toBeNull();
+  });
 });

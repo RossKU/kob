@@ -27,7 +27,7 @@ import type { PlacementRecord } from '../../kob/records';
 import { withExtraToken, type TokenInfo, type TokenRegistry } from '../../kob/registry';
 import type { BuiltTx } from '../../kob/types';
 import type { SignerNote } from '../../signer/protocol';
-import { kronByPresence } from '../../signer/shapes';
+import { kronByPresence, unsignedNotAdmitted } from '../../signer/shapes';
 import { shortId } from '../kit/format';
 import { openTokenIdentity, type Finding } from './confirm-model';
 
@@ -209,6 +209,8 @@ export async function checkBeforeSigning(services: Services, wallet: WalletFacts
   // The private-key frame refuses a KRON input it cannot tell from the wallet's own unit
   // (signer/shapes.ts). It is said here, before the frame opens.
   if (wallet.adapter!.id === 'local-key' && kronByPresence(summary, built, wallet.info!.pubkey)) return { blocked: { code: 'signer-kron-presence', text: t('send.signerKronPresence') } };
+  // It also refuses an unsigned input it cannot tie to an order the wallet signs, such as a stray
+  if (wallet.adapter!.id === 'local-key' && unsignedNotAdmitted(summary, built, services.kob, wallet.info!.pubkey)) return { blocked: { code: 'signer-unsigned-input', text: t('send.signerUnsignedInput') } };
   return { job: final, decoded: summary };
 }
 

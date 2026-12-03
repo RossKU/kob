@@ -62,7 +62,7 @@ import { countText, tCount } from './plural';
 import { downloadText, exportFileName } from '../kit/download';
 import { backupFileText } from './recover';
 import {
-  abandoningOrders, abandonsStrays, describeActionError, lostStrays, refundLeavesStrays, strandedCount, straysCutLeft, straysUnchecked, twinsLeft, liveExitsOfRepeatEntry, markCancelling, mergeFlow, rawActionError, planCancelFor, planCancelMany, planMergeFor,
+  abandoningOrders, abandonsStrays, describeActionError, leavesStrays, lostStrays, straysLeftBySigner, refundLeavesStrays, strandedCount, straysCutLeft, straysUnchecked, twinsLeft, liveExitsOfRepeatEntry, markCancelling, mergeFlow, rawActionError, planCancelFor, planCancelMany, planMergeFor,
   planRefundFor, planSweepFor, planSweepMany, warnEntryOnly,
 } from './actions';
 import { amendKind, describeEntries, entryState, countByStatus, isOwnFill, ownOrderIds, type OrderRowModel } from './orders-model';
@@ -343,6 +343,8 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // A failed stray fetch is passed on as "unknown" (null). A record-path cancel then warns instead
   // of silently abandoning strays.
   const strayList = d?.straysError ? null : strays;
+  // the private-key signer moves no stray: its cancels leave them, and it offers no sweep
+  const policy = { leaveStrays: leavesStrays(wallet.adapter?.id) };
 
   const startFlow = (heading: string, steps: FlowStep[], chain: Pick<Flow, 'next' | 'session'> = {}) => {
     setPlanFail(null);
@@ -373,14 +375,16 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
     const unchecked = straysUnchecked(plan);
     const cut = straysCutLeft(plan);
     const refundLeft = refundLeavesStrays(plan);
+    const signerLeft = straysLeftBySigner(plan);
     const notes = [
       ...(lost ? [t('orders.strays.lostOnClose', { utxos: lost })] : []),
       ...(unchecked ? [t('orders.strays.uncheckedOnClose')] : []),
       ...(cut !== null ? [cut > 0 ? t('orders.strays.cutOnClose', { count: cut }) : t('orders.strays.cutSomeOnClose')] : []),
       ...(refundLeft ? [t('orders.strays.refundLeaves', { utxos: refundLeft })] : []),
+      ...(signerLeft ? [t('orders.strays.signerLeaves', { utxos: signerLeft })] : []),
     ];
     const signerNotes = [
-      ...(lost + (cut ?? 0) + refundLeft ? [{ kind: 'straysLost' as const, utxos: lost + (cut ?? 0) + refundLeft }] : []),
+      ...(lost + (cut ?? 0) + refundLeft + signerLeft ? [{ kind: 'straysLost' as const, utxos: lost + (cut ?? 0) + refundLeft + signerLeft }] : []),
       ...(unchecked ? [{ kind: 'straysUnchecked' as const }] : []),
     ];
     return { title, plan, spends: plan.cancelIds, ...(label ? { label } : {}), ...(notes.length ? { notes, signerNotes } : {}) };
@@ -394,7 +398,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
     void guarded(busyId, async () => {
       if (!pubkey) return;
       const entries = ids.map((id) => entryById.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
-      const out = await planSweepMany(services, pubkey, entries, strayList);
+      const out = await planSweepMany(services, pubkey, entries, strayList, policy);
       const good = out.plans.filter((p) => p.ok);
       const bad = out.plans.filter((p) => !p.ok);
       const failed = out.failed.map((f) => ({ id: f.id, message: describeActionError(f.error) }));
@@ -419,7 +423,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   const cancelOne = (row: OrderRowModel) =>
     void guarded(row.id, async () => {
       if (!pubkey) return;
-      const planned = await planCancelFor(services, pubkey, row.entry, strayList);
+      const planned = await planCancelFor(services, pubkey, row.entry, strayList, policy);
       const plan = warnEntryOnly(planned.plan, liveExitsOfRepeatEntry(row.entry, d?.positions ?? []));
       if (!plan.ok) return setPlanFail({ plans: [plan], failed: [] });
       const go = () => startFlow(t('orders.flow.cancelHeading'), [withReturns(stepOf(t('orders.flow.cancelTitle'), plan), row)]);
@@ -436,7 +440,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
     onSweep: (row) =>
       void guarded(row.id, async () => {
         if (!pubkey) return;
-        const { plan } = await planSweepFor(services, pubkey, row.entry, strayList);
+        const { plan } = await planSweepFor(services, pubkey, row.entry, strayList, policy);
         if (!plan.ok) return setPlanFail({ plans: [plan], failed: [] });
         setSweepFollowUp(null);
         startFlow(t('orders.flow.sweepHeading'), [stepOf(t('orders.flow.sweepTitle'), plan)]);
@@ -465,7 +469,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
     void guarded(busyId, async () => {
       if (!pubkey) return;
       const entries = ids.map((id) => entryById.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
-      const out = await planCancelMany(services, pubkey, entries, strayList);
+      const out = await planCancelMany(services, pubkey, entries, strayList, policy);
       const good = out.plans.filter((p) => p.ok);
       const bad = out.plans.filter((p) => !p.ok);
       const failed = out.failed.map((f) => ({ id: f.id, message: describeActionError(f.error) }));
@@ -1044,6 +1048,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
           token={amendToken ?? shownToken(amend.token, amend.scale)}
           pubkey={wallet.info.pubkey}
           strays={strays}
+          leaveStrays={policy.leaveStrays}
           onClose={() => setAmend(null)}
           onPlanned={onPlannedAmend}
         />
@@ -1056,6 +1061,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
           token={amendToken ?? shownToken(amend.token, amend.scale)}
           pubkey={wallet.info.pubkey}
           strays={strays}
+          leaveStrays={policy.leaveStrays}
           onClose={() => setAmend(null)}
           onPlanned={onPlannedAmend}
           {...(amendK === 'cond' && amendToken ? { onMore: () => setReplaceMode(true) } : {})}
@@ -1069,6 +1075,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
           {...(amendQuote ? { quote: amendQuote } : {})}
           pubkey={wallet.info.pubkey}
           strays={strays}
+          leaveStrays={policy.leaveStrays}
           onClose={() => setAmend(null)}
           onPlanned={onPlannedAmend}
         />

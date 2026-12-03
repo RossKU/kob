@@ -2100,8 +2100,12 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
    *   state holds (custodies, prefund, bought tokens) of each token and class, summed over all such
    *   orders and net of the wallet's own token inputs of that token and class.
    * - An order that continues keeps its custody: in the frame, what reaches the wallet of a token and
-   *   class it holds must stay below the smallest such custody, because the frame cannot tell its
-   *   strays from it. A continuing mode-1 order holds its bought tokens too, unless it is a claim.
+   *   class it holds, net of the wallet's own token inputs that the wallet SIGNS, must stay below the
+   *   smallest such custody, because the frame cannot tell its strays from it. An unsigned input
+   *   claimed as the wallet's own (a KRON unit authorised by the presence of the wallet's coin) is
+   *   not netted here: at its outpoint may be the continuing order's custody, which its input
+   *   authorises with no signature. A continuing mode-1 order holds its bought tokens too, unless it
+   *   is a claim.
    * - Shapes the frame cannot judge are refused there: an order of the wallet both ending and
    *   continuing in one transaction in the same token and class, a spend of another maker's order
    *   (a take) together with an ending one, and an unbound curve.
@@ -2149,16 +2153,21 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       (continues ? continuing : ending).push({ d, needs });
     }
     if (!ending.length && !continuing.length) return;
-    // what reaches the wallet of each token and class, net of the wallet's own token inputs
+    // what reaches the wallet of each token and class: `net` less the wallet's own token inputs (for
+    // the orders that end, where an input claimed as the wallet's counts as its spend), `netSigned`
+    // less only those the wallet signs (for the orders that continue)
     const net = new Map<string, bigint>();
-    const bump = (t: Hex, e: Hex | null, v: bigint) => net.set(key(t, e), (net.get(key(t, e)) ?? 0n) + v);
+    const netSigned = new Map<string, bigint>();
+    const bump = (m: Map<string, bigint>, t: Hex, e: Hex | null, v: bigint) => m.set(key(t, e), (m.get(key(t, e)) ?? 0n) + v);
     for (const o of outputs) {
       if (!o.token) continue;
       const toWallet = o.kind === 'token-change' || (o.kind === 'custody' && newOrderMakers.get(o.token.escrowOf ?? '') === maker);
-      if (toWallet) bump(o.token.ref.covenantId, o.token.ext ?? null, o.token.amount);
+      if (toWallet) for (const m of [net, netSigned]) bump(m, o.token.ref.covenantId, o.token.ext ?? null, o.token.amount);
     }
     for (const t of inputs) {
-      if (t.token && t.token.owner === maker && t.ownedBy === 'maker') bump(t.token.ref.covenantId, extOfInput(t), -t.token.amount);
+      if (!t.token || t.token.owner !== maker || t.ownedBy !== 'maker') continue;
+      bump(net, t.token.ref.covenantId, extOfInput(t), -t.token.amount);
+      if (t.willSign) bump(netSigned, t.token.ref.covenantId, extOfInput(t), -t.token.amount);
     }
     const needEnding = new Map<string, bigint>();
     for (const e of ending) for (const n of e.needs) needEnding.set(key(n.token, n.ext), (needEnding.get(key(n.token, n.ext)) ?? 0n) + n.amount);
@@ -2167,8 +2176,8 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       if (ending.length && others) unjudgeable ??= 'it spends another maker\'s order together with one of yours that ends';
       for (const c of continuing) for (const n of c.needs) if (needEnding.has(key(n.token, n.ext))) unjudgeable ??= 'one of your orders ends and another continues in the same token';
       // KRON holdings of the wallet spent by the presence of its coin (no signature of their own) are
-      // the app's word on their amount; the frame's shapes let them go only to the wallet or to orders
-      // created here (signer/shapes.ts), so they cannot carry a custody away
+      // the app's word on what they are; the frame's shapes let them go only to the wallet or to
+      // orders created here (signer/shapes.ts), and against a continuing order they are not netted
     }
     if (frame && unjudgeable) {
       add('custody-unreleased', `this signer cannot check what the transaction does with your orders' holdings (${unjudgeable}): use a wallet extension for this action`, { params: { amount: 0n } });
@@ -2181,7 +2190,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     if (frame) {
       for (const c of continuing) {
         for (const n of c.needs) {
-          const got = net.get(key(n.token, n.ext)) ?? 0n;
+          const got = netSigned.get(key(n.token, n.ext)) ?? 0n;
           if (got >= n.amount) {
             continuedCustodyMoved.add(c.d.index);
             add('sweep-custody-spent', `input ${c.d.index}: ${got} of ${n.token} reach you from an order that continues and holds a custody of ${n.amount}: this signer cannot tell them from that custody: use a wallet extension for this action`, { input: c.d.index });

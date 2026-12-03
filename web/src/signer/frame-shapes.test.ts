@@ -62,7 +62,9 @@ describe('a continuation bound to the genesis id of its order input is the order
   for (const [name, make] of cases) {
     it(name, () => {
       const honest = make();
-      expect(frame(honest).problems).toBe(0);
+      // a sweep of strays is the decoder's to read; the private-key frame refuses it for its strays
+      if (name.startsWith('sweep')) expect(decodeSigning({ kob, built: honest, maker: MAKER.pk, registry: null }).blocking).toEqual([]);
+      else expect(frame(honest).problems).toBe(0);
       const b = continuationAsGenesis(honest, orderInput(honest), (op, outs) => genesisCovenantId(kob, op, outs));
       const s = frame(b);
       expect(s.problems).toBeGreaterThan(0);
@@ -97,6 +99,9 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
   const refusedByDesign = (n: string): { why: string; may?: true } | null => {
     // The decoder reads only other keys' plain KobAsk and KobBid fills as takes, and every other
     // unsigned order input is refused (signer/shapes.ts `unsignedNotAdmitted`).
+    // A stray is the app's word: any UTXO of the wallet that needs no signature may stand at its
+    // outpoint (signer/frame-stray-claim.test.ts).
+    if (/sweepStrays?$/.test(n)) return { why: 'a cancel that sweeps strays: each stray is an unsigned input the frame cannot tie to the order' };
     if (n === 'take.curve.close') return { why: "a fill of another key's curve ask: kob/take.ts fills plain asks and bids only" };
     if (/^kron\d*\.take\.ask\./.test(n)) return { why: 'a buy from KRON asks: each ask custody is an unsigned KRON input next to the coin that pays' };
     if (n === 'kron.cancelReplace.askToOco.partial') return { why: 'a KRON replace whose new orders are funded from a coin of the key, next to the old custody' };

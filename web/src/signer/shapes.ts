@@ -9,7 +9,10 @@
 // binding); every outpoint; the payload; the wallet-signed inputs' scripts and amounts, so their plan
 // states (the decoder checks each script against its plan); a genesis id recomputed from an outpoint
 // and its outputs (kob/covenant-id.ts). Never `roles`, `expected`, a hint, or a claimed covenant id.
-// Of an unsigned input only its presence and outpoint count.
+// Of an unsigned input only its presence and outpoint count: not its script, not its KAS amount.
+// What an unsigned input really holds beyond what an output takes is fee, and the fee on screen is
+// the claimed inputs less the outputs, so an unsigned input is admitted only where the frame can
+// tell from bound data that the UTXO at that outpoint carries no KAS a covenant leaves unpinned.
 //
 // The shapes:
 // - send: the wallet's own coins and tokens to its own key and to other keys (each on its own line).
@@ -33,10 +36,10 @@
 // - a creator lock's coin in any transaction but its unlock (`lockOutsideUnlock`);
 // - an unsigned input outside the closed list of `unsignedNotAdmitted`.
 import { isGenesisBinding } from '../kob/covenant-id';
-import { fillArg, type DecodedInput, type DecodedOutput, type SigningSummary } from '../kob/decode';
+import { boughtOf, fillArg, type DecodedInput, type DecodedOutput, type SigningSummary } from '../kob/decode';
 import { creatorLock } from '../kob/creator-lock';
-import { custodiesOf } from '../kob/order-facts';
-import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, holderOwnerOf } from '../kob/token-state';
+import { custodiesOf, extensionOf, familyOfKind, pairFactsOf } from '../kob/order-facts';
+import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, acceptsAsSellCustody, holderOwnerOf, programOfHash } from '../kob/token-state';
 import type { BuiltTx, Hex, OrderState, SigPlan, TokenProgram } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
 import { formatKas } from '../kob/units';
@@ -65,8 +68,11 @@ const recipientOf = (o: DecodedOutput): string => (o.recipient ? t('signer.shape
  * unsigned input the wallet's signature binds only the outpoint. So next to a signed coin of the
  * key, an input the app calls a custody or another's unit may be the wallet's own unit on chain,
  * and the frame would count it as received or released. An input the app calls the wallet's own
- * holding is counted as spent by the wallet, which is the worst case for the wallet. A program
- * whose holders sign their own inputs (holder type 0) is not concerned.
+ * holding is counted as spent by the wallet. Against an order that ends that is the worst case for
+ * the wallet; against an order that continues the decoder counts only the holdings the wallet
+ * signs (kob/decode.ts `outputSideHoldings`), and `unsignedNotAdmitted` bounds which such
+ * holdings may be unsigned. A program whose holders sign their own inputs (holder type 0) is not
+ * concerned.
  */
 export function kronByPresence(s: SigningSummary, built: BuiltTx, maker: Hex): DecodedInput | null {
   if (!s.inputs.some((d) => d.willSign && d.type === 'kas' && d.ownedBy === 'maker')) return null;
@@ -126,47 +132,126 @@ export function lockOutsideUnlock(s: SigningSummary, built: BuiltTx, maker: Hex,
  * On chain anyone may fill or refund a resting order without its maker's signature. The order's
  * input also authorises every UTXO the order owns, because KCC-20 owner scheme 0x04 asks only that
  * the order's input be in the transaction. Of an unsigned input the wallet's signature binds only
- * the outpoint. So the app's claim of what an unsigned input is may hide the wallet's own resting
- * order or its custody, and a full fill of it pins the maker's payout but not where the custody
- * goes. The decoder counts the value of every unsigned covenant-owned input as released, not as
- * the wallet's. So every unsigned input must be one of:
+ * the outpoint: not its script and not its KAS amount. So the app's claim of what an unsigned input
+ * is may hide the wallet's own resting order or its custody. A full fill of an ask pins the maker's
+ * payout but not where the custody goes. A fill of a bid pins the delivery and the refund of the
+ * remainder but not the price it pays for the tokens: that KAS is fee, and the fee on screen is
+ * computed from the claimed amounts. The decoder counts the value of every unsigned
+ * covenant-owned input as released, not as the wallet's. So every unsigned input must be one of:
  * - (a) in a take the decoder reads: an order the take fills, or a UTXO such an order owns;
- * - (b) a UTXO owned by an order input the wallet signs (its custody, bought-custody or strays);
- * - (c) claimed as the wallet's own holding, which counts as spent by the wallet, the worst case
- *   for it (`kronByPresence` and `lockOutsideUnlock` bound which holdings may be unsigned);
- * - (d) the wallet's own order in its refund, with the UTXOs it owns, next to inputs of (c) only.
+ * - (b) a holding of an order input the wallet signs: one input for each custody and for the
+ *   bought-custody its state names, of exactly the state its contract accepts there;
+ * - (c) the wallet's own KRON unit of a program whose holders are authorised by address presence,
+ *   next to a signed coin of the wallet's key, or a share of the wallet's creator lock in its
+ *   unlock (`kronByPresence` and `lockOutsideUnlock` bound where those may be);
+ * - (d) the wallet's own order in its refund, with the holdings of (b) of that order, next to
+ *   inputs of (c) only.
+ * A token input claimed with an amount of zero is never admitted: it carries no token, so a UTXO
+ * with no token (an order, a coin) can stand at its outpoint without the token program noticing.
+ *
+ * A UTXO an order owns beyond its holdings (a stray, a foreign stray) is the app's word: any UTXO
+ * of the wallet that needs no signature of the wallet can stand at its outpoint, its own resting
+ * bid among them, whose price would leave as fee. So strays are not admitted, and a sweep of strays
+ * needs a wallet extension. A holding of (b) is named by the signed order's state: the token, the
+ * amount and the class. A UTXO at that outpoint that is not the holding must carry the same tokens,
+ * or the token program refuses one of the two worlds.
  *
  * Every transaction that the web app builds for a private-key wallet meets one of these. A fill of
  * another key's curve, conditional, pair or if-done order is no take the decoder reads, and the
- * app builds none (kob/take.ts), so it is refused.
+ * app builds none (kob/take.ts), so it is refused. A cancel of an order with strays is built
+ * without them for a private-key wallet (ui/orders/actions.ts).
  *
  * An order of the wallet in (a) is no take: the decoder reads only other keys' plain KobAsk and
  * KobBid fills as takes. In (b) the shape that follows pays no other key, so whatever an input
- * claimed as the signed order's really is comes back to the wallet or into its new orders. The
- * coin of an automatic creator lock is not in (c): the decoder counts it as released, and its
+ * claimed as the signed order's holding really is comes back to the wallet or into its new orders.
+ * The coin of an automatic creator lock is not in (c): the decoder counts it as released, and its
  * release needs no signature. In (d) the claimed entry is a refund (a settle or fill entry with
  * n == 0), with no fill, placement or payment to another key. A refund pins the order's value to
  * its maker at output i, in another form than a fill pins there, so a claimed refund that is a
  * fill on chain fails there or in the frame's own engine run (signer/frame-own-fill.test.ts).
  */
-export function unsignedNotAdmitted(s: SigningSummary, built: BuiltTx): DecodedInput | null {
-  const lower = (h: Hex | null | undefined) => h?.toLowerCase() ?? '';
-  const ownedByOneOf = (d: DecodedInput, ids: ReadonlySet<string>) => !!d.token?.escrowOf && ids.has(lower(d.token.escrowOf));
+export function unsignedNotAdmitted(s: SigningSummary, built: BuiltTx, kob: KobWasm, maker: Hex): DecodedInput | null {
+  const plans = built.plans as readonly SigPlan[];
+  const ownedByOneOf = (d: DecodedInput, ids: ReadonlySet<string>) => !!d.token?.escrowOf && ids.has(lowerHex(d.token.escrowOf));
   const fills = new Set(s.take?.fills.map((f) => f.input) ?? []);
-  const taken = new Set((s.take?.fills ?? []).map((f) => lower(f.covenantId)).filter((c) => !!c));
-  const signedOrders = new Set(s.inputs.filter((d) => d.willSign && d.type === 'order').map((d) => lower(d.order?.covenantId)).filter((c) => !!c));
-  const walletOwn = (d: DecodedInput) => d.ownedBy === 'maker' && !d.autoLockCoin;
+  const taken = new Set((s.take?.fills ?? []).map((f) => lowerHex(f.covenantId)).filter((c) => !!c));
+  const signedOrders = s.inputs.filter((d) => d.willSign && d.type === 'order' && !!d.order?.covenantId);
   const ownUnsigned = s.inputs.filter((d) => !d.willSign && d.type === 'order' && !!d.order?.makerIsWallet);
   let refund: DecodedInput | null = null;
   if (ownUnsigned.length) {
     const own = ownUnsigned[0]!;
-    if (ownUnsigned.length > 1 || !isOwnRefund(own, built) || s.take || signedOrders.size || s.orders.length) return own;
+    if (ownUnsigned.length > 1 || !isOwnRefund(own, built) || s.take || signedOrders.length || s.orders.length) return own;
     if (s.outputs.some((o) => o.kind === 'payment-out' || o.kind === 'token-out' || o.kind === 'fill-payout' || o.kind === 'fill-continue')) return own;
     refund = own;
   }
-  const refunded = new Set(refund ? [lower(refund.order!.covenantId)] : []);
-  const admitted = (d: DecodedInput) => fills.has(d.index) || ownedByOneOf(d, taken) || ownedByOneOf(d, signedOrders) || walletOwn(d) || d === refund || ownedByOneOf(d, refunded);
+  // (b) and (d): each holding of each such order, matched by one unsigned input
+  const held = new Set<number>();
+  for (const h of refund ? [...signedOrders, refund] : signedOrders) {
+    if (!h.order?.covenantId) continue;
+    const cov = lowerHex(h.order.covenantId);
+    for (const want of holdingsOf(h, plans, kob)) {
+      const k = s.inputs.find((t) => !t.willSign && !held.has(t.index) && t.type === 'token' && lowerHex(t.token?.escrowOf) === cov && want(t, plans[t.index]));
+      if (k) held.add(k.index);
+    }
+  }
+  const coin = s.inputs.some((d) => d.willSign && d.type === 'kas' && d.ownedBy === 'maker' && plans[d.index]?.kind === 'p2pk');
+  const presenceUnit = (d: DecodedInput) => {
+    const p = plans[d.index];
+    return coin && p?.kind === 'kronToken' && holderOwnerOf(p.template, 'kron') === KRON_ID_ADDR && d.ownedBy === 'maker' && d.token?.owner === maker && d.token.ownerScheme === KRON_ID_ADDR;
+  };
+  // a share of the wallet's creator lock: the decoder marks it only next to that lock's coin
+  const lockShare = (d: DecodedInput) => d.ownedBy === 'maker' && !!d.token?.locked;
+  const walletOwn = (d: DecodedInput) => d.type === 'token' && (presenceUnit(d) || lockShare(d));
+  const noTokens = (d: DecodedInput) => d.type === 'token' && !(d.token && d.token.amount > 0n);
+  const admitted = (d: DecodedInput) => !noTokens(d) && (fills.has(d.index) || ownedByOneOf(d, taken) || held.has(d.index) || walletOwn(d) || d === refund);
   return s.inputs.find((d) => !d.willSign && !admitted(d)) ?? null;
+}
+
+const lowerHex = (h: Hex | null | undefined): string => h?.toLowerCase() ?? '';
+
+/** Whether token input `t` (its plan `p`) is one holding of an order. */
+type Holding = (t: DecodedInput, p: SigPlan | undefined) => boolean;
+
+/**
+ * The holdings that order input `h` names in its state: each custody of an amount above zero, of
+ * exactly the state its contract accepts as that custody (kob/token-state.ts
+ * `acceptsAsSellCustody`), and a mode-1 order's bought-custody (its token, template, class and
+ * `bought`, owned by the order, no borrowing). A state that cannot be read names none.
+ */
+function holdingsOf(h: DecodedInput, plans: readonly SigPlan[], kob: KobWasm): Holding[] {
+  const plan = plans[h.index];
+  if (!plan || (plan.kind !== 'entry' && plan.kind !== 'retiredCancel')) return [];
+  const cov = lowerHex(h.order!.covenantId);
+  let st: OrderState;
+  let held: { token: Hex; amount: bigint }[];
+  try {
+    st = kob.decodeState(plan.template, plan.state) as OrderState;
+    held = custodiesOf(st, kob).filter((c) => c.amount > 0n);
+  } catch {
+    return [];
+  }
+  const pf = pairFactsOf(st);
+  const retired = plan.kind === 'retiredCancel';
+  const stateOf = (p: SigPlan | undefined): unknown => (p as { state?: unknown } | undefined)?.state ?? null;
+  const out: Holding[] = held.map((c) => {
+    const facts = pf ? (c.token === pf.a.covId ? pf.a : c.token === pf.b.covId ? pf.b : null) : null;
+    const family = facts ? (facts.family ?? 'kcc20') : familyOfKind(st.kind);
+    const ext = family === 'kron' ? null : facts ? facts.ext : extensionOf(st);
+    // an unbound curve names token 0: its custody is the output of the order's own transaction
+    const zero = /^0+$/.test(c.token);
+    return (t, p) => {
+      if (zero ? lowerHex(t.outpoint.txid) !== lowerHex(h.outpoint.txid) : lowerHex(t.token?.ref.covenantId) !== lowerHex(c.token)) return false;
+      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: c.amount, ext, retired });
+    };
+  });
+  const b = boughtOf(st);
+  if (b) {
+    out.push((t, p) => {
+      if ((p?.kind !== 'tokenLeader' && p?.kind !== 'tokenDelegator') || p.template !== programOfHash(b.tplHash) || lowerHex(t.token?.ref.covenantId) !== lowerHex(b.token)) return false;
+      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: b.amount, ext: b.ext, retired: false });
+    });
+  }
+  return out;
 }
 
 /**
@@ -199,7 +284,7 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   if (presence) return refuse(t('signer.shape.kronByPresence', { input: presence.index }));
   const lockStray = lockOutsideUnlock(s, built, maker, kob);
   if (lockStray) return refuse(t('signer.shape.lockOutsideUnlock', { input: lockStray.index }));
-  const notAdmitted = unsignedNotAdmitted(s, built);
+  const notAdmitted = unsignedNotAdmitted(s, built, kob, maker);
   if (notAdmitted) return refuse(t('signer.shape.unsignedInput', { input: notAdmitted.index }));
   const own = signed.filter(isOwnOrder);
   // an order input the wallet does not sign is a fill of a resting order, whoever its claimed maker

@@ -20,6 +20,8 @@ export interface AmendDialogProps {
   state: OrderState;
   token: TokenInfo | undefined;
   pubkey: Hex;
+  /** The private-key signer moves no stray: the cancel half leaves them (ui/orders/actions.ts `leavesStrays`). */
+  leaveStrays?: boolean;
   strays: readonly StrayView[];
   onClose(): void;
   /** The atomic cancel + replace plan is built. Hand it to the confirmation flow. */
@@ -160,7 +162,7 @@ export function AmendDialog(props: AmendDialogProps) {
     setFailure(null);
     setServerIssues([]);
     try {
-      const out = await planAmendFor(services, props.pubkey, row.entry, kind, parsed.input, props.strays);
+      const out = await planAmendFor(services, props.pubkey, row.entry, kind, parsed.input, props.strays, { leaveStrays: !!props.leaveStrays });
       if (!out.amend.ok || !out.plan) {
         setServerIssues(out.amend.issues.filter((i) => i.severity === 'error'));
         return;

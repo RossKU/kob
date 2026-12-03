@@ -165,9 +165,9 @@ describe.each(attacks)('%s of the wallet\'s own mode-1 bid that moves its bought
     expect(s.problems).toBeGreaterThan(0);
   });
 
-  it('the shape alone does not refuse it: the decoder\'s rule is what does', () => {
+  it('the shape refuses it as well, for its inputs claimed as strays', () => {
     const { claimed } = make();
-    expect(frameShape(frame(claimed).decoded!, claimed, MAKER.pk, kob).ok).toBe(true);
+    expect(frameShape(frame(claimed).decoded!, claimed, MAKER.pk, kob).ok).toBe(false);
   });
 
   it('the true states are refused by the bought-custody check, with and without node facts', () => {
@@ -203,11 +203,14 @@ function honestSweep(name: string, amounts: bigint[]): BuiltTx {
   return asOrder(built, snap.order.state);
 }
 
-describe('the honest spends of a mode-1 order still pass the frame', () => {
-  it.each(['create.bid.acc', 'create.condBid', 'pair.create.bid'])('%s: a sweep in place of strays that sum to less than bought', (name) => {
-    const s = frame(honestSweep(name, [300n, 5n]));
-    expect(s.problemCodes).toEqual([]);
+describe('the honest spends of a mode-1 order in the frame', () => {
+  it.each(['create.bid.acc', 'create.condBid', 'pair.create.bid'])('%s: a sweep in place of strays that sum to less than bought is read, and refused by this signer for its strays only', (name) => {
+    const b = honestSweep(name, [300n, 5n]);
+    const s = frame(b);
+    expect(s.decoded!.blocking).toEqual([]);
     expect(codes(s.decoded!.info)).toContain('swept-in-place');
+    expect(s.problemCodes).toEqual(['frame-shape']);
+    expect(frameShape(s.decoded!, b, MAKER.pk, kob)).toMatchObject({ ok: false, reason: expect.stringMatching(/^Input \d+ is spent without your signature/) });
   });
 
   it('strays that sum to bought or more: refused by this signer only, a wallet extension signs them', () => {

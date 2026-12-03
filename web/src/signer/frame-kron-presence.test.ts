@@ -228,7 +228,8 @@ describe('the honest KRON flows the frame still signs', () => {
       signed.push(n);
       if (frame(b).problems) refused.push(n);
     }
-    expect(refused).toEqual([]);
+    // a cancel that sweeps strays is refused for its strays (signer/frame-stray-claim.test.ts)
+    expect(refused).toEqual(names.filter((n) => /sweepStrays$/.test(n)));
     expect(signed.length + unsigned.length).toBe(names.length);
     expect(signed.length).toBe(12);
   });

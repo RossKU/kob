@@ -212,6 +212,19 @@ export const straysCutLeft = (p: CancelPlan): number | null => {
 /** Strays identical to the custody a cancel leaves behind (no sweep can move them). */
 export const twinsLeft = (p: CancelPlan): number => (p.ok ? p.issues.filter((i) => i.code === 'cancel.twins-abandoned').reduce((a, i) => a + Number(i.params?.count ?? 0), 0) : 0);
 
+/**
+ * Whether the planners leave every stray of an order where it is: for the private-key signer,
+ * which cannot tie a stray to its order from bound data and refuses any (signer/shapes.ts
+ * `unsignedNotAdmitted`). A cancel then ends the order without them, and a sweep is not offered.
+ */
+export const leavesStrays = (walletId: string | null | undefined): boolean => walletId === 'local-key';
+
+/** Options of the order planners here. `leaveStrays`: see `leavesStrays`. */
+export interface StrayPolicy { leaveStrays?: boolean }
+
+/** The strays a cancel leaves with the order for the private-key signer (`cancel.strays-left`). */
+export const straysLeftBySigner = (p: CancelPlan): number => (p.ok ? p.issues.filter((i) => i.code === 'cancel.strays-left').reduce((a, i) => a + Number(i.params?.count ?? 0), 0) : 0);
+
 /** The strays a refund leaves behind (a refund moves none; a cancel returns them). */
 export const refundLeavesStrays = (p: CancelPlan): number => (p.ok ? Number(p.issues.find((i) => i.code === 'refund.strays-stay')?.params?.count ?? 0) : 0);
 
@@ -233,11 +246,11 @@ export const lostStrays = (p: CancelPlan): number => (p.ok ? p.issues.filter((i)
  * first" for such a plan (`abandonsStrays`). A sweep in place moves up to the program's inputs per
  * transaction while the order lives on, and the cancel then takes the rest.
  */
-export async function planCancelFor(s: Services, pubkey: Hex, entry: OrderEntry, strays: readonly StrayView[] | null = []): Promise<PlannedAction> {
+export async function planCancelFor(s: Services, pubkey: Hex, entry: OrderEntry, strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<PlannedAction> {
   const snapshot = await snapshotFor(s, entry, strays);
   const env = await buildCancelEnv(s, { pubkey });
-  const plan = planCancel(env, snapshot);
-  return { plan: stopOnUnreadStrays(straysExceedSlots(plan) ? planCancel(env, snapshot, { allowAbandonStrays: true }) : plan), snapshot };
+  const plan = planCancel(env, snapshot, policy);
+  return { plan: stopOnUnreadStrays(straysExceedSlots(plan) ? planCancel(env, snapshot, { ...policy, allowAbandonStrays: true }) : plan), snapshot };
 }
 
 /**
@@ -246,10 +259,10 @@ export async function planCancelFor(s: Services, pubkey: Hex, entry: OrderEntry,
  * order's B and foreign ones with a proven state. A non-ask order needs one wallet KAS UTXO for the
  * fee.
  */
-export async function planSweepFor(s: Services, pubkey: Hex, entry: OrderEntry, strays: readonly StrayView[] | null = []): Promise<PlannedAction> {
+export async function planSweepFor(s: Services, pubkey: Hex, entry: OrderEntry, strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<PlannedAction> {
   const snapshot = await snapshotFor(s, entry, strays);
   const env = await buildCancelEnv(s, { pubkey });
-  return { plan: planSweep(env, snapshot), snapshot };
+  return { plan: planSweep(env, snapshot, policy), snapshot };
 }
 
 /**
@@ -257,13 +270,13 @@ export async function planSweepFor(s: Services, pubkey: Hex, entry: OrderEntry, 
  * transaction per order, submitted one after the other, so a wallet funding UTXO one sweep spends
  * is not offered to the next.
  */
-export async function planSweepMany(s: Services, pubkey: Hex, entries: readonly OrderEntry[], strays: readonly StrayView[] | null = []): Promise<PlannedMany> {
+export async function planSweepMany(s: Services, pubkey: Hex, entries: readonly OrderEntry[], strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<PlannedMany> {
   const { snapshots, failed } = await snapshotsFor(s, entries, strays);
   if (!snapshots.length) return { plans: [], snapshots, failed };
   const env = await buildCancelEnv(s, { pubkey });
   const spent = new Set<string>();
   const plans = snapshots.map((snap) => {
-    const plan = planSweep({ ...env, funding: (env.funding ?? []).filter((f) => !spent.has(`${f.transactionId}:${f.index}`)) }, snap);
+    const plan = planSweep({ ...env, funding: (env.funding ?? []).filter((f) => !spent.has(`${f.transactionId}:${f.index}`)) }, snap, policy);
     for (const f of plan.fundingUsed) spent.add(`${f.transactionId}:${f.index}`);
     return plan;
   });
@@ -318,15 +331,15 @@ export interface PlannedMany {
  * Cancels several orders with the fewest transactions, grouped per token and split by the token
  * program's input slots.
  */
-export async function planCancelMany(s: Services, pubkey: Hex, entries: readonly OrderEntry[], strays: readonly StrayView[] | null = []): Promise<PlannedMany> {
+export async function planCancelMany(s: Services, pubkey: Hex, entries: readonly OrderEntry[], strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<PlannedMany> {
   const { snapshots, failed } = await snapshotsFor(s, entries, strays);
   if (!snapshots.length) return { plans: [], snapshots, failed };
   const env = await buildCancelEnv(s, { pubkey });
   // Griefing dust strays must not make a position uncancellable. An order with more strays than its
   // transaction can move is re-planned abandoning its smallest strays. That carries a
   // `cancel.strays-abandoned` warning, and My orders offers "Sweep first" for it.
-  const plans = planCancelAll(env, snapshots);
-  return { plans: (plans.some(straysExceedSlots) ? planCancelAll(env, snapshots, { allowAbandonStrays: true }) : plans).map(stopOnUnreadStrays), snapshots, failed };
+  const plans = planCancelAll(env, snapshots, policy);
+  return { plans: (plans.some(straysExceedSlots) ? planCancelAll(env, snapshots, { ...policy, allowAbandonStrays: true }) : plans).map(stopOnUnreadStrays), snapshots, failed };
 }
 
 export interface PlannedAmend {
@@ -339,7 +352,7 @@ export interface PlannedAmend {
  * Amendment of one order. It builds the replacement spec from the current state, then the atomic
  * cancel + replace plan. The kind comes from `amendKind` (orders-model).
  */
-export async function planAmendFor(s: Services, pubkey: Hex, entry: OrderEntry, kind: AmendKind, input: AmendInput, strays: readonly StrayView[] | null = []): Promise<PlannedAmend> {
+export async function planAmendFor(s: Services, pubkey: Hex, entry: OrderEntry, kind: AmendKind, input: AmendInput, strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<PlannedAmend> {
   const snapshot = await snapshotFor(s, entry, strays);
   const token = tokenOf(s, tokenCovIdOf(snapshot.order.state));
   // A renewal needs the current DAA, because the new expiry is now + 90 days.
@@ -350,7 +363,7 @@ export async function planAmendFor(s: Services, pubkey: Hex, entry: OrderEntry, 
   const amend = buildReplacement(snapshot, kind, input, { tick: token?.tick ?? undefined, kob: s.kob, ...(nowDaa !== undefined ? { nowDaa } : {}), ...(now?.witness ? { nowWitness: now.witness } : {}) });
   if (!amend.ok || !amend.spec) return { amend, plan: null, snapshot };
   const env = await buildCancelEnv(s, { pubkey }, token);
-  return { amend, plan: stopOnUnreadStrays(planCancelReplace(env, snapshot, amend.spec)), snapshot };
+  return { amend, plan: stopOnUnreadStrays(planCancelReplace(env, snapshot, amend.spec, undefined, policy)), snapshot };
 }
 
 /**
@@ -360,7 +373,7 @@ export async function planAmendFor(s: Services, pubkey: Hex, entry: OrderEntry, 
  * armed stop restarts unarmed, custody and strays are swept, and a larger amount is topped up from
  * free tokens.
  */
-export async function planReplaceFor(s: Services, pubkey: Hex, entry: OrderEntry, spec: ReplacementSpec, strays: readonly StrayView[] | null = []): Promise<{ plan: CancelPlan; snapshot: OrderSnapshot }> {
+export async function planReplaceFor(s: Services, pubkey: Hex, entry: OrderEntry, spec: ReplacementSpec, strays: readonly StrayView[] | null = [], policy: StrayPolicy = {}): Promise<{ plan: CancelPlan; snapshot: OrderSnapshot }> {
   const snapshot = await snapshotFor(s, entry, strays);
   const token = tokenOf(s, tokenCovIdOf(snapshot.order.state));
   const env0 = await buildCancelEnv(s, { pubkey }, token);
@@ -369,7 +382,7 @@ export async function planReplaceFor(s: Services, pubkey: Hex, entry: OrderEntry
   const quote = tokenOf(s, quoteCovIdOf(snapshot.order.state));
   const quoteUtxos = quote && quote.program ? await s.tracker.tokenUtxosFor(pubkey, { covenantId: quote.covenantId, program: quote.program }) : [];
   const env = quoteUtxos.length ? { ...env0, tokenUtxos: [...(env0.tokenUtxos ?? []), ...quoteUtxos] } : env0;
-  return { plan: stopOnUnreadStrays(planCancelReplace(env, snapshot, spec)), snapshot };
+  return { plan: stopOnUnreadStrays(planCancelReplace(env, snapshot, spec, undefined, policy)), snapshot };
 }
 
 /**

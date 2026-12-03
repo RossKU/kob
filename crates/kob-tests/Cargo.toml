@@ -210,6 +210,10 @@ name = "bid_refund_tip_escrow"
 path = "tests/audit/bid_refund_tip_escrow.rs"
 
 [[test]]
+name = "stray_claim_burns_bid"
+path = "tests/audit/stray_claim_burns_bid.rs"
+
+[[test]]
 name = "kusdt_bridge_tests"
 path = "tests/programs/kusdt_bridge_tests.rs"
 

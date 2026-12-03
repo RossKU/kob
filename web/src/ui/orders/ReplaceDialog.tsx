@@ -36,6 +36,8 @@ export interface ReplaceDialogProps {
   /** A pair order's quote token B. Prices are typed in B per whole A, in the pair environment. */
   quote?: TokenInfo;
   pubkey: Hex;
+  /** The private-key signer moves no stray: the cancel half leaves them (ui/orders/actions.ts `leavesStrays`). */
+  leaveStrays?: boolean;
   strays: readonly StrayView[];
   onClose(): void;
   /** The atomic cancel + replace plan is built. Hand it to the confirmation flow. */
@@ -134,7 +136,7 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
       const p = planOrder(replaceEnv(fresh, row, state), built.intent);
       const spec = p.ok && errors(p).length === 0 ? specOfPlan(p) : null;
       if (!spec) return setNote({ text: t('ticket.reviewChanged') });
-      const out = await planReplaceFor(services, props.pubkey, row.entry, spec, props.strays);
+      const out = await planReplaceFor(services, props.pubkey, row.entry, spec, props.strays, { leaveStrays: !!props.leaveStrays });
       if (!out.plan.ok) return setServerIssues(out.plan.issues.filter((i) => i.severity === 'error'));
       props.onPlanned(out.plan, out.snapshot);
     } catch (e) {

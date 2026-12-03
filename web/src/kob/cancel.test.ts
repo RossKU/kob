@@ -2,10 +2,12 @@
 // budgets, validate (consensus rules).
 import { describe, expect, it } from 'vitest';
 import {
-  SnapshotError, amendsInPlace, planCancel, planCancelAll, planCancelReplace, planRefund, snapshotFromItem, snapshotFromOrderView, snapshotFromRecord, tokenSlotsFor,
+  SnapshotError, amendsInPlace, planCancel, planCancelAll, planCancelReplace, planRefund, planSweep, snapshotFromItem, snapshotFromOrderView, snapshotFromRecord, tokenSlotsFor,
   type CancelEnv, type CancelPlan, type OrderSnapshot,
 } from './cancel';
 import { decodeSigning } from './decode';
+import { summarize } from '../signer/summary';
+import { holding } from '../testing/claim-fixtures';
 import { parseRegistry } from './registry';
 import type { ResolvedRecord } from './records';
 import type { CancelPositionRequest, Hex, OrderState } from './types';
@@ -599,5 +601,62 @@ describe('snapshots', () => {
     verify(planCancel(env(), back), 'from record');
     expect(() => snapshotFromRecord({ ...live, status: 'spent', order: null })).toThrow(SnapshotError);
     expect(() => snapshotFromRecord({ ...live, status: 'unknown', order: null })).toThrow(/unknown/);
+  });
+});
+
+describe('the planners leave every stray for the private-key signer (leaveStrays)', () => {
+  const frameOf = (plan: CancelPlan) => summarize(kob, plan.built!, MAKER.pk, []);
+  const left = (plan: CancelPlan) => plan.issues.filter((i) => i.code === 'cancel.strays-left').reduce((a, i) => a + Number(i.params?.count ?? 0), 0);
+
+  it('a cancel of an ask with strays ends it without them, says how many stay, and the frame signs it', () => {
+    const snap = snapOf('create.ask');
+    const withStrays = { ...snap, strays: [strayFor(snap, 7n, 91), strayFor(snap, 5n, 92)] };
+    const plan = planCancel(env(), withStrays, { leaveStrays: true });
+    verify(plan, 'cancel');
+    const outpoints = new Set(plan.built!.tx.inputs.map((i) => `${i.transactionId}:${i.index}`));
+    for (const s of withStrays.strays) expect(outpoints.has(`${s.transactionId}:${s.index}`)).toBe(false);
+    expect(left(plan)).toBe(2);
+    expect(frameOf(plan).problemCodes).toEqual([]);
+    // without the option the cancel sweeps them, and the private-key frame refuses that
+    const swept = planCancel(env(), withStrays);
+    expect(left(swept)).toBe(0);
+    expect(frameOf(swept).problemCodes).toEqual(['frame-shape']);
+  });
+
+  it('an order with no strays: the same plan, nothing said', () => {
+    const snap = snapOf('create.ask');
+    const plan = planCancel(env(), snap, { leaveStrays: true });
+    expect(left(plan)).toBe(0);
+    expect(plan.built!.tx).toEqual(planCancel(env(), snap).built!.tx);
+  });
+
+  it('a mode-1 bid keeps its bought-custody in the cancel: it is a holding, not a stray', () => {
+    const { snap, custody } = holding('create.bid.acc');
+    const withStrays = { ...snap, boughtCustody: custody, strays: [custody, strayFor(snap, 3n, 93)] };
+    const plan = planCancel(env(), withStrays, { leaveStrays: true });
+    expect(plan.ok).toBe(true);
+    expect(plan.built!.tx.inputs.some((i) => i.transactionId === custody.transactionId && i.index === custody.index)).toBe(true);
+    expect(left(plan)).toBe(1);
+    expect(frameOf(plan).problemCodes).toEqual([]);
+  });
+
+  it('a cancel-all and a cancel-replace leave them too', () => {
+    const a = snapOf('create.ask');
+    const plans = planCancelAll(env(), [{ ...a, strays: [strayFor(a, 4n, 94)] }], { leaveStrays: true });
+    expect(plans.map(left)).toEqual([1]);
+    for (const p of plans) expect(frameOf(p).problemCodes).toEqual([]);
+    const next = clone(a.order.state);
+    (next.state as unknown as Record<string, string>).price = '260000000';
+    const r = planCancelReplace(env(), { ...a, strays: [strayFor(a, 7n, 95)] }, { order: next, value: 10n * KAS }, undefined, { leaveStrays: true, noInPlace: true });
+    expect(r.ok).toBe(true);
+    expect(left(r)).toBe(1);
+    expect(frameOf(r).problemCodes).toEqual([]);
+  });
+
+  it('a sweep is not planned: it moves strays only', () => {
+    const snap = snapOf('create.ask');
+    const plan = planSweep(env(), { ...snap, strays: [strayFor(snap, 7n, 91)] }, { leaveStrays: true });
+    expect(plan.ok).toBe(false);
+    expect(plan.issues.map((i) => i.code)).toEqual(['sweep.signer-no-strays']);
   });
 });

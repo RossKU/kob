@@ -1,6 +1,6 @@
 // The frame admits an input the wallet does not sign only from a closed list: a taken order or a
-// UTXO it owns, a UTXO of an order the wallet signs, the wallet's own holding, or the wallet's own
-// order in its refund (signer/shapes.ts `unsignedNotAdmitted`).
+// UTXO it owns, a holding of an order the wallet signs, the wallet's own KRON unit or lock share,
+// or the wallet's own order in its refund (signer/shapes.ts `unsignedNotAdmitted`).
 //
 // On chain anyone may fill a resting order, and the fill also authorises its custody: KCC-20 owner
 // scheme 0x04 asks only that the order's input be in the transaction. A full fill of a KobAsk pins
@@ -161,7 +161,7 @@ describe('a take that also fills the wallet\'s own resting ask in full is refuse
     expect(d.outputs[o]).toMatchObject({ kind: 'kas-change' });
     expect(d.outputs.find((u) => u.token?.amount === Y)).toMatchObject({ kind: 'fill-continue', token: { escrowOf: ASK_X } });
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(o);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(o);
   });
 
   it('a sale into a bid X: the same with O\'s custody left in the bid, valid on chain', () => {
@@ -175,7 +175,7 @@ describe('a take that also fills the wallet\'s own resting ask in full is refuse
     expect(d.net.tokens.find((t) => t.ref.covenantId === TOKEN.covenantId)!.walletDelta).toBe(-4000n);
     expect(d.outputs.find((u) => u.token?.amount === Y)).toMatchObject({ kind: 'fill-continue', token: { escrowOf: BID_X } });
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(o);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(o);
   });
 
   it('the maker\'s own refund paid from a coin of the key passes, and names the order it closes', () => {
@@ -233,7 +233,7 @@ describe('a take spends no input outside the orders it fills', () => {
     expect(d.take!.fills.map((f) => f.input)).toEqual([orderOf(b, ASK_X)]);
     expect(d.outputs.find((u) => u.token?.amount === amount)).toMatchObject({ kind: 'fill-continue', token: { escrowOf: ASK_X } });
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(c);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(c);
   });
 
   it('an extra covenant-owned token input no taken order owns, its tokens left in X', () => {
@@ -255,7 +255,7 @@ describe('a take spends no input outside the orders it fills', () => {
     expect(d.blocking).toEqual([]);
     expect(d.net.tokens[0]!.released).toBe(500n);
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(b.tx.inputs.length - 1);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(b.tx.inputs.length - 1);
   });
 });
 
@@ -400,7 +400,7 @@ describe('the wallet\'s own resting order and its custody, claimed as tokens of 
     expect(d.kind).toBe('send');
     expect(d.net.tokens[0]).toMatchObject({ walletDelta: 0n, released: Y, toOthers: Y });
     expectRefused(claimed, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, claimed)?.index).toBe(0);
+    expect(unsignedNotAdmitted(d, claimed, kob, MAKER.pk)?.index).toBe(0);
   });
 
   it('in a placement: the same next to a new order of the wallet', () => {
@@ -460,7 +460,7 @@ describe('the wallet\'s own order without its signature is admitted only in its 
     expect(d.inputs[curve]!.order).toMatchObject({ kind: 'KobCurveAsk', makerIsWallet: true, action: 'fill' });
     expect(d.net.tokens[0]!.walletDelta).toBe(0n);
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(curve);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(curve);
   });
 
   it('a final fill of its own KRON bid with its own units, the bid\'s payment sent to another key: valid on chain, refused', () => {
@@ -491,7 +491,7 @@ describe('the wallet\'s own order without its signature is admitted only in its 
     const d = frame(b).decoded!;
     expect(d.inputs[o]!.order!.action).toBe('refund');
     expectRefused(b, UNSIGNED_REFUSAL);
-    expect(unsignedNotAdmitted(d, b)?.index).toBe(o);
+    expect(unsignedNotAdmitted(d, b, kob, MAKER.pk)?.index).toBe(o);
   });
 
   it('every golden refund of the wallet\'s own order without its signature passes, and names the order', () => {
@@ -526,22 +526,20 @@ describe('the wallet\'s own order without its signature is admitted only in its 
 });
 
 describe('an input claimed as a UTXO of the wallet\'s signed order, or as its own holding, cannot pay another key', () => {
-  it('the strays of a cancelled order count as released, and none of them may leave to another key', () => {
+  it('the strays of a cancelled order are not admitted, whether they come back to the wallet or not', () => {
+    // whatever those inputs really are (another resting order of the wallet, its custody, its bid),
+    // the frame cannot tell from bound data (signer/frame-stray-claim.test.ts)
     const honest = kob.build(goldenRequest('cancel.ask.sweepStray', MAKER.pk) as never);
     const s0 = frame(honest);
-    expect(s0.problemCodes).toEqual([]);
-    const strays = s0.decoded!.inputs.filter((x) => !x.willSign && x.token?.escrowOf);
+    expect(s0.decoded!.blocking).toEqual([]);
+    const strays = s0.decoded!.inputs.filter((x) => !x.willSign && x.token?.escrowOf && x.token.amount < 10_000n);
     expect(strays.length).toBeGreaterThan(0);
-    // whatever those inputs really are (another resting order of the wallet, or its custody), what
-    // they hold comes back to the wallet: a payment to another key is refused in that shape
+    expectRefused(honest, UNSIGNED_REFUSAL);
     const amount = strays.reduce((a, x) => a + x.token!.amount, 0n);
-    const b = strayInto(honest, amount, OTHER.pk, 0);
-    const s = frame(b);
-    expect(s.problemCodes).toContain('frame-shape');
-    expect(s.lines.find((l) => l.label === REFUSED)!.value).toBe('It pays another key while it spends one of your orders.');
+    expect(frame(strayInto(honest, amount, OTHER.pk, 0)).problemCodes).toContain('frame-shape');
   });
 
-  it('the wallet\'s order and its custody claimed as its own tokens count as the wallet\'s spend', () => {
+  it('the wallet\'s order and its custody claimed as its own KCC-20 tokens count as the wallet\'s spend, and are refused unsigned', () => {
     const b = reorder(loneOwnAskToOther(), [1, 0, 2]);
     for (const [i, kind] of [[0, 'tokenLeader'], [1, 'tokenDelegator']] as const) {
       const st = tokenState(i === 0 ? Y - 1n : 1n, MAKER.pk, 0);
@@ -553,6 +551,7 @@ describe('an input claimed as a UTXO of the wallet\'s signed order, or as its ow
     // counted as the wallet's: the token line shows the loss of Y, and the screen names the key
     expect(s.decoded!.net.tokens[0]).toMatchObject({ fromWallet: Y, walletDelta: -Y, toOthers: Y });
     expect(s.lines.some((l) => /to other keys/.test(l.label))).toBe(true);
-    expect(s.problemCodes).toEqual([]);
+    // a KCC-20 token of the wallet's key needs its signature: unsigned, it is not admitted
+    expectRefused(b, UNSIGNED_REFUSAL);
   });
 });

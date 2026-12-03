@@ -21,6 +21,8 @@ export interface CurveAmendDialogProps {
   state: OrderState;
   token: TokenInfo | undefined;
   pubkey: Hex;
+  /** The private-key signer moves no stray: the cancel half leaves them (ui/orders/actions.ts `leavesStrays`). */
+  leaveStrays?: boolean;
   strays: readonly StrayView[];
   onClose(): void;
   onPlanned(plan: CancelPlan, snapshot: OrderSnapshot): void;
@@ -119,7 +121,7 @@ export function CurveAmendDialog(props: CurveAmendDialogProps) {
     setFailure(null);
     setServerIssues([]);
     try {
-      const out = await planAmendFor(services, props.pubkey, row.entry, 'curve', parsed.input, props.strays);
+      const out = await planAmendFor(services, props.pubkey, row.entry, 'curve', parsed.input, props.strays, { leaveStrays: !!props.leaveStrays });
       if (!out.amend.ok || !out.plan) return setServerIssues(out.amend.issues.filter((i) => i.severity === 'error'));
       if (!out.plan.ok) return setServerIssues(out.plan.issues.filter((i) => i.severity === 'error'));
       props.onPlanned(out.plan, out.snapshot);
