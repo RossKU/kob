@@ -98,7 +98,7 @@ describe('the signer frame trusts a listed token only through the token table bu
     expect(trustedHints([hint(rows()[1]!)], rows(), new Map([[A, { ticker: 'AAA', decimals: 2 }]]))[0]).toEqual({ covenantId: A, ticker: 'AAA', decimals: 8, declaredDecimals: 2 });
   });
 
-  it('a declared ticker that is the ticker of another listed token is no unit (finding R20A-2)', () => {
+  it('a declared ticker that is the ticker of another listed token is no unit', () => {
     for (const ticker of ['AAA', 'aaa', 'B8B']) {
       expect(trustedHints([], rows(), new Map([[C, { ticker, decimals: 5 }]])).find((h) => h.covenantId === C)).toEqual({ covenantId: C, ticker: '', decimals: 5, source: 'declared', listedElsewhere: ticker });
     }

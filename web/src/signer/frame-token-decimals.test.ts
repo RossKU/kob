@@ -135,14 +135,14 @@ describe('a declaration the frame verifies from its launch proof', () => {
     expect(declared(c2.send({ type: 'sign', id: 'd2', built: send(), tokens: [], declarations: { [cov]: proof() } }))[0]).toBe(`${name}: −10000 NACHO`);
   });
 
-  it('a declared ticker that the table gives another token is no unit, and the token is said not to be the listed one (finding R20A-2)', () => {
+  it('a declared ticker that the table gives another token is no unit, and the token is said not to be the listed one', () => {
     const c = setup([...TABLE, { covenantId: 'ab'.repeat(32), ticker: 'NACHO', decimals: 8 }]);
     const r = c.send({ type: 'sign', id: 'd4', built: send(), tokens: [{ covenantId: cov, ticker: 'NACHO', decimals: 8, source: 'declared' }], declarations: { [cov]: proof() } });
     const name = `${cov} (8 decimals, from its declaration, verified by this signer. It declares the ticker NACHO, but it is not the listed NACHO)`;
     expect(declared(r)).toEqual([`${name}: −10000 token`, `${name} to other keys: 10000 token to the key ${OTHER_PK}`]);
   });
 
-  it('a listed token whose verified declaration states other decimals: the table is used and the declaration is said (finding R20A-4)', () => {
+  it('a listed token whose verified declaration states other decimals: the table is used and the declaration is said', () => {
     const c = setup([{ covenantId: cov, ticker: 'NACHO', decimals: 6 }]);
     const r = c.send({ type: 'sign', id: 'd5', built: send(), tokens: [], declarations: { [cov]: proof() } });
     const name = `${cov} (NACHO, 6 decimals, from the pinned token table. Its declaration, verified by this signer, states 8 decimals, and the table is used)`;
@@ -200,7 +200,7 @@ describe('a declaration the frame verifies from its launch proof', () => {
 });
 
 describe('the creation screen', () => {
-  it('a declared symbol that reads as KAS is no unit of the amounts created (finding R20A-3)', async () => {
+  it('a declared symbol that reads as KAS is no unit of the amounts created', async () => {
     const { genesisClaimOf } = await import('../wallet/create');
     const funding = [{ transactionId: '0c'.repeat(32), index: 0, amount: (500n * 100_000_000n).toString(), blockDaaScore: '1', pubkey: MAKER_PK }];
     const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Not Kaspa', ticker: 'KAS', decimals: 8, supply: '1000', description: 'on chain' }, { funding, maker: MAKER_PK, network: 'testnet-10' });

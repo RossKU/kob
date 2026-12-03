@@ -115,12 +115,12 @@ test('connect with a private key in the signer frame, place and cancel an order 
     lines: { 'Locked in orders': '2 KAS' },
     orderTitles: ['Sell limit order'],
   });
-  // the mock registry is not the table this bundle pins (registry/tokens.json, signer/table.ts):
-  // the frame does not take its ticker or decimals from the app: it names the token by its covenant
-  // id and reads it on the scale the order itself names
-  // the unit is the plain word "token"; the token is named once, by its whole id
-  expect(shown.orders[0]!.rows).toMatchObject({ Amount: '2 token', 'Limit price': '0.027 KAS per token' });
-  expect(shown.orders[0]!.token).toMatch(/^[0-9a-f]{64} [(]8 decimals, from its price scale[)]/);
+  // the mock registry's token is not in the table built into this bundle (registry/tokens.json,
+  // signer/table.ts): the frame does not take its ticker or decimals from the app, nor from the
+  // order's scale. It names the token once by its whole id, says its amounts in smallest units and
+  // its prices per the smallest units the order's scale names.
+  expect(shown.orders[0]!.rows).toMatchObject({ Amount: '200000000 smallest units', 'Limit price': '0.027 KAS per 100000000 smallest units' });
+  expect(shown.orders[0]!.token).toMatch(/^[0-9a-f]{64} [(]raw amounts: nothing this signer verified states its decimals[)]/);
   const placed = await placedBy(mock, await waitSubmitted(page));
   expect(shown.fee).toBe(feeText(placed.submission.fee));
   expect(placed.views[0].contract).toBe('KobAsk');
@@ -133,7 +133,7 @@ test('connect with a private key in the signer frame, place and cancel an order 
   const cancelShown = await approveInFrame(page, { title: 'Cancel order' });
   const [cancelled] = await runFlow(page, mock, null, { steps: 1 });
   expect(cancelShown.fee).toBe(feeText(cancelled!.submission.fee));
-  expect(Object.values(cancelShown.lines), 'the 2 EXKCC come back').toContain('+2 token'); // the unit is the plain word: the token is named in full above
+  expect(Object.values(cancelShown.lines), 'the 2 EXKCC come back').toContain('+200000000 smallest units'); // the token is named in full above
   expect(cancelShown.labels, 'what the cancel releases from orders').toContain('Released from orders');
   await mock.until(() => mock.order(id), (o) => o.status === 'cancelled');
   const subs = await mock.submitted(false);

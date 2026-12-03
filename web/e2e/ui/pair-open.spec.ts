@@ -344,7 +344,7 @@ test('a favourite pair of open-list tokens is on the list and leads to its page'
 test.describe('the private-key signer', () => {
   test.use({ walletId: null });
 
-  test('its frame reads the order on the scales the order names and names a quote without a ticker by its id', async ({ appPage: page, mock }) => {
+  test('its frame says the order in smallest units, per the scale the order names, and names a quote without a ticker by its id', async ({ appPage: page, mock }) => {
     const base = await seedPair(mock);
     await emptyRegistry(page);
     await openListed(page, [base, QUOTE]);
@@ -362,11 +362,12 @@ test.describe('the private-key signer', () => {
     await expect(page.getByTestId('signer-overlay')).toBeVisible();
     const receipt = await readReceipt(page);
     expect(receipt.from).toBe('signer');
-    // the lines say "token A" / "token B"; both ids are named in full above them
+    // neither token is verified by the frame: smallest units of "token A" / "token B", both ids
+    // named in full above them; the price is per the 10^8 smallest units of A the order's scale names
     expect(receipt.orders[0]!.rows).toMatchObject({
-      Pair: 'sells token A for token B (prices in token B per token A)',
-      'Base tokens locked in the order': '2 token A',
-      'Limit price': '0.0515 token B per token A',
+      Pair: 'sells token A for token B (prices in smallest units of token B per 100000000 smallest units of token A)',
+      'Base tokens locked in the order': '200000000 smallest units of token A',
+      'Limit price': '51500 smallest units of token B per 100000000 smallest units of token A',
     });
     expect(receipt.orders[0]!.token).toContain(`token A: ${base}`);
     expect(receipt.orders[0]!.token).toContain(`token B: ${QUOTE}`);

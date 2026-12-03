@@ -134,6 +134,11 @@ describe('a take names the resting order\'s scale, never the token\'s decimals (
     expect(s.lines.map((l) => l.value).join('\n')).not.toMatch(/ token\b/);
   });
 
+  it('on a flipped market the take says its prices are per smallest units', () => {
+    const s = frame(UNLISTED, take(), [{ ...said(0)[0]!, inverted: true }]);
+    expect(s.lines.find((l) => l.label === 'Orientation')!.value).toBe('prices here are in KAS per smallest units of the token, as the chain holds them; your market view is flipped (KAS/TOKEN)');
+  });
+
   it('a listed token: the frame\'s own row, and the ask at another scale blocks Approve', () => {
     const s = frame(LISTED, take(), said(0));
     const name = `${ID} (EXKCC, 3 decimals, from the pinned token table)`;
@@ -247,10 +252,16 @@ describe('every row of an order of an unverified token is in smallest units or p
     expect(exit.join('\n')).not.toMatch(/ token\b/);
   });
 
-  it('a flipped market: the order is said as the chain holds it, per its scale', () => {
+  it('a flipped market: the sale of KAS in smallest units, its prices as smallest units per KAS', () => {
     const s = frame(UNLISTED, kob.build(goldenRequest('create.bid', MAKER_PK) as never), [{ covenantId: ID, ticker: 'EXKCC', decimals: 3, source: 'declared', inverted: true }]);
-    expect(s.orders[0]!.title).toBe('Buy limit order');
-    expect(s.orders[0]!.token).toMatch(/shown as the chain holds it/);
-    expect(rows(s.orders[0]!)).toContain('Limit price: 2.45 KAS per 1000 smallest units');
+    expect(s.orders[0]!.title).toBe('Sell KAS · limit');
+    expect(rows(s.orders[0]!).slice(0, 6)).toEqual([
+      'You sell: up to 24.51 KAS',
+      'You receive: 10000 smallest units',
+      'Price: 408.163 smallest units per KAS',
+      'Worst price (all-in): 407.996 smallest units per KAS',
+      'Minimum fill: 1000 smallest units',
+      'Priority tip: 0.001 KAS per 1000 smallest units',
+    ]);
   });
 });

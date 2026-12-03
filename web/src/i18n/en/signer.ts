@@ -200,6 +200,7 @@ export default {
   'signer.flip.native': '{token} · shown as the chain holds it (TOKEN/KAS), not in your flipped KAS/TOKEN view',
   'signer.flip.nativeLabel': 'Orientation',
   'signer.flip.nativeValue': 'prices here are in KAS per token, as the chain holds them; your market view is flipped (KAS/TOKEN)',
+  'signer.flip.nativeValueIn': 'prices here are in KAS per smallest units of the token, as the chain holds them; your market view is flipped (KAS/TOKEN)',
   'signer.flip.youSell': 'You sell',
   'signer.flip.youPay': 'You pay',
   'signer.flip.youReceive': 'You receive',

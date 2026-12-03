@@ -342,10 +342,11 @@ function flippedSummary(o: DecodedOrder, hint: TokenHint | undefined, kob: KobWa
   const d = o.description;
   const kind = baseKind(d.kind);
   if (!hint?.inverted || d.pair || d.entry || (kind !== 'KobAsk' && kind !== 'KobBid') || d.scale <= 0n || d.price <= 0n) return null;
-  // in the frame a token in smallest units is said as the chain holds it, per its own scale
-  if (terms && unverified(hint)) return null;
-  const T = hint.ticker ? signUnit(hint.ticker, d.tokenCovId) : t('signer.token.unit');
-  const dec = hint.decimals;
+  // in the frame a token it did not verify is in smallest units: amounts exact, prices as smallest
+  // units per KAS
+  const raw = terms && unverified(hint);
+  const T = raw ? t('signer.token.smallestUnits') : hint.ticker ? signUnit(hint.ticker, d.tokenCovId) : t('signer.token.unit');
+  const dec = raw ? RAW_TOKEN_DECIMALS : hint.decimals;
   const scale = d.scale;
   // A price that decays to 0 is still a decay. Its bound is 0 KAS, and the summary says so.
   const decays = !!d.auction && d.auction.slope > 0n;
@@ -353,7 +354,7 @@ function flippedSummary(o: DecodedOrder, hint: TokenHint | undefined, kob: KobWa
   const end = decays ? d.auction!.priceEnd : start;
   const typeName = t(FLIP_TYPE[orderTypeCode(d, o.deadline)] ?? 'signer.flip.type.limit');
   const kasT = (v: bigint, mode: Rounding) => `${kasWords(v, mode)} KAS`;
-  const tokT = (n: bigint, mode: Rounding) => `${tokenWords(n, dec, mode)} ${T}`;
+  const tokT = (n: bigint, mode: Rounding) => (raw ? smallest(n) : `${tokenWords(n, dec, mode)} ${T}`);
   const per = (price: bigint, mode: Rounding) => t('signer.flip.perKas', { price: tokensPerKasWords(price, scale, dec, mode), ticker: T });
   const rows: { label: string; value: string }[] = [];
   let side: 'buy' | 'sell';
@@ -730,8 +731,10 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     return withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints, terms);
   });
   const flippedTokens = new Set(hints.filter((h) => h.inverted).map((h) => h.covenantId));
-  const nativePrices = (s.take && flippedTokens.has(s.take.ref.covenantId)) || s.orders.some((o) => o.amendedFrom !== undefined && flippedTokens.has(o.description.tokenCovId));
-  if (nativePrices) lines.push({ label: t('signer.flip.nativeLabel'), value: t('signer.flip.nativeValue'), dir: null });
+  const nativeOf = [...(s.take && flippedTokens.has(s.take.ref.covenantId) ? [s.take.ref.covenantId] : []), ...s.orders.filter((o) => o.amendedFrom !== undefined && flippedTokens.has(o.description.tokenCovId)).map((o) => o.description.tokenCovId)];
+  // a token in smallest units: its prices are per smallest units, not per token
+  const nativeIn = terms && nativeOf.some((id) => unverified(hints.find((h) => h.covenantId === id)));
+  if (nativeOf.length) lines.push({ label: t('signer.flip.nativeLabel'), value: t(nativeIn ? 'signer.flip.nativeValueIn' : 'signer.flip.nativeValue'), dir: null });
   const found: { code: string }[] = [...s.blocking.filter((b) => !SHOWN_AS_LINES.has(b.code)), ...(terms ? scaleMismatches(s, hints) : [])];
   // The decoder's info findings are said in the frame too (a swept order's KAS, strays swept), as
   // the app's confirmation shows them.
