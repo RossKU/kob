@@ -793,7 +793,8 @@ impl Processor {
     ///
     /// See [`super::record::precompute`]. With `keep_prev_txs`, a transaction that creates an
     /// output the store tracks is kept whole (`super::prev_txs`), and its record carries it to the
-    /// log when it is small enough. Its id must recompute from its fields, or the block is refused.
+    /// log when it is small enough. One whose id does not recompute from its fields is not kept
+    /// and is counted; its record is applied all the same.
     pub fn extract_and_apply_block_pre(
         &self,
         conn: &Connection,
@@ -811,10 +812,14 @@ impl Processor {
             if let Some(mut rec) = ex.extract_with(tx, pos as u32, p)? {
                 self.apply_tx(conn, &ctx, &rec, p, delta)?;
                 if keep_prev_txs && super::prev_txs::creates_tracked(conn, &rec.txid)? {
-                    if let Some(full) = super::prev_txs::fields_of(tx)? {
-                        if super::prev_txs::keep(conn, &rec.txid, &full, ctx.seq)? <= super::prev_txs::MAX_LOGGED_BYTES {
-                            rec.prev_tx = Some(full);
+                    match super::prev_txs::fields_of(tx) {
+                        Ok(Some(full)) => {
+                            if super::prev_txs::keep(conn, &rec.txid, &full, ctx.seq)? <= super::prev_txs::MAX_LOGGED_BYTES {
+                                rec.prev_tx = Some(full);
+                            }
                         }
+                        Ok(None) => {}
+                        Err(e) => super::prev_txs::note_refused(&e),
                     }
                 }
                 // A candidate KCC-23 preparation that no genesis has bound is kept in the database

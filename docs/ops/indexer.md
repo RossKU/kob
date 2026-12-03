@@ -316,9 +316,10 @@ token output of a pinned program, KCC-20 or KRON, whoever owns it: a key's units
 order's custody), in table `prev_txs`. The form is `ProofTx`: the version, each input's outpoint and sequence, each output's
 value, script public key and covenant binding, the lock time, subnetwork and gas, and the whole payload, stored in the record-log
 encoding (`kcc23::encode_tx`) and served as the JSON kob-wasm `prevOutput` reads. No signature script: no id commits to one.
-Before a transaction is kept its id is recomputed from the stored form and must equal the id the chain data named. A mismatch is
-an error that stops the batch (the store never holds one whose id does not recompute). An operator import (7.5) creates rows
-without a transaction, so its outputs are `not_kept`.
+Before a transaction is kept its id is recomputed from the stored form and must equal the id the chain data named. One whose id
+does not recompute is not kept and is counted (`/v1/health` `counters.prev_txs_refused_total`, 0 on an honest node); its record
+is applied like any other, so the store never holds or serves such a transaction and no window can stop it through this check.
+An operator import (7.5) creates rows without a transaction, so its outputs are `not_kept`.
 
 **Where the bytes come from, and the wire cost.** From the window that carries the transaction: a node client asks the chain
 authority's windows at `Full` verbosity already (the chain proofs need it, `rpc::ChainSource::authority_verbosity`), and `Full`

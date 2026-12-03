@@ -3718,6 +3718,9 @@ pub struct Counters {
     pub prev_txs: i64,
     /// The bytes of their encoding.
     pub prev_tx_bytes: i64,
+    /// The transactions not kept since the process started because their id did not recompute
+    /// (`prev_txs::refused_total`).
+    pub prev_txs_refused_total: u64,
 }
 
 fn count(conn: &Connection, sql: &str) -> DbResult<i64> {
@@ -3787,6 +3790,7 @@ pub fn counters(conn: &Connection) -> DbResult<Counters> {
             last_block_daa,
             prev_txs: get("prev_txs"),
             prev_tx_bytes: get("prev_tx_bytes"),
+            prev_txs_refused_total: super::prev_txs::refused_total(),
         });
     }
     counted(conn, last_block_seq, last_block_daa)
@@ -3812,6 +3816,7 @@ pub fn counted(conn: &Connection, last_block_seq: i64, last_block_daa: i64) -> D
         // A store no writer of this build has opened has no table yet.
         prev_txs: if prev { count(conn, "SELECT COUNT(*) FROM prev_txs")? } else { 0 },
         prev_tx_bytes: if prev { count(conn, "SELECT COALESCE(SUM(length(tx)), 0) FROM prev_txs")? } else { 0 },
+        prev_txs_refused_total: super::prev_txs::refused_total(),
     })
 }
 

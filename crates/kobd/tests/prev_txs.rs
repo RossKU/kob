@@ -1,6 +1,6 @@
 //! The transactions that create tracked outputs (`indexer::prev_txs`): kept for every order UTXO, custody, stray and holding,
 //! read back as each output's facts by the client's own check (`kob_protocol::prev_tx`), deleted once every output is spent
-//! and final, reverted with their block, refused when their id does not recompute, carried by the record log, absent from a
+//! and final, reverted with their block, not kept when their id does not recompute, carried by the record log, absent from a
 //! lean store, and absent for the outputs a store held before it kept them.
 
 mod common;
@@ -243,24 +243,31 @@ async fn a_reorg_takes_the_transaction_back() {
     assert!(check_rows(&c, id, &spks_of(&r.create)) >= 3);
 }
 
-/// A transaction whose fields as the window carries them do not hash to its id stops the batch: nothing of the block is
-/// applied, nothing is kept.
+/// A transaction whose fields as the window carries them do not hash to its id is not kept and is counted. Its record is
+/// applied like any other, so such a window cannot stop the store.
 #[tokio::test]
-async fn a_transaction_whose_id_does_not_recompute_is_refused() {
+async fn a_transaction_whose_id_does_not_recompute_is_not_kept() {
     let c = full(Ctx::new());
     let create = c.w.create_tx(AnyState::KobAsk(ask(MAKER_A, P250)), CARRIER, MAKER_A, 10 * WHOLE);
     let mut altered = wire_tx(&create.tx);
     altered.lock_time = Some(altered.lock_time.unwrap() + 1);
-    // the processor refuses it
+    let before = prev_txs::refused_total();
+    // the processor applies its record without the transaction
     let conn = open_memory("testnet-10").unwrap();
     let header = kobd::rpc::types::ChainBlockHeader { hash: Hash32([9; 32]), daa_score: 10, ..Default::default() };
-    let err = processor().extract_and_apply_block(&conn, &header, &[altered.clone()], &mut Default::default()).expect_err("refused");
-    assert!(err.to_string().contains("not to its id"), "{err}");
-    // and the follower applies nothing of its block
+    let recs = processor().extract_and_apply_block(&conn, &header, &[altered.clone()], &mut Default::default()).unwrap();
+    assert_eq!(recs.len(), 1);
+    assert!(recs[0].prev_tx.is_none());
+    assert_eq!(conn.query_row("SELECT COUNT(*) FROM prev_txs", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert!(prev_txs::refused_total() > before);
+    // and the follower applies its block and keeps nothing of it
+    let before = prev_txs::refused_total();
     c.hs.node.push_block(vec![altered]);
     c.hs.sync().await;
-    assert_eq!(c.hs.query::<i64>("SELECT COUNT(*) FROM orders", []), 0);
+    assert_eq!(c.hs.query::<i64>("SELECT COUNT(*) FROM orders", []), 1);
     assert_eq!(kept(&c), 0);
+    assert!(prev_txs::refused_total() > before);
+    assert_eq!(lookup(&c, create.tx.id), Lookup::Missing(Missing::NotKept));
 }
 
 /// A lean store (an executor's) keeps none.

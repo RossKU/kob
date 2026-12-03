@@ -30,8 +30,11 @@
 //! gives) keeps nothing ([`fields_of`]).
 //!
 //! Before a transaction is kept, its id is recomputed from the stored form and must equal the id the
-//! chain data named. A mismatch is an error that stops the batch, so a transaction whose id does not
-//! recompute is never stored or served.
+//! chain data named. One whose id does not recompute is not kept and is counted ([`refused_total`],
+//! `/v1/health` `counters.prev_txs_refused_total`). Its record is applied like any other: the check
+//! decides what is served here, not what the store believes of the chain (`rpc::proof` does that).
+//! So a transaction whose id does not recompute is never stored or served, and no window can stop
+//! the store through this check.
 //!
 //! # Lifetime
 //!
@@ -79,7 +82,7 @@ pub const MAX_BATCH_BYTES: usize = 1 << 20;
 /// The fields of `tx` its id commits to, checked against the id the chain data names.
 ///
 /// `Ok(None)` when the window lacks a field (`High` verbosity). An error when the fields do not
-/// hash to the id: that window is inconsistent and the batch stops.
+/// hash to the id: the caller keeps nothing of it ([`note_refused`]).
 pub fn fields_of(tx: &Tx) -> DbResult<Option<ProofTx>> {
     let complete = tx.version.is_some()
         && tx.lock_time.is_some()
@@ -103,6 +106,22 @@ pub fn check(p: &ProofTx, txid: &Hash32) -> DbResult<()> {
         Some(id) => Err(DbError::Invalid(format!("transaction {txid}: its fields hash to {id}, not to its id"))),
         None => Err(DbError::Invalid(format!("transaction {txid}: a subnetwork id that is not 20 bytes"))),
     }
+}
+
+/// The transactions not kept since the process started because their fields did not hash to their id.
+static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The transactions not kept since the process started because their fields, as the window carried
+/// them, did not hash to their id. `/v1/health` reports it: above 0, a node served a transaction
+/// that is not the one its id names, or a field of one was read wrongly.
+pub fn refused_total() -> u64 {
+    REFUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Counts a transaction not kept because its id did not recompute, and logs why.
+pub fn note_refused(why: &DbError) {
+    REFUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    tracing::warn!(%why, "a transaction that created a tracked output is not kept: its id does not recompute");
 }
 
 /// Whether transaction `txid` created an output the store tracks.
