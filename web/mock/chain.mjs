@@ -35,6 +35,25 @@ const KOB1 = '4b4f4231';
 export const DEFAULT_CARRIER = 1_000_000_000n; // 10 KAS per covenant UTXO
 const outKey = (txid, index) => `${txid}:${index}`;
 /**
+ * A transaction of kaspa safe JSON in the fields its version 1 id commits to (kob-protocol
+ * `ProofTx`, the web's kob/prev-tx.ts `proofTxOf`): what `GET /v1/txs` serves.
+ */
+export function proofTxOf(tx) {
+  return {
+    version: tx.version,
+    inputs: tx.inputs.map((i) => ({ transactionId: i.transactionId, index: i.index, sequence: String(i.sequence) })),
+    outputs: tx.outputs.map((o) => ({
+      value: String(o.value),
+      scriptPublicKey: { version: parseInt(o.scriptPublicKey.slice(0, 4), 16), script: o.scriptPublicKey.slice(4) },
+      covenant: o.covenant ? { authorizingInput: o.covenant.authorizingInput, covenantId: o.covenant.covenantId } : null,
+    })),
+    lockTime: String(tx.lockTime),
+    subnetworkId: tx.subnetworkId,
+    gas: String(tx.gas),
+    payload: tx.payload,
+  };
+}
+/**
  * Tokens whose book an order touches: its own, and a pair order's quote token B (`book:<A>` and
  * `book:<B>` fire).
  */
@@ -101,6 +120,14 @@ export class MockChain {
     /** fill event id -> the order's row before that fill (what `revertLastFill` puts back) */
     this.fillUndo = new Map();
     this.txs = new Set();
+    /**
+     * txid -> the transaction that created outputs of the chain, in the fields its id commits to
+     * (`GET /v1/txs`): every accepted one, and one made for each seeded or simulated output, so
+     * that every outpoint names a transaction whose id recomputes
+     */
+    this.proofTxs = new Map();
+    /** accepted transactions whose fields did not hash to their id, so not kept */
+    this.proofTxsRefused = 0;
     this.submissions = [];
     this.failNext = { remaining: 0, message: 'mock: injected submit failure' };
     // the executor's `min_order_value_sompi` (crates/kobd/src/tokens.rs ListingRules; the real
@@ -180,6 +207,51 @@ export class MockChain {
   // -----------------------------------------------------------------------------------------------
   // UTXO primitives
 
+  /**
+   * The transaction a seeded or simulated batch of outputs comes from: version 1, one input at a
+   * fresh synthetic outpoint (`label`), the `outputs` (`{ amount, spk, covenantId }`) in index
+   * order. It is kept for `GET /v1/txs`, and its true id, recomputed by kob-wasm, is returned: the
+   * txid of those outputs.
+   */
+  seedTx(label, outputs) {
+    const tx = {
+      version: 1,
+      inputs: [{ transactionId: syntheticId(`${label}-in`, ++this.synth), index: 0, sequence: '0' }],
+      outputs: outputs.map((o) => ({
+        value: String(o.amount),
+        scriptPublicKey: { version: parseInt(o.spk.slice(0, 4), 16), script: o.spk.slice(4) },
+        covenant: o.covenantId ? { authorizingInput: 0, covenantId: o.covenantId } : null,
+      })),
+      lockTime: '0', subnetworkId: '00'.repeat(20), gas: '0', payload: '',
+    };
+    const id = this.kob.prevOutput(tx, 0).transactionId;
+    this.proofTxs.set(id, tx);
+    return id;
+  }
+
+  /** The output a token UTXO of `tok` in `state` on a `value` KAS carrier is. */
+  tokenOutput(tok, state, value) {
+    return { amount: BigInt(value), spk: this.kob.tokenScriptPublicKey(tok.program, state), covenantId: tok.covenant_id };
+  }
+
+  /**
+   * `GET /v1/txs/{txid}` as kobd answers it: `{ tx }`, or `{ code, message }` with `not_found`
+   * (no output of it tracked), `spent` (every tracked output spent and final). The mock keeps every
+   * transaction it knows, so it never answers `not_kept` on its own.
+   */
+  prevTxLookup(txid) {
+    const tx = this.proofTxs.get(txid);
+    const tracked = [];
+    if (tx) for (let i = 0; i < tx.outputs.length; i++) {
+      const u = this.utxos.get(outKey(txid, i));
+      if (u && u.kind !== 'p2pk' && u.kind !== 'other') tracked.push(u);
+    }
+    if (!tx || tracked.length === 0) return { code: 'not_found', message: 'the index tracks no output of this transaction' };
+    const final = (u) => u.spentBy && u.spentDaa !== undefined && this.daa() - u.spentDaa > this.settleDepthDaa;
+    if (tracked.every(final)) return { code: 'spent', message: 'every tracked output of this transaction is spent and final' };
+    return { tx };
+  }
+
   addUtxo({ txid, index, amount, spk, covenantId = null, daa, kind = 'other' }) {
     // createdMs: wall time the node learned the output (the mock wallets' own node sees it `lag_ms`
     // later: server.mjs /mock/wallet-node)
@@ -194,6 +266,7 @@ export class MockChain {
 
   spendUtxo(u, byTxid) {
     u.spentBy = byTxid;
+    u.spentDaa = this.daa();
     if (u.tokenRec) {
       u.tokenRec.spent = true;
       u.tokenRec.spent_txid = byTxid;
@@ -308,8 +381,9 @@ export class MockChain {
 
   /** Gives a key KAS (one P2PK UTXO of `sompi`). */
   giveKas(pubkey, sompi) {
-    const txid = syntheticId('kas', ++this.synth);
-    const u = this.addUtxo({ txid, index: 0, amount: BigInt(sompi), spk: this.pkSpk(pubkey), daa: this.daa(), kind: 'p2pk' });
+    const spk = this.pkSpk(pubkey);
+    const txid = this.seedTx('kas', [{ amount: BigInt(sompi), spk }]);
+    const u = this.addUtxo({ txid, index: 0, amount: BigInt(sompi), spk, daa: this.daa(), kind: 'p2pk' });
     this.blockSeq++;
     return { transactionId: txid, index: 0, amount: u.amount.toString() };
   }
@@ -317,9 +391,10 @@ export class MockChain {
   /** Gives a key one P2PK-owned token UTXO (`amount` base units, on a `carrier` KAS output). */
   giveTokens(pubkey, tokenRef, amount, carrier = DEFAULT_CARRIER, borrowScheme = 0, borrowGuard = null) {
     const tok = this.tokenRef(tokenRef);
-    const txid = syntheticId('tok', ++this.synth);
     const seq = ++this.blockSeq;
-    const rec = this.addTokenUtxo({ txid, index: 0, token: tok, state: { ...this.tokenState(tok, pubkey, 0, amount), ...(borrowScheme ? { borrow_scheme: borrowScheme, borrow_guard: borrowGuard ?? borrowGuardOf(borrowScheme, amount, seq) } : {}) }, value: carrier, role: 'owned', daa: this.daa(), seq });
+    const state = { ...this.tokenState(tok, pubkey, 0, amount), ...(borrowScheme ? { borrow_scheme: borrowScheme, borrow_guard: borrowGuard ?? borrowGuardOf(borrowScheme, amount, seq) } : {}) };
+    const txid = this.seedTx('tok', [this.tokenOutput(tok, state, carrier)]);
+    const rec = this.addTokenUtxo({ txid, index: 0, token: tok, state, value: carrier, role: 'owned', daa: this.daa(), seq });
     return { transactionId: txid, index: 0, token: tok.covenant_id, amount: rec.amount.toString(), value: rec.value.toString() };
   }
 
@@ -337,9 +412,10 @@ export class MockChain {
     if (token && typeof token === 'object') {
       tok = this.tokens.get(token.covenant_id) ?? this.addToken({ covenant_id: token.covenant_id, ticker: token.ticker ?? `X${token.covenant_id.slice(0, 4).toUpperCase()}`, program: token.program, decimals: token.decimals ?? null, extension_commitment: token.extension_commitment ?? null, hidden: true });
     } else tok = this.tokenRef(token ?? o.token);
-    const txid = syntheticId('stray', ++this.synth);
+    const state = this.tokenState(tok, cov, 4, amount);
+    const txid = this.seedTx('stray', [this.tokenOutput(tok, state, carrier)]);
     const seq = ++this.blockSeq;
-    const rec = this.addTokenUtxo({ txid, index: 0, token: tok, state: this.tokenState(tok, cov, 4, amount), value: carrier, role: 'stray', daa: this.daa(), seq });
+    const rec = this.addTokenUtxo({ txid, index: 0, token: tok, state, value: carrier, role: 'stray', daa: this.daa(), seq });
     o.lastSeq = seq;
     this.emit({ orders: [cov], tokens: [o.token], fills: [], added: 1, reverted: 0 });
     return { transactionId: txid, index: 0, token: tok.covenant_id, amount: rec.amount.toString(), value: rec.value.toString() };
@@ -495,6 +571,16 @@ export class MockChain {
     const daa = this.daa();
     const seq = ++this.blockSeq;
     this.txs.add(txid);
+    // kept for `GET /v1/txs` only when its fields hash to its id, as kobd keeps it
+    let proof = null;
+    try {
+      proof = proofTxOf(tx);
+      if (this.kob.prevOutput(proof, 0).transactionId !== txid) proof = null;
+    } catch {
+      proof = null;
+    }
+    if (proof) this.proofTxs.set(txid, proof);
+    else this.proofTxsRefused++;
     for (const l of this.txListeners) l(tx, daa, this.nowMs());
     this.captureDeclarations(tx);
 
@@ -1010,14 +1096,12 @@ export class MockChain {
     const info = KINDS[any.kind];
     if (!info) throw badRequest(`not an order kind: ${any.kind}`);
     const n = ++this.synth;
-    const txid = syntheticId('order-tx', n);
     const cov = covenantId ?? syntheticId('order-cov', n);
     // `daa`: an order placed earlier (it has rested: trigger evidence must have rested minRestDaa)
     const daa = at ?? this.daa();
     const seq = ++this.blockSeq;
     const val = BigInt(value ?? DEFAULT_CARRIER);
-    const u = this.addUtxo({ txid, index: 0, amount: val, spk: this.kob.scriptPublicKey(any), covenantId: cov, daa, kind: 'order' });
-    u.orderCov = cov;
+    const spk = this.kob.scriptPublicKey(any);
     // the custodies: an ask's token; a pair order's custodies of A and / or B (kob-wasm
     // `custodies`, record order)
     const parts = [];
@@ -1035,6 +1119,10 @@ export class MockChain {
       if (!tok) throw badRequest('ask orders need a known token');
       parts.push({ tok, state: this.tokenState(tok, cov, 4, custodyAmount(any)) });
     }
+    // the order and its custodies are the outputs of one transaction
+    const txid = this.seedTx('order-tx', [{ amount: val, spk, covenantId: cov }, ...parts.map((c) => this.tokenOutput(c.tok, c.state, custodyCarrier))]);
+    const u = this.addUtxo({ txid, index: 0, amount: val, spk, covenantId: cov, daa, kind: 'order' });
+    u.orderCov = cov;
     const o = this.registerOrder({ covenantId: cov, any, txid, out: 0, value: val, daa, seq, custodyState: parts[0]?.state ?? null, deadline, origin: 'seed', parent });
     parts.forEach((c, k) => this.addTokenUtxo({ txid, index: 1 + k, token: c.tok, state: c.state, value: custodyCarrier, role: 'custody', daa, seq }));
     this.emit({ orders: [cov], tokens: bookTokens(o), fills: [], added: 1, reverted: 0 });
@@ -1052,10 +1140,11 @@ export class MockChain {
   seedRetiredOrder(any, retired, { value } = {}) {
     if (!this.kob.retiredTemplates().some((r) => r.hash === retired && r.kind === any.kind)) throw badRequest(`${retired} is not a retired ${any.kind} template`);
     const n = ++this.synth;
-    const txid = syntheticId('retired-tx', n);
     const cov = syntheticId('retired-cov', n);
     const val = BigInt(value ?? DEFAULT_CARRIER);
-    this.addUtxo({ txid, index: 0, amount: val, spk: this.kob.retiredScriptPublicKey(retired, any), covenantId: cov, daa: this.daa(), kind: 'covenant' });
+    const spk = this.kob.retiredScriptPublicKey(retired, any);
+    const txid = this.seedTx('retired-tx', [{ amount: val, spk, covenantId: cov }]);
+    this.addUtxo({ txid, index: 0, amount: val, spk, covenantId: cov, daa: this.daa(), kind: 'covenant' });
     const record = {
       version: 1, network: this.network, maker: any.state.maker, txid: null, output: null, covenantId: cov, kind: any.kind, templateHash: retired,
       state: this.kob.encodeState(any), amount: 'amountLeft' in any.state ? String(any.state.amountLeft) : null, custody: null, value: val.toString(),
@@ -1154,10 +1243,23 @@ export class MockChain {
     const curvePaid = any.kind === 'KobCurveAsk' ? this.kob.raw.curveProceeds(JSON.stringify(any), String(n)) : null;
     if (any.kind === 'KobCurveAsk' && curvePaid == null) throw badRequest('a curve fill touches at most 8 levels');
     const p = price !== undefined ? big(price, 'price') : curvePaid != null ? (BigInt(curvePaid) * t.scale) / n + t.tip : BigInt(nowQuote ?? t.price);
-    const txid = syntheticId('fill-tx', ++this.synth);
     const seq = ++this.blockSeq;
     const tok = this.tokens.get(o.token);
-    let idx = 0;
+    // The fill's outputs, in index order, each with what creates it once the transaction's id is
+    // known, and the UTXOs it spends.
+    const plan = [];
+    const spends = [];
+    const order = (amount, spk) => plan.push({ out: { amount, spk, covenantId: cov }, make: (txid, index) => (this.addUtxo({ txid, index, amount, spk, covenantId: cov, daa, kind: 'order' }).orderCov = cov) });
+    const pay = (amount, pubkey) => {
+      const spk = this.pkSpk(pubkey);
+      plan.push({ out: { amount, spk }, make: (txid, index) => this.addUtxo({ txid, index, amount, spk, daa, kind: 'p2pk' }) });
+    };
+    const token = (state, value, role) => plan.push({ out: this.tokenOutput(tok, state, value), make: (txid, index) => this.addTokenUtxo({ txid, index, token: tok, state, value, role, daa, seq }) });
+    const exit = (n, value, delivery) => {
+      const x = this.exitOf(o, n, value, delivery);
+      x.outputs.forEach((out, k) => plan.push({ out, make: k === 0 ? (txid, index) => x.make(txid, index, daa, seq) : () => undefined }));
+      return x.cov;
+    };
     const children = [];
     let payout = null;
     let newLeft;
@@ -1170,8 +1272,7 @@ export class MockChain {
       if (!custody) throw badRequest('order has no live custody UTXO');
       newLeft = left - n;
       payout = curvePaid != null ? BigInt(curvePaid) : (quoteOf(n, p - t.tip > 0n ? p - t.tip : 0n, t.scale, 'up') ?? 0n);
-      const custodyUtxo = this.utxos.get(outKey(custody.txid, custody.index));
-      this.spendUtxo(custodyUtxo, txid);
+      spends.push(this.utxos.get(outKey(custody.txid, custody.index)));
       let childValue = 0n;
       if (kind === 'KobIfdAsk') {
         // the exit's buy-back budget: its carrier and the prefund of n, ceil(n * prefund / scale)
@@ -1180,18 +1281,17 @@ export class MockChain {
       }
       newValue = cur.amount - childValue;
       if (newLeft > 0n) newAny = { kind: any.kind, state: { ...s, amountLeft: String(newLeft) } };
-      this.spendUtxo(cur, txid);
+      spends.push(cur);
       if (newAny) {
-        const u = this.addUtxo({ txid, index: idx++, amount: newValue, spk: this.kob.scriptPublicKey(newAny), covenantId: cov, daa, kind: 'order' });
-        u.orderCov = cov;
-        this.addTokenUtxo({ txid, index: idx++, token: tok, state: this.tokenState(tok, cov, 4, newLeft), value: custody.value, role: 'custody', daa, seq });
+        order(newValue, this.kob.scriptPublicKey(newAny));
+        token(this.tokenState(tok, cov, 4, newLeft), custody.value, 'custody');
       } else {
-        this.addUtxo({ txid, index: idx++, amount: newValue + custody.value, spk: this.pkSpk(s.maker), daa, kind: 'p2pk' });
+        pay(newValue + custody.value, s.maker);
       }
-      if (payout > 0n) this.addUtxo({ txid, index: idx++, amount: payout, spk: this.pkSpk(s.maker), daa, kind: 'p2pk' });
-      if (taker) this.addTokenUtxo({ txid, index: idx++, token: tok, state: this.tokenState(tok, taker, 0, n), value: custody.value, role: 'owned', daa, seq });
+      if (payout > 0n) pay(payout, s.maker);
+      if (taker) token(this.tokenState(tok, taker, 0, n), custody.value, 'owned');
       if (kind === 'KobIfdAsk') {
-        children.push(this.spawnExit(o, n, childValue, txid, idx++, daa, seq, null));
+        children.push(exit(n, childValue, null));
       }
     } else {
       // bid kinds: escrow shrinks, the maker receives tokens
@@ -1221,25 +1321,28 @@ export class MockChain {
         if (left - n > 0n) newAny = { kind: any.kind, state: { ...s, amountLeft: String(left - n) } };
       }
       if (newValue < 0n) throw badRequest('the bid escrow cannot pay for that fill');
-      this.spendUtxo(cur, txid);
+      spends.push(cur);
       if (newAny) {
-        const u = this.addUtxo({ txid, index: idx++, amount: newValue, spk: this.kob.scriptPublicKey(newAny), covenantId: cov, daa, kind: 'order' });
-        u.orderCov = cov;
+        order(newValue, this.kob.scriptPublicKey(newAny));
       } else if (newValue > 0n) {
-        this.addUtxo({ txid, index: idx++, amount: newValue, spk: this.pkSpk(s.maker), daa, kind: 'p2pk' });
+        pay(newValue, s.maker);
       }
-      if (priorCustody) this.spendUtxo(this.utxos.get(outKey(priorCustody.txid, priorCustody.index)), txid);
+      if (priorCustody) spends.push(this.utxos.get(outKey(priorCustody.txid, priorCustody.index)));
       if (kind === 'KobIfdBid') {
-        children.push(this.spawnExit(o, n, exitCarrier, txid, idx++, daa, seq, { carrier: delivery, amount: n }));
+        children.push(exit(n, exitCarrier, { carrier: delivery, amount: n }));
       } else if (collects && newAny) {
-        this.addTokenUtxo({ txid, index: idx++, token: tok, state: this.tokenState(tok, cov, 4, priorBought + n), value: deliveryValue, role: 'bought', daa, seq });
+        token(this.tokenState(tok, cov, 4, priorBought + n), deliveryValue, 'bought');
       } else {
         // an ending Collected fill releases the whole bought-custody as one UTXO
-        this.addTokenUtxo({ txid, index: idx++, token: tok, state: this.tokenState(tok, s.maker, 0, priorBought + n), value: deliveryValue, role: 'owned', daa, seq });
+        token(this.tokenState(tok, s.maker, 0, priorBought + n), deliveryValue, 'owned');
       }
-      if (taker) this.addUtxo({ txid, index: idx++, amount: quoteOf(n, p, t.scale, 'down'), spk: this.pkSpk(taker), daa, kind: 'p2pk' });
+      if (taker) pay(quoteOf(n, p, t.scale, 'down'), taker);
       newLeft = kind === 'KobBid' ? (newAny ? bidBuyingPower(this.kob, newAny, newValue) : 0n) : left - n;
     }
+    // the fill's transaction: its id is that of its outputs
+    const txid = this.seedTx('fill-tx', plan.map((x) => x.out));
+    for (const u of spends) this.spendUtxo(u, txid);
+    plan.forEach((x, index) => x.make(txid, index));
 
     o.filledAmount += n;
     o.amountLeft = o.amountExact || kind === 'KobBid' ? newLeft : o.amountLeft;
@@ -1264,10 +1367,11 @@ export class MockChain {
   }
 
   /**
-   * Creates the exit order an if-done entry spawns on a fill (a real child with its UTXO and, for
-   * sells, custody tokens).
+   * The exit order an if-done entry spawns on a fill: its covenant id, its outputs (the order and,
+   * for sells, its custody tokens next to it) and `make`, which creates them as outputs `index` on
+   * of `txid` and registers the child.
    */
-  spawnExit(entry, n, value, txid, index, daa, seq, delivery) {
+  exitOf(entry, n, value, delivery) {
     const es = entry.state.state;
     const exitBase = baseKind(entry.kind) === 'KobIfdBid' ? 'KobCondAsk' : 'KobCondBid';
     const exitKind = entry.kind.endsWith('Kron') ? exitBase + 'Kron' : exitBase;
@@ -1277,17 +1381,17 @@ export class MockChain {
     const exit = this.kob.decodeState(exitKind, es.exitState + EXIT_TAIL[exitBase] + extTail);
     exit.state.amountLeft = String(n);
     const cov = syntheticId('exit-cov', ++this.synth);
-    const u = this.addUtxo({ txid, index, amount: value, spk: this.kob.scriptPublicKey(exit), covenantId: cov, daa, kind: 'order' });
-    u.orderCov = cov;
+    const spk = this.kob.scriptPublicKey(exit);
     const tok = this.tokens.get(entry.token);
-    let custodyState = null;
-    if (delivery) {
-      custodyState = this.tokenState(tok, cov, 4, delivery.amount);
-      this.addTokenUtxo({ txid, index: index + 1, token: tok, state: custodyState, value: delivery.carrier, role: 'custody', daa, seq });
-    }
-    this.registerOrder({ covenantId: cov, any: exit, txid, out: index, value, daa, seq, custodyState, origin: 'chain', parent: entry.covenantId });
-    entry.children.push(cov);
-    return cov;
+    const custodyState = delivery ? this.tokenState(tok, cov, 4, delivery.amount) : null;
+    const outputs = [{ amount: value, spk, covenantId: cov }, ...(custodyState ? [this.tokenOutput(tok, custodyState, delivery.carrier)] : [])];
+    const make = (txid, index, daa, seq) => {
+      this.addUtxo({ txid, index, amount: value, spk, covenantId: cov, daa, kind: 'order' }).orderCov = cov;
+      if (custodyState) this.addTokenUtxo({ txid, index: index + 1, token: tok, state: custodyState, value: delivery.carrier, role: 'custody', daa, seq });
+      this.registerOrder({ covenantId: cov, any: exit, txid, out: index, value, daa, seq, custodyState, origin: 'chain', parent: entry.covenantId });
+      entry.children.push(cov);
+    };
+    return { cov, outputs, make };
   }
 
   /**
@@ -1317,10 +1421,11 @@ export class MockChain {
     if (isIfd && BigInt(s.entryStop ?? 0) <= 0n) throw badRequest('the entry has no stop to arm');
     const armed = BigInt(s.bandDaa ?? 0) > 0n ? String(daa) : '1';
     const newAny = { kind: o.kind, state: { ...s, armed } };
-    const txid = syntheticId('arm-tx', ++this.synth);
+    const spk = this.kob.scriptPublicKey(newAny);
+    const txid = this.seedTx('arm-tx', [{ amount: cur.amount, spk, covenantId: cov }]);
     const seq = ++this.blockSeq;
     this.spendUtxo(cur, txid);
-    const u = this.addUtxo({ txid, index: 0, amount: cur.amount, spk: this.kob.scriptPublicKey(newAny), covenantId: cov, daa, kind: 'order' });
+    const u = this.addUtxo({ txid, index: 0, amount: cur.amount, spk, covenantId: cov, daa, kind: 'order' });
     u.orderCov = cov;
     // an ask-side order keeps its custody UTXO untouched (arming does not move tokens)
     o.state = newAny;

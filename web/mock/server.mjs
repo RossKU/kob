@@ -153,6 +153,15 @@ export async function startMockServer(opts = {}) {
   // mempoolMs: the node lists an output of a submitted transaction only this long after it took it
   // (a real node lists it once a block holds it)
   const ctl = { latencyMs: 0, jitterMs: 0, scope: 'all', indexerDown: false, mempoolMs: 0, pastMedianMs: null };
+  // `GET /v1/txs`: codes forced over what the chain holds (`POST /mock/prev-txs`): `all` for every
+  // id, `ids` per id; `calls` counts the requests of either route
+  const prevTxCtl = { all: null, ids: new Map(), calls: 0 };
+  /** One id of `GET /v1/txs`: `{ tx }` or `{ code, message }`, as kobd answers it. */
+  const prevTxOf = (id) => {
+    const forced = prevTxCtl.ids.get(id) ?? prevTxCtl.all;
+    if (forced) return { code: forced, message: `mock: ${forced}` };
+    return chain.prevTxLookup(id);
+  };
   /**
    * transactions pushed to the mock wallets' own node (`/mock/wallet-node/push`): seen there at
    * once, whatever `lag_ms`
@@ -298,6 +307,44 @@ export async function startMockServer(opts = {}) {
     if (get && path === '/v1/strays') return ok(V.straysView(chain, q));
     if (get && path === '/v1/token-events') return ok(V.tokenEventsView(chain, q));
     if (get && path === '/v1/token-utxos') return ok(V.tokenUtxosPage(chain, q));
+    // the transactions that created tracked outputs (docs/api-reference.md 3.25)
+    if (get && (m = /^\/v1\/txs\/([^/]+)$/.exec(path))) {
+      prevTxCtl.calls++;
+      const id = V.parseHash('txid', m[1]).toLowerCase();
+      const r = prevTxOf(id);
+      if (r.tx) return ok(r.tx);
+      throw new ApiError(404, r.code === 'deferred' ? 'not_found' : r.code, r.message);
+    }
+    if (get && path === '/v1/txs') {
+      prevTxCtl.calls++;
+      const raw = q.get('ids') ?? '';
+      if (!raw) throw badRequest('ids is required');
+      const ids = [];
+      for (const s of raw.split(',')) {
+        const id = V.parseHash('each id', s).toLowerCase();
+        if (!ids.includes(id)) ids.push(id);
+        if (ids.length > 64) throw badRequest('at most 64 ids');
+      }
+      // once the answer holds 1 MiB, a further kept one is deferred (the first is always sent)
+      const txs = {};
+      const missing = {};
+      let bytes = 0;
+      for (const id of ids) {
+        const r = prevTxOf(id);
+        if (!r.tx) {
+          missing[id] = { code: r.code, message: r.message };
+          continue;
+        }
+        const size = JSON.stringify(r.tx).length / 2;
+        if (bytes > 0 && bytes + size > 1024 * 1024) {
+          missing[id] = { code: 'deferred', message: "past this answer's size: ask for it again" };
+          continue;
+        }
+        bytes += size;
+        txs[id] = r.tx;
+      }
+      return ok({ txs, missing });
+    }
     // the KAS price in USD (docs/api-reference.md): kobd serves it with `[api] usd_price`; without
     // it the route is 404, before its first price 503
     if (get && path === '/v1/price/kas-usd') {
@@ -372,6 +419,9 @@ export async function startMockServer(opts = {}) {
       ctl.indexerDown = false;
       ctl.mempoolMs = 0;
       ctl.pastMedianMs = null;
+      prevTxCtl.all = null;
+      prevTxCtl.ids.clear();
+      prevTxCtl.calls = 0;
       walletPushed.clear();
       blockLog.reset();
       feeEstimate = { ...DEFAULT_FEE_ESTIMATE };
@@ -407,6 +457,22 @@ export async function startMockServer(opts = {}) {
     }
     // an order placed with a real transaction (a block the node announces): { key, side: 'ask' |
     // 'bid', price, amount, token? }
+    // `GET /v1/txs` answers `code` (`not_found`, `not_kept`, `spent`, `deferred`) for `txids`, or
+    // for every id without them; `code: null` answers from the chain again. GET reads the knobs and
+    // how many requests the routes had.
+    if (post && path === '/mock/prev-txs') {
+      const code = body.code ?? null;
+      if (code !== null && !['not_found', 'not_kept', 'spent', 'deferred'].includes(code)) throw badRequest('code must be not_found, not_kept, spent, deferred or null');
+      const ids = Array.isArray(body.txids) ? body.txids : null;
+      if (ids) for (const id of ids) {
+        if (!HEX64.test(id ?? '')) throw badRequest('each txid must be 64 hex characters');
+        if (code) prevTxCtl.ids.set(id.toLowerCase(), code);
+        else prevTxCtl.ids.delete(id.toLowerCase());
+      }
+      else prevTxCtl.all = code;
+      return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls });
+    }
+    if (get && path === '/mock/prev-txs') return ok({ all: prevTxCtl.all, ids: Object.fromEntries(prevTxCtl.ids), calls: prevTxCtl.calls, kept: chain.proofTxs.size, refused: chain.proofTxsRefused });
     if (post && path === '/mock/logo-votes') return ok(logoVotes.seed(body));
     if (get && path === '/mock/logo-votes') return ok({ votes: logoVotes.votes });
     if (post && path === '/mock/place') return ok(placeReal(chain, body));

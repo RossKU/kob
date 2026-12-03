@@ -188,6 +188,17 @@ export class MockClient {
   advanceSeconds(seconds: number) {
     return this.post('/mock/advance-daa', { seconds });
   }
+  /**
+   * `GET /v1/txs` answers `code` for `txids`, or for every id without them; null answers from the
+   * chain again.
+   */
+  prevTxs(code: 'not_found' | 'not_kept' | 'spent' | 'deferred' | null, txids?: string[]) {
+    return this.post('/mock/prev-txs', { code, ...(txids ? { txids } : {}) });
+  }
+  /** How many requests `GET /v1/txs` had, and how many transactions the mock keeps. */
+  prevTxStats(): Promise<{ calls: number; kept: number; refused: number }> {
+    return this.get('/mock/prev-txs');
+  }
   /** The next `count` submissions fail with `message` (HTTP 400 `{error}`). */
   failNextSubmit(message = 'mock: injected submit failure', count = 1) {
     return this.post('/mock/fail-next-submit', { message, count });
