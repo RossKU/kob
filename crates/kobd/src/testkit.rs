@@ -1503,7 +1503,10 @@ pub fn snapshot(conn: &Connection) -> String {
     );
     dump("SELECT txid, tx, created_block, daa FROM kcc23_candidates ORDER BY txid", 4, &mut out, "kcc23_candidate", &[2]);
     dump("SELECT txid, tx FROM kcc23_txs ORDER BY txid", 2, &mut out, "kcc23_tx", &[]);
-    dump("SELECT txid, tx, created_block FROM prev_txs ORDER BY txid", 3, &mut out, "prev_tx", &[2]);
+    // The kept previous transactions (`indexer::prev_txs`) and their counters are left out: a window
+    // carries their fields only at `Full` verbosity, and a body from a node other than the chain
+    // authority is always read at `Full`, so which ones a follower of mock nodes keeps depends on
+    // which node served each window. `tests/prev_txs.rs` compares them.
     dump(
         "SELECT lock_key, genesis_block, covenant_id FROM kcc23_locks ORDER BY lock_key, covenant_id",
         3,
@@ -1521,7 +1524,13 @@ pub fn snapshot(conn: &Connection) -> String {
     // A status whose last order changed status keeps a zero row (incremental), which a rebuild
     // never writes. The bytes of the KCC-23 candidates follow the candidate rows above, which are
     // in the database only (a rebuild from the record log lacks the unbound ones).
-    dump("SELECT name, n FROM counters WHERE n != 0 AND name != 'kcc23_candidate_bytes' ORDER BY name", 2, &mut out, "counter", &[]);
+    dump(
+        "SELECT name, n FROM counters WHERE n != 0 AND name NOT IN ('kcc23_candidate_bytes', 'prev_txs', 'prev_tx_bytes') ORDER BY name",
+        2,
+        &mut out,
+        "counter",
+        &[],
+    );
     dump(&format!("SELECT {ACTIVITY_COLS} FROM activity ORDER BY iv, t"), 13, &mut out, "activity", &[]);
     dump(
         "SELECT block_seq, daa, ts, txid, income, miner_fee, own_trade FROM executor_txs ORDER BY daa, txid",
@@ -1881,9 +1890,6 @@ impl Harness {
 }
 
 /// Snapshot of a database that applied `chain` (blocks after the anchor) in one go, from scratch.
-///
-/// The transactions are read as a follower of a [`MockNode`] at `High` verbosity reads them: without
-/// version and lock time, so no transaction is kept whole (`indexer::prev_txs`).
 pub fn fresh_snapshot(chain: &[MBlock]) -> String {
     let conn = crate::indexer::db::open_memory("testnet-10").unwrap();
     let mut ing = Ingest::new(conn, processor(), None).with_config(wide_window());
@@ -1900,7 +1906,7 @@ pub fn fresh_snapshot(chain: &[MBlock]) -> String {
                 timestamp: 1_790_000_000_000u64 + b.daa * 100,
                 ..ChainBlockHeader::default()
             },
-            txs: b.txs.iter().cloned().map(|t| Tx { version: None, lock_time: None, ..t }).collect(),
+            txs: b.txs.clone(),
         })
         .collect();
     ing.apply_batch(anchor, &VspcBatch { removed: vec![], added, wire_bytes: 0 }).unwrap();
