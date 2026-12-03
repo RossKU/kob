@@ -6,7 +6,9 @@
 //! sequence on the coin. These tests show that only that transaction moves the tokens: an earlier
 //! lock time, a final sequence, another key, a missing or fake authority input, and every merge or
 //! transfer shape that takes the locked UTXO as a delegate or on the borrow path are refused by the
-//! token program or the lock script themselves.
+//! token program or the lock script themselves. The lock script checks only the time and the key's
+//! signature, so a spend the key signs after `until` moves the tokens whatever else it does: a
+//! take-shaped spend is shown accepted.
 
 use std::collections::BTreeMap;
 
@@ -500,5 +502,87 @@ fn a_lock_of_a_second_extension_class_is_not_counted() {
         // the genesis as issued: one class
         let lock = verify_genesis_lock(&g.tx, g.covenant_id, &l.lock, LockKind::Manual).unwrap();
         assert_eq!((lock.amount, lock.supply, lock.other_class), (LOCKED, Some(FREE + LOCKED), false));
+    }
+}
+
+/// The coin of an open lock authorises the locked UTXO by its presence in any transaction the key
+/// signs: the lock script checks only the time and the signature, and the token program only that
+/// the owner witness names an input at `P2SH(owner)`. Here the spend is shaped as a take of an
+/// app's covenant (any script, here OP_TRUE) that stands at the claimed outpoint of an ask: the
+/// locked tokens go partly to the key and partly to that covenant, and the key's coin pays the
+/// app's key. The engine accepts it. So the private-key signer, which sees only the outpoint of an
+/// input it does not sign, signs a lock's coin only in an unlock
+/// (`web/src/signer/shapes.ts`, `lockOutsideUnlock`).
+#[test]
+fn an_open_lock_coin_authorises_the_locked_utxo_in_a_take_shaped_spend() {
+    use kaspa_consensus_core::tx::CovenantBinding;
+    const APP_COV: Hash = Hash::from_bytes([0xa1; 32]);
+    const TO_KEY: i64 = 50_000;
+    for program in [IssueProgram::PublicMint, IssueProgram::Ref3x3] {
+        let l = launch(program);
+        let g = &l.plan.genesis;
+        let tpl = kob_protocol::artifacts::token_template(l.program);
+        let (honest, honest_entries) = signed(&build_unlock(&unlock_request(&l), &budgets).unwrap());
+        let locked = genesis_utxo(&l, 1);
+        let TokenState::Kcc20(ls) = &locked.state else { unreachable!() };
+        let ext = ls.extension_commitment;
+        let permissive = kaspa_txscript::pay_to_script_hash_script(&[0x51]);
+        let p2pk = |k: &[u8; 32]| kob_protocol::script::p2pk_spk(k);
+        let other = pubkey_of(&OTHER).unwrap();
+        // inputs: 0 the lock coin, 1 the locked UTXO, 2 the app's covenant, 3 a coin of the key
+        let shaped = |next: Vec<Kcc20State>, witness: Witness, coin_secret: &[u8; 32]| {
+            let leader = SigPlan::TokenLeader { template: l.program, state: ls.clone(), next_states: next.clone(), witness };
+            let mut tx = honest.clone();
+            let mut entries = honest_entries.clone();
+            tx.inputs[1].signature_script = leader.sigscript(None).unwrap();
+            tx.inputs.push(TransactionInput::new_with_compute_budget(
+                TransactionOutpoint { transaction_id: TransactionId::from_bytes([0xa2; 32]), index: 0 },
+                vec![0x01, 0x51],
+                0,
+                0,
+            ));
+            entries.push(UtxoEntry::new(2 * KAS, permissive.clone(), 0, false, Some(APP_COV)));
+            tx.inputs.push(TransactionInput::new_with_compute_budget(
+                TransactionOutpoint { transaction_id: TransactionId::from_bytes([0xa3; 32]), index: 0 },
+                vec![],
+                0,
+                1,
+            ));
+            entries.push(UtxoEntry::new(20 * KAS, p2pk(&key()), 0, false, None));
+            let mut outs: Vec<TransactionOutput> = next
+                .iter()
+                .map(|s| {
+                    TransactionOutput::with_covenant(
+                        locked.utxo.amount,
+                        TokenState::Kcc20(s.clone()).spk_with(tpl),
+                        Some(CovenantBinding::new(1, g.covenant_id)),
+                    )
+                })
+                .collect();
+            outs.push(TransactionOutput::with_covenant(KAS, permissive.clone(), Some(CovenantBinding::new(2, APP_COV))));
+            outs.push(TransactionOutput::new(10 * KAS, p2pk(&other)));
+            outs.push(TransactionOutput::new(9 * KAS, p2pk(&key())));
+            tx.outputs = outs;
+            resign_coin(&mut tx, &entries, 0, &l.lock, coin_secret);
+            let sig = sign_digest(&SECRET, &sighash(&tx, &entries, 3)).unwrap();
+            tx.inputs[3].signature_script = kob_protocol::script::push_data(&sig);
+            (tx, entries)
+        };
+        let split = vec![Kcc20State::p2pk(TO_KEY, key(), ext), Kcc20State::custody(LOCKED as i64 - TO_KEY, APP_COV.as_bytes(), ext)];
+        // The budgets are not what this shows, so they are not enforced.
+        let accepted = |(tx, entries): (Transaction, Vec<UtxoEntry>)| -> Vec<Result<u64, String>> {
+            kob_protocol::verify::execute(&tx, &entries, false).unwrap()
+        };
+        let r = accepted(shaped(split.clone(), Witness::P2sh(0), &SECRET));
+        assert!(r.iter().all(|x| x.is_ok()), "{program:?}: the take-shaped spend is valid on chain: {r:?}");
+        // controls: the coin's signature, the witness and the amounts are what the engine checks
+        let r = accepted(shaped(split.clone(), Witness::P2sh(0), &OTHER));
+        assert!(r[0].is_err() && r[1].is_ok(), "{program:?}: another key cannot sign the coin: {r:?}");
+        let r = accepted(shaped(split.clone(), Witness::P2sh(2), &SECRET));
+        assert!(r[1].is_err(), "{program:?}: the witness must name the lock's coin: {r:?}");
+        let mut short = split.clone();
+        short[1].amount -= 1;
+        let r = accepted(shaped(short, Witness::P2sh(0), &SECRET));
+        assert!(r[1].is_err(), "{program:?}: the program conserves the amount: {r:?}");
     }
 }

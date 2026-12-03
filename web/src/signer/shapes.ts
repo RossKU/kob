@@ -29,12 +29,14 @@
 // - an order ending next to one continuing;
 // - a transaction with a signed input that is not a coin, token or order of the wallet's key;
 // - an unsigned KRON token input that is not the wallet's own holding, next to a signed coin of the
-//   wallet's key (`kronByPresence`).
+//   wallet's key (`kronByPresence`);
+// - a creator lock's coin in any transaction but its unlock (`lockOutsideUnlock`).
 import { isGenesisBinding } from '../kob/covenant-id';
 import type { DecodedInput, DecodedOutput, SigningSummary } from '../kob/decode';
+import { creatorLock } from '../kob/creator-lock';
 import { custodiesOf } from '../kob/order-facts';
-import { KRON_ID_ADDR, holderOwnerOf } from '../kob/token-state';
-import type { BuiltTx, Hex, OrderState, TokenProgram } from '../kob/types';
+import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, holderOwnerOf } from '../kob/token-state';
+import type { BuiltTx, Hex, OrderState, SigPlan, TokenProgram } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
 import { formatKas } from '../kob/units';
 import { t } from '../i18n';
@@ -75,6 +77,48 @@ export function kronByPresence(s: SigningSummary, built: BuiltTx, maker: Hex): D
   }) ?? null;
 }
 
+/**
+ * The input that keeps a transaction spending a creator lock's coin from being that lock's unlock
+ * and nothing else, or null. Null also when no input is a lock's coin.
+ *
+ * The KCC-20 programs authorise a token UTXO of owner scheme 0x03 when the transaction spends an
+ * input at `P2SH(owner)`, with no signature of the token input's own. A manual lock's script checks
+ * only the time and the key's signature. So once the lock is open, the signed coin authorises the
+ * lock's tokens in any transaction. Of an unsigned input the wallet's signature binds only the
+ * outpoint, so next to the coin an input the app calls an ask's or an order's custody may be the
+ * locked share on chain.
+ *
+ * An unlock spends one lock coin of the wallet's key, the token UTXOs that lock holds (claimed by
+ * their states and naming the coin as their owner witness) and signed P2PK coins of the key. It
+ * makes no order and fills none. An unsigned input claimed as the lock's tokens is counted as the
+ * wallet's own, the worst case for the wallet. The coin's terms are bound: it is signed, and the
+ * decoder checks its script against the lock of the plan's terms.
+ */
+export function lockOutsideUnlock(s: SigningSummary, built: BuiltTx, maker: Hex, kob: KobWasm): DecodedInput | null {
+  const plans = built.plans as readonly SigPlan[];
+  const coins = s.inputs.filter((d) => plans[d.index]?.kind === 'creatorLock');
+  if (!coins.length) return null;
+  const coin = coins[0]!;
+  if (coins.length > 1) return coins[1]!;
+  const plan = plans[coin.index] as Extract<SigPlan, { kind: 'creatorLock' }>;
+  if (!coin.willSign || coin.type !== 'kas' || coin.ownedBy !== 'maker' || plan.key.toLowerCase() !== maker) return coin;
+  let authority: Hex;
+  try {
+    authority = creatorLock(kob, { until: plan.until, key: plan.key }).authority.toLowerCase();
+  } catch {
+    return coin;
+  }
+  if (s.orders.length || s.take || s.outputs.some((o) => o.kind === 'order' || o.kind === 'custody' || o.kind === 'fill-payout' || o.kind === 'fill-continue')) return coin;
+  const ownCoin = (d: DecodedInput) => d.willSign && plans[d.index]?.kind === 'p2pk' && d.type === 'kas' && d.ownedBy === 'maker';
+  const lockToken = (d: DecodedInput) => {
+    const p = plans[d.index];
+    if (d.willSign || (p?.kind !== 'tokenLeader' && p?.kind !== 'tokenDelegator')) return false;
+    if (p.witness.kind !== 'p2sh' || p.witness.value !== coin.index) return false;
+    return d.type === 'token' && d.ownedBy === 'maker' && !!d.token?.locked && d.token.ownerScheme === KCC20_SCHEME_P2SH && d.token.owner.toLowerCase() === authority;
+  };
+  return s.inputs.find((d) => d !== coin && !ownCoin(d) && !lockToken(d)) ?? null;
+}
+
 /** Judges a decoded transaction's shape for the frame. */
 /** A token amount as the screen names it: scaled with its stated source, else smallest units of the whole id. */
 export type TokenFmt = (covenantId: Hex, amount: bigint) => string;
@@ -91,6 +135,8 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   if (stray) return refuse(t('signer.shape.signedOther', { input: stray.index }));
   const presence = kronByPresence(s, built, maker);
   if (presence) return refuse(t('signer.shape.kronByPresence', { input: presence.index }));
+  const lockStray = lockOutsideUnlock(s, built, maker, kob);
+  if (lockStray) return refuse(t('signer.shape.lockOutsideUnlock', { input: lockStray.index }));
   const own = signed.filter(isOwnOrder);
   // an order input the wallet does not sign is a fill of a resting order, whoever its claimed maker
   const others = unsigned.filter((d) => d.type === 'order');
