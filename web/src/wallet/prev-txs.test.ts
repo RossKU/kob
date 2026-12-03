@@ -324,4 +324,54 @@ describe('the private-key adapter gives the frame the previous transactions', ()
     p.core.approve(p.shown()!.id);
     await signing;
   });
+
+  it('when the newest replacement cannot be checked, the one before it is shown once its transactions are had', async () => {
+    const a = buildWithPrevTxs(kob, goldenRequest('cancel.ask', MAKER.pk));
+    const b = buildWithPrevTxs(kob, goldenRequest('cancel.curve', MAKER.pk));
+    // c spends unsigned outputs of transactions no source has
+    const c: BuiltTx = structuredClone(b.built);
+    for (const i of unsignedInputs(c)) c.tx.inputs[i]!.transactionId = (i + 1).toString(16).padStart(64, 'f');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const kept = [...Object.entries(a.prevTxs), ...Object.entries(b.prevTxs)].map(([id, tx]) => ({ id, tx }));
+    const idx = fakeIndex(kept);
+    const slow = { txs: async (ids: readonly Hex[]) => (ids.some((id) => id in b.prevTxs) ? gate.then(() => idx.api.txs(ids)) : idx.api.txs(ids)) };
+    const p = pair(slow);
+    await tick();
+    let replace!: (built: BuiltTx) => void;
+    const live: LiveSigning = { attach: (to) => (replace = to.replace) };
+    const signing = p.adapter.signTx(a.built, { live });
+    for (let i = 0; i < 5 && !p.shown(); i++) await tick();
+    replace(b.built); // waits on the index
+    replace(c); // cannot be had: skipped
+    for (let i = 0; i < 5; i++) await tick();
+    expect(p.toFrame.filter((m) => m.type === 'update')).toEqual([]);
+    release();
+    for (let i = 0; i < 10 && p.shown()!.built.tx.id !== b.built.tx.id; i++) await tick();
+    const updates = p.toFrame.filter((m) => m.type === 'update');
+    expect(updates.map((m) => (m as { built: BuiltTx }).built.tx.id)).toEqual([b.built.tx.id]);
+    expect(p.shown()!.built.tx.id).toBe(b.built.tx.id);
+    expect(p.core.approve(p.shown()!.id)).toBe(true);
+    await signing;
+    expect(live.signed!.tx.id).toBe(b.built.tx.id);
+  });
+
+  it('a request refused as busy sends no replacement to the request that waits', async () => {
+    const a = buildWithPrevTxs(kob, goldenRequest('cancel.ask', MAKER.pk));
+    const b = buildWithPrevTxs(kob, goldenRequest('cancel.curve', MAKER.pk));
+    const kept = [...Object.entries(a.prevTxs), ...Object.entries(b.prevTxs)].map(([id, tx]) => ({ id, tx }));
+    const p = pair(fakeIndex(kept).api);
+    await tick();
+    const first = p.adapter.signTx(a.built);
+    for (let i = 0; i < 5 && !p.shown(); i++) await tick();
+    let replace!: (built: BuiltTx) => void;
+    const live: LiveSigning = { attach: (to) => (replace = to.replace) };
+    await expect(p.adapter.signTx(a.built, { live })).rejects.toMatchObject({ message: 'The private key signer is busy with another request.' });
+    replace(b.built);
+    for (let i = 0; i < 5; i++) await tick();
+    expect(p.toFrame.filter((m) => m.type === 'update')).toEqual([]);
+    expect(p.shown()!.built.tx.id).toBe(a.built.tx.id);
+    p.core.approve(p.shown()!.id);
+    await first;
+  });
 });

@@ -469,21 +469,27 @@ export function createLocalKeyAdapter(deps: LocalKeyDeps): WalletAdapter {
       // Collected before the frame is asked, so that the app says what is missing and the frame
       // never opens for it.
       const prevTxs = opts.prevTxs ?? (await deps.prevTxs?.collect(built));
+      // A request refused as busy names no request of its own, so its replacements go nowhere.
+      const busy = host.waitingId() !== null;
       const pending = host.sign(built, deps.tokenHints?.(built) ?? [], opts.timeoutMs, opts.retime === true, opts.signerNotes, opts.session, opts.locks, prevTxs);
-      const id = host.waitingId() ?? undefined;
-      // A replacement goes to the frame with its own previous transactions, and only the newest
-      // one. One whose transactions cannot be had is not sent: the frame keeps what it shows.
-      let newest = 0;
+      const id = busy ? null : host.waitingId();
+      // A replacement goes to the frame with its own previous transactions. It goes once they are
+      // had, unless a later replacement went first, so the frame shows the newest plan that can be
+      // checked. One whose transactions cannot be had is skipped, as the app skips a plan that
+      // fails its checks: the frame keeps what it shows, which it checked in full.
+      let planned = 0;
+      let posted = 0;
       const replace = (b: BuiltTx) => {
-        const n = ++newest;
+        if (id === null) return;
+        const n = ++planned;
         const tokens = deps.tokenHints?.(b) ?? [];
-        if (!deps.prevTxs) return host.update(b, tokens, undefined, id);
-        deps.prevTxs.collect(b).then(
-          (p) => {
-            if (n === newest) host.update(b, tokens, p, id);
-          },
-          () => undefined,
-        );
+        const post = (p?: PrevTxs) => {
+          if (n <= posted) return;
+          posted = n;
+          host.update(b, tokens, p, id);
+        };
+        if (!deps.prevTxs) return post();
+        deps.prevTxs.collect(b).then(post, () => undefined);
       };
       opts.live?.attach({ replace, clock: (daa) => host.clock(daa) });
       const sigs = await pending;
