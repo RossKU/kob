@@ -536,8 +536,42 @@ Use an extension wallet when you can. The private key entry exists for places wh
   was down, has no previous transaction here unless this browser signed it.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only
   open the app from an address you trust, and prefer an extension wallet.
+* Every hour a GitHub workflow compares every file the site serves with the build that was deployed, and raises an alarm on a
+  difference (`docs/ops/web-hosting.md` 7a). It finds a change after the fact, within about an hour, not before your visit.
 
 Never type a key anywhere else, never paste it in chats, and do not keep it in a screenshot.
+
+### Check the site yourself
+
+You can check that a file your browser got is one that KOB's GitHub build made. You need no GitHub account.
+
+1. **Download the file and hash it outside the browser.** This is the dependable way. Ask for it the way a browser does
+   (`Accept: text/html`), because a host can change only the pages it sends to browsers. For the signer page:
+   * Windows (PowerShell):
+     ```
+     curl.exe -sL -H "Accept: text/html" -o signer.html https://kob.kaspa.ag/signer.html
+     (Get-FileHash signer.html -Algorithm SHA256).Hash.ToLower()
+     ```
+     `certutil -hashfile signer.html SHA256` prints the same. Use `curl.exe`: PowerShell's own `Invoke-WebRequest` stops at the
+     page's redirect.
+   * macOS or Linux:
+     ```
+     curl -sL -H "Accept: text/html" -o signer.html https://kob.kaspa.ag/signer.html
+     shasum -a 256 signer.html        # Linux: sha256sum signer.html
+     ```
+   For another file, put its path in place of `signer.html`, for example `assets/main-XXXXXXXX.js` with the name your browser
+   loaded. The browser's Network tab lists every file a visit loads.
+2. **Look the hash up.** Open `https://api.github.com/repos/RossKU/kob/attestations/sha256:` followed by the 64 characters. A list of
+   attestations means a workflow of this repository built exactly these bytes. "Not Found" means no build of KOB made them. The full
+   list of a deployment, with every file and its sha256, is in the summary of its deploy-pages run on GitHub (it may need a login).
+3. **In the browser's developer tools** (F12), the Network tab shows the files the browser received. Firefox: right-click a request,
+   *Save Response As*. Chrome: in the Sources tab, right-click the file, *Save as*. Hash the saved file as in step 1. Do not hash it
+   with code typed into the Console: that code runs inside the page, and a changed page can fake `fetch` or the hash function.
+4. **The hash in a file name** (the `XXXXXXXX` of `main-XXXXXXXX.js`) is computed when the app is built. Nothing checks it when the
+   file loads, so a host can serve other bytes under the same name. It only tells which build a page asks for.
+
+A match proves that these files, on this visit, are bytes a KOB build made. It does not say they are the newest build, nor that a
+later visit gets the same. It does not cover the index's data, the node, or a wallet extension.
 
 ## 12. Create a token, and find one you created earlier
 

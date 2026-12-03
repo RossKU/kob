@@ -95,6 +95,7 @@ Step by step (repository owner):
 | `KOB_PAGES_INCIDENT_MESSAGE` | no | an incident notice: every page of the app shows it as one warning banner at the top (`config.json` `incident`, see "The incident banner" below). Plain text, at most 280 characters; unset = no banner. Every site of the run gets it |
 | `KOB_PAGES_INCIDENT_SINCE`, `KOB_PAGES_INCIDENT_URL` | no | with the message only: when the incident began (an ISO date, e.g. `2026-11-23T10:00Z`) and an `https://` link to more (a status page); a wrong value fails the run |
 | `KOB_PAGES_BRANCH` | no | the project's production branch, default `main` |
+| `KOB_PAGES_EXTRA_PUBLIC_URLS` | no | read only by `site-drift.yml` (section 7a): further hosts of the same deployment, space-separated; unset in `RossKU/kob` = `https://kob.kaspa.ag`, `none` = the public URL only |
 | `KOB_PAGES_MAINNET_PROJECT` | no | the Pages project of the **internal mainnet app** only (e.g. `kob-web-mainnet`, section 4c). There is no public mainnet site: set without `KOB_PAGES_MAINNET_INTERNAL=1` it fails the run. Create the project empty first (section 4c, step 1) |
 | `KOB_PAGES_MAINNET_INDEXER_URL` | no | the indexer of the internal mainnet app (section 4c); set without `KOB_PAGES_MAINNET_PROJECT` it fails the run |
 | `KOB_PAGES_MAINNET_INTERNAL` | no | `1` = also deploy the internal mainnet app, the full app as a preview of its own project on the branch `internal`, and state that the project's previews are behind Cloudflare Access (section 4c: set it only after enabling the access policy). Needs `KOB_PAGES_MAINNET_PROJECT` and `KOB_PAGES_MAINNET_INDEXER_URL`; any other value fails the run |
@@ -368,7 +369,8 @@ on *Actions* > *deploy-pages* > *Run workflow*:
 5. checks the live deployment in a job of its own, `verify`, which holds no secret and reads the hashes job `build` uploaded as an artifact (job `build` never sees the Cloudflare token) (`web/scripts/check-pages.mjs`, from a fresh checkout): `/` sends the app's Content-Security-Policy (with
    `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`;
    `/signer.html` and `/signer` send the signer's own policy and `X-Frame-Options: SAMEORIGIN`, never the app's; `/assets/*`
-   sends `Access-Control-Allow-Origin: *`; every built file is served byte for byte. Any failure fails the run.
+   sends `Access-Control-Allow-Origin: *`; every built file is served byte for byte. Any failure fails the run. `site-drift.yml`
+   repeats this check every hour (section 7a).
 
 Jobs `build` and `deploy` are a matrix with one entry, `testnet` (project `KOB_PAGES_PROJECT`, network `KOB_PAGES_NETWORK`, today `testnet-10`): the one public site. With `KOB_PAGES_MAINNET_INTERNAL=1` a second entry, `mainnet-internal`, uploads the full mainnet app as a protected preview of its own project on the branch `internal` (section 4c); its post-deploy check is the protection check instead of the headers and files one. The site's custom domain (section 5) is the host of `KOB_PAGES_PUBLIC_URL`: the last step, `web/scripts/pages-domain.mjs`, attaches it to the project through the Pages API when it is not attached yet.
 
@@ -644,6 +646,60 @@ the chip is then a plain label. `scripts/pages-config.mjs` writes it unless `KOB
   and 2 (the same Node version, network, public URL and variables) and compare; no workflow does this for you (`ci.yml` job
   `reproducible` only checks that the plain bundle does not depend on the build directory, `docs/ops/release.md` 6). `curl -s https://kob-web.pages.dev/config.json`
   shows the configuration in force.
+
+### 7a. The hourly check that the site is still the build (site-drift)
+
+A page cannot vouch for itself: a host that serves a changed file can change any check inside it too. So
+`.github/workflows/site-drift.yml` checks from outside, every hour and on *Run workflow*:
+
+1. It finds the deploy-pages run whose upload the site serves: the newest run on `master` whose job `deploy (testnet)` passed the
+   steps "Upload web/dist to Cloudflare Pages" and "The deployment is the production one" (`web/scripts/site-drift.mjs find`). A run
+   that failed later, in `verify` for example, counts, because its files are online.
+2. It downloads that run's artifact `deployed-sha256-testnet`. Job `build` wrote it before any step with a secret ran, an artifact
+   cannot be changed after its upload, and job `deploy` uploaded exactly those files (it checked them against it). The artifact is
+   kept 90 days. The check needs only the default token with `actions: read`.
+3. It runs `web/scripts/check-pages.mjs` with that list against `KOB_PAGES_PUBLIC_URL` and each host of
+   `KOB_PAGES_EXTRA_PUBLIC_URLS`: every file byte for byte, and the headers of section 4, item 5. It asks with a browser's
+   `Accept: text/html` header, because a host can rewrite only the pages it sends to browsers.
+
+It does not rebuild the commit. `ci.yml` job `reproducible` shows that two builds of the plain bundle at the same time give the same
+bytes, but the deployed `config.json` comes from the repository variables of the deploy, which can change later, and the runner image
+moves. The recorded list is the exact set of bytes that was uploaded.
+
+Results:
+
+* **Same:** the job passes.
+* **Skipped:** a deploy is uploading or not yet verified, or its upload is less than 15 minutes old. Its own `verify` job checks it. A
+  deploy that waits for its approval changes nothing and is not a reason to skip.
+* **Differs:** a file has another sha256, a file is missing, or a header is wrong. The job asks once more which deploy is live, so a
+  deploy that started during the check does not count. Then it opens one issue, "site-drift: the public site does not serve the
+  deployed build", or replaces the text of the one that is open. The issue lists each path with the expected and the served sha256 in
+  full, and says what to do. The job fails.
+* **Could not check:** a network error, a 5xx or 429 answer, a GitHub API error, or an expired hash list (more than 90 days without a
+  deploy: run deploy-pages again). The job fails and opens no issue.
+
+Load: plain GETs of the site's own static files, about 42 per host per run. They are the files of the hash list (36 files, the
+host's `_headers` left out), `/`, `/signer.html` and `/signer` again for their headers, and the redirect hops of `/index.html` and
+`/signer.html`. It downloads the whole site per host. It also makes about five GitHub API calls.
+
+What it cannot do:
+
+* It finds a changed host after the fact, within about an hour. A visitor in that hour gets the changed files.
+* It sees what the host sends to a GitHub runner. A host that serves other bytes to one visitor, one region or one browser only is not
+  seen.
+* It does not cover a compromised build or dependency. The hash list is the build's own, so a bad build matches it.
+* It does not check the indexer, the node or a wallet extension.
+
+Cloudflare Web Analytics must be off for the site. Its automatic setup adds a script from `static.cloudflareinsights.com` to every HTML
+page sent to a browser, so `index.html` and `signer.html` differ from the build, and the check reports them.
+
+### 7b. Checking the site yourself
+
+The user guide (section 11, "Check the site yourself") gives the steps for a visitor. Without a GitHub account, the per-file record
+is the attestation of section 7: `https://api.github.com/repos/RossKU/kob/attestations/sha256:<sha256>` answers with a list for a
+file a workflow of this repository built, and "Not Found" otherwise. The full list of a deployment is in the summary of its
+deploy-pages run and in its artifact `deployed-sha256-testnet`. The artifact needs a GitHub login, and the run's logs say
+"Sign in to view logs".
 
 ## 8. Rolling back
 

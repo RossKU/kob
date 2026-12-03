@@ -1,7 +1,8 @@
 // The public deployment's helpers (.github/workflows/deploy-pages.yml): config.json from the KOB_PAGES_* variables (scripts/pages-config.mjs)
-// and the post-deploy check (scripts/check-pages.mjs), run against a local host that applies public/_headers the way Cloudflare Pages does.
+// and the post-deploy check (scripts/check-pages.mjs) with its hourly repeat (scripts/site-drift.mjs), run against a local host that applies public/_headers the way Cloudflare Pages does.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { noindexDist, pagesConfig, programRegistry, writeDeployment } from '../scripts/pages-config.mjs';
 import { checkPages, checkProtected, parseHashes } from '../scripts/check-pages.mjs';
+import { checkSites, driftReport, findLiveDeploy, GRACE_MS, ISSUE_TITLE, PRODUCTION_STEP, UPLOAD_STEP } from '../scripts/site-drift.mjs';
 import { ensureDomain, hostOf, pagesDevHost, zoneCandidates } from '../scripts/pages-domain.mjs';
 import { DEFAULT_REGISTRY_PATH } from '../registry-pin.mjs';
 import { resolveConfig, sanitizeLayer, type ConfigWarning } from '../src/config';
@@ -855,7 +857,7 @@ describe('every workflow pins the same exact Node version', () => {
   it('node-version is one exact x.y.z, the same in every workflow', () => {
     const dir = fileURLToPath(new URL('../../.github/workflows/', import.meta.url));
     const versions = new Set<string>();
-    for (const f of ['ci.yml', 'deploy-pages.yml', 'release.yml', 'wallet-drift.yml', 'android.yml', 'logo-report.yml', 'tx-dump.yml']) {
+    for (const f of ['ci.yml', 'deploy-pages.yml', 'release.yml', 'wallet-drift.yml', 'site-drift.yml', 'android.yml', 'logo-report.yml', 'tx-dump.yml']) {
       const text = readFileSync(join(dir, f), 'utf8');
       for (const m of text.matchAll(/node-version: *([^\n#]*)/g)) versions.add(m[1]!.trim());
     }
@@ -977,5 +979,282 @@ describe('check-pages --protected: the internal app is never served openly', () 
     const r = await checkProtected([URLS[0]!], { fetchFn: fake(new Error('getaddrinfo ENOTFOUND')), attempts: 2, delayMs: 1 });
     expect(r.ok).toBe(false);
     expect(r.lines[0]).toContain('the protection cannot be confirmed');
+  });
+});
+
+describe('site-drift: the hourly check that the public site serves the deployed build (.github/workflows/site-drift.yml)', () => {
+  const HEADERS = readFileSync(fileURLToPath(new URL('../public/_headers', import.meta.url)), 'utf8');
+  const script = fileURLToPath(new URL('../scripts/site-drift.mjs', import.meta.url));
+  let dist: string;
+  let list: string;
+  const servers: Server[] = [];
+  const sum = (body: string | Buffer) => createHash('sha256').update(body).digest('hex');
+  const serve = async (s: Server): Promise<string> => {
+    servers.push(s);
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r()));
+    const a = s.address();
+    return `http://127.0.0.1:${typeof a === 'object' && a ? a.port : 0}/`;
+  };
+  /** Runs the script (asynchronously: the stub hosts answer from this process). */
+  const runScript = (args: string[]) =>
+    new Promise<{ code: number | null; out: string }>((done) => {
+      const p = spawn(process.execPath, [script, ...args], { env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
+      let out = '';
+      p.stdout.on('data', (d) => (out += d));
+      p.stderr.on('data', (d) => (out += d));
+      p.on('close', (code) => done({ code, out }));
+    });
+
+  beforeAll(() => {
+    dist = mkdtempSync(join(tmpdir(), 'kob-drift-dist-'));
+    mkdirSync(join(dist, 'assets'));
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><script type="module" src="./assets/main-1.js"></script>');
+    writeFileSync(join(dist, 'signer.html'), '<!doctype html><title>signer</title>');
+    writeFileSync(join(dist, 'assets', 'main-1.js'), 'console.log(1)');
+    writeFileSync(join(dist, 'config.json'), '{}\n');
+    writeFileSync(join(dist, '_headers'), HEADERS);
+    list = ['_headers', 'index.html', 'signer.html', 'assets/main-1.js', 'config.json'].map((f) => `${sum(readFileSync(join(dist, f)))}  web/dist/${f}`).join('\n');
+  });
+  afterAll(async () => {
+    await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+    rmSync(dist, { recursive: true, force: true });
+  });
+
+  it('passes when every host serves the build with its headers', async () => {
+    const urls = [await serve(pagesHost(dist, HEADERS)), await serve(pagesHost(dist, HEADERS))];
+    const r = await checkSites({ urls, hashes: parseHashes(list), attempts: 1 });
+    expect(r.sites.flatMap((s) => s.lines.filter((l) => l.startsWith('FAIL')))).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(r.requests).toBe(2 * (1 + 2 + 1 + 4));
+  });
+
+  it('a differing file: the report names the host, the path and both whole sha256', async () => {
+    const good = await serve(pagesHost(dist, HEADERS));
+    const bad = await serve(pagesHost(dist, HEADERS, { tamper: 'index.html' }));
+    const r = await checkSites({ urls: [good, bad], hashes: parseHashes(list), attempts: 1 });
+    expect(r.code).toBe(1);
+    expect(r.sites.map((s) => s.code)).toEqual([0, 1]);
+    const served = sum(Buffer.concat([readFileSync(join(dist, 'index.html')), Buffer.from('<script src="https://analytics.example/beacon.js"></script>')]));
+    expect(r.sites[1]!.diffs).toEqual([{ path: '/index.html', expected: sum(readFileSync(join(dist, 'index.html'))), served }]);
+    const report = driftReport({ runId: 7, sha: 'c'.repeat(40), uploaded: '2026-01-01T00:00:00.000Z', runUrl: 'https://github.com/o/r/actions/runs/7', sites: r.sites });
+    expect(report.split('\n')[0]).toBe(`# ${ISSUE_TITLE}`);
+    expect(report).toContain(`## ${bad}`);
+    expect(report).toContain(`| \`/index.html\` | \`${sum(readFileSync(join(dist, 'index.html')))}\` | \`${served}\` |`);
+    expect(report).toContain(`commit \`${'c'.repeat(40)}\``);
+    expect(report).toContain('## What to do');
+  });
+
+  it('asks the way a browser does: a host that adds a script only to pages asked for as text/html is caught', async () => {
+    const plain = pagesHost(dist, HEADERS);
+    const beacon = '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script>';
+    const host = createServer((req, res) => {
+      if (!/text\/html/.test(String(req.headers.accept)) || !['/', '/signer'].includes(new URL(req.url ?? '/', 'http://x').pathname)) return void plain.emit('request', req, res);
+      const end = res.end.bind(res);
+      res.end = ((body: Buffer) => end(Buffer.concat([body, Buffer.from(beacon)]))) as typeof res.end;
+      plain.emit('request', req, res);
+    });
+    const r = await checkSites({ urls: [await serve(host)], hashes: parseHashes(list), attempts: 1 });
+    expect(r.code).toBe(1);
+    expect(r.sites[0]!.diffs.map((d) => d.path)).toEqual(['/index.html', '/signer.html']);
+  });
+
+  it('a missing file is a difference (HTTP 404 in the served column), not a network error', async () => {
+    const host = await serve(pagesHost(dist, HEADERS));
+    const r = await checkSites({ urls: [host], hashes: parseHashes(`${list}\n${'e'.repeat(64)}  web/dist/gone.txt`), attempts: 1 });
+    expect(r.code).toBe(1);
+    expect(r.sites[0]!.diffs).toEqual([{ path: '/gone.txt', expected: 'e'.repeat(64), served: 'HTTP 404' }]);
+    expect(driftReport({ runId: 7, sha: 'c'.repeat(40), uploaded: 'x', sites: r.sites })).toContain(`| \`/gone.txt\` | \`${'e'.repeat(64)}\` | \`HTTP 404\` |`);
+  });
+
+  it('a changed header is a difference: the app page without frame-ancestors, the signer page with the app policy', async () => {
+    const weak = HEADERS.replace("; frame-ancestors 'none'", '');
+    const r = await checkSites({ urls: [await serve(pagesHost(dist, weak))], hashes: parseHashes(list), attempts: 1 });
+    expect(r.code).toBe(1);
+    expect(r.sites[0]!.diffs.map((d) => `${d.path} ${d.header}`)).toEqual(['/ content-security-policy']);
+    expect(driftReport({ runId: 7, sha: 'c'.repeat(40), uploaded: 'x', sites: r.sites })).toContain('| path | header | expected | served |');
+    const detached = await checkSites({ urls: [await serve(pagesHost(dist, HEADERS, { detach: false }))], hashes: parseHashes(list), attempts: 1 });
+    expect(detached.code).toBe(1);
+    expect(detached.sites[0]!.diffs.map((d) => `${d.path} ${d.header}`)).toContain('/signer x-frame-options');
+  });
+
+  it('a network error or a host error (503) is "could not check": code 2 and no difference', async () => {
+    const down = await checkSites({ urls: ['http://127.0.0.1:9/'], hashes: parseHashes(list), attempts: 1, delayMs: 1 });
+    expect(down.code).toBe(2);
+    expect(down.sites[0]!.diffs).toEqual([]);
+    const busy = await serve(createServer((_req, res) => void res.writeHead(503).end()));
+    const r = await checkSites({ urls: [busy], hashes: parseHashes(list), attempts: 1, delayMs: 1 });
+    expect(r.code).toBe(2);
+    expect(r.sites[0]!.diffs).toEqual([]);
+  });
+
+  it('the script: exit 1 with the report written on a difference, exit 2 and no report when the host is unreachable, exit 0 when it serves the build', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kob-drift-'));
+    try {
+      writeFileSync(join(dir, 'deployed.sha256'), list);
+      const args = (url: string, out: string) => ['check', '--hashes', join(dir, 'deployed.sha256'), '--run-id', '7', '--sha', 'c'.repeat(40), '--uploaded', 'x', '--url', url, '--out', join(dir, out)];
+      const bad = await runScript(args(await serve(pagesHost(dist, HEADERS, { tamper: 'signer.html' })), 'bad.md'));
+      expect(bad.code, bad.out).toBe(1);
+      expect(readFileSync(join(dir, 'bad.md'), 'utf8')).toContain('`/signer.html`');
+      const good = await runScript(args(await serve(pagesHost(dist, HEADERS)), 'good.md'));
+      expect(good.code, good.out).toBe(0);
+      expect(existsSync(join(dir, 'good.md'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  describe('which deploy the site is served from', () => {
+    const NOW = Date.parse('2026-06-01T12:00:00Z');
+    const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
+    type Step = { name: string; conclusion: string | null; completed_at: string | null };
+    type Job = { name: string; status: string; run_attempt: number; steps: Step[] };
+    type Run = { id: number; head_sha: string; head_branch: string; event: string; status: string; run_attempt: number; updated_at: string; html_url: string; jobs: Job[]; artifacts?: { id: number; name: string; created_at: string; expired: boolean }[] };
+    const deployJob = (o: { status?: string; upload?: string | null; production?: string | null; at?: string; attempt?: number } = {}): Job => ({
+      name: 'deploy (testnet)',
+      status: o.status ?? 'completed',
+      run_attempt: o.attempt ?? 1,
+      steps: o.status && o.status !== 'completed' ? [] : [
+        { name: UPLOAD_STEP, conclusion: o.upload === undefined ? 'success' : o.upload, completed_at: o.at ?? null },
+        { name: PRODUCTION_STEP, conclusion: o.production === undefined ? 'success' : o.production, completed_at: o.at ?? null },
+      ],
+    });
+    const run = (id: number, minAgo: number, jobs: Job[], o: Partial<Run> = {}): Run => ({
+      id, head_sha: String(id).repeat(40).slice(0, 40), head_branch: 'master', event: 'push', status: 'completed', run_attempt: 1, updated_at: iso(minAgo), html_url: `https://github.com/o/r/actions/runs/${id}`, jobs,
+      artifacts: [{ id: id * 10, name: 'deployed-sha256-testnet', created_at: iso(minAgo + 1), expired: false }], ...o,
+    });
+    const api = (runs: Run[], calls: string[] = []) => async (path: string): Promise<unknown> => {
+      calls.push(path);
+      if (path.startsWith('actions/workflows/deploy-pages.yml/runs?')) return { workflow_runs: runs };
+      const m = /^actions\/runs\/(\d+)\/(jobs|artifacts)\?/.exec(path);
+      const r = runs.find((x) => x.id === Number(m?.[1]));
+      if (!m || !r) throw new Error(`GitHub API ${path}: HTTP 404`);
+      return m[2] === 'jobs' ? { jobs: r.jobs } : { artifacts: r.artifacts ?? [] };
+    };
+    const find = (runs: Run[], calls?: string[]) => findLiveDeploy({ api: api(runs, calls), now: NOW });
+
+    it('takes the newest upload to production: a run that failed before its upload, or whose upload became a preview, is passed over', async () => {
+      const runs = [
+        run(3, 30, [deployJob({ upload: 'failure', production: null, at: iso(31) })], { conclusion: 'failure' } as Partial<Run>),
+        run(2, 60, [deployJob({ production: 'failure', at: iso(61) })]),
+        run(1, 120, [deployJob({ at: iso(121) })]),
+      ];
+      expect(await find(runs)).toEqual({ state: 'ok', runId: 1, sha: run(1, 0, []).head_sha, uploaded: iso(121), runUrl: 'https://github.com/o/r/actions/runs/1', artifactId: 10 });
+      // a run that uploaded and then failed in verify serves its files: it is the one compared
+      expect(await find([run(4, 40, [deployJob({ at: iso(41) })], { conclusion: 'failure' } as Partial<Run>), ...runs])).toMatchObject({ state: 'ok', runId: 4 });
+    });
+
+    it('a deploy in progress (uploading, or uploaded and not verified yet) is skipped; one waiting for its approval is not', async () => {
+      const done = run(1, 120, [deployJob({ at: iso(121) })]);
+      const uploading = run(2, 1, [deployJob({ status: 'in_progress' })], { status: 'in_progress' });
+      expect(await find([uploading, done])).toMatchObject({ state: 'skip', reason: expect.stringContaining('run 2') });
+      const verifying = run(2, 1, [deployJob({ at: iso(2) })], { status: 'in_progress' });
+      expect((await find([verifying, done])).state).toBe('skip');
+      const waiting = run(2, 1, [deployJob({ status: 'waiting' })], { status: 'waiting' });
+      expect(await find([waiting, done])).toMatchObject({ state: 'ok', runId: 1 });
+      // still building: no deploy job yet
+      expect(await find([run(2, 1, [], { status: 'in_progress' }), done])).toMatchObject({ state: 'ok', runId: 1 });
+    });
+
+    it('an upload that just finished is left to its own verify job for 15 minutes', async () => {
+      const fresh = run(2, 5, [deployJob({ at: iso(6) })]);
+      expect(await find([fresh, run(1, 120, [deployJob({ at: iso(121) })])])).toMatchObject({ state: 'skip', reason: expect.stringContaining('verify') });
+      expect(await find([run(2, 20, [deployJob({ at: iso(21) })])])).toMatchObject({ state: 'ok', runId: 2 });
+    });
+
+    it('a re-run of an older run that uploads later is the one served; the artifact is the newest made before that upload', async () => {
+      const newer = run(2, 60, [deployJob({ at: iso(61) })]);
+      const rerun = run(1, 10 + 20, [deployJob({ at: iso(200), attempt: 1 }), deployJob({ at: iso(31), attempt: 2 })], {
+        run_attempt: 2,
+        artifacts: [
+          { id: 11, name: 'deployed-sha256-testnet', created_at: iso(201), expired: false },
+          { id: 12, name: 'deployed-sha256-testnet', created_at: iso(33), expired: false },
+          { id: 13, name: 'deployed-sha256-testnet', created_at: iso(5), expired: false },
+        ],
+      });
+      expect(await find([newer, rerun])).toMatchObject({ state: 'ok', runId: 1, artifactId: 12, uploaded: iso(31) });
+    });
+
+    it('could not check: an API error, no upload among the runs, an expired or missing hash list', async () => {
+      expect((await findLiveDeploy({ api: async () => { throw new Error('GitHub API x: HTTP 502'); }, now: NOW })).state).toBe('error');
+      expect((await find([run(1, 60, [deployJob({ upload: 'failure' })])])).state).toBe('error');
+      const expired = run(1, 120, [deployJob({ at: iso(121) })], { artifacts: [{ id: 5, name: 'deployed-sha256-testnet', created_at: iso(122), expired: true }] });
+      expect(await find([expired])).toMatchObject({ state: 'error', reason: expect.stringContaining('expired') });
+      expect((await find([run(1, 120, [deployJob({ at: iso(121) })], { artifacts: [] })])).state).toBe('error');
+      // a branch or pull request run never counts
+      expect((await find([run(1, 120, [deployJob({ at: iso(121) })], { head_branch: 'x' })])).state).toBe('error');
+    });
+
+    it('asks for no jobs of a finished run that ended before the upload it already found', async () => {
+      const calls: string[] = [];
+      await find([run(3, 60, [deployJob({ at: iso(61) })]), run(2, 100, [deployJob({ at: iso(101) })]), run(1, 200, [deployJob({ at: iso(201) })])], calls);
+      expect(calls.filter((c) => c.includes('/jobs?'))).toEqual(['actions/runs/3/jobs?filter=all&per_page=100']);
+    });
+  });
+
+  describe('the workflow', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const wf = readFileSync(join(root, '.github/workflows/site-drift.yml'), 'utf8').replace(/\r/g, '');
+    const deploy = readFileSync(join(root, '.github/workflows/deploy-pages.yml'), 'utf8').replace(/\r/g, '');
+    const gitBash = 'C:/Program Files/Git/bin/bash.exe';
+    const bash = process.platform === 'win32' ? (existsSync(gitBash) ? gitBash : null) : 'bash';
+    /** The `run: |` block of the step named `name`. */
+    const stepRun = (name: string): string => {
+      const rest = wf.slice(wf.indexOf(`- name: ${name}`));
+      const m = rest.match(/\n( +)run: \|\n/)!;
+      const indent = m[1]!.length + 2;
+      const body: string[] = [];
+      for (const line of rest.slice(m.index! + m[0].length).split('\n')) {
+        if (line.trim() !== '' && line.length - line.trimStart().length < indent) break;
+        body.push(line.slice(indent));
+      }
+      return body.join('\n');
+    };
+
+    it('runs hourly and by hand, with the least permissions, no secret, no npm install and only the actions the other workflows pin', () => {
+      expect(wf).toMatch(/\non:\n  schedule:\n    - cron: "\d{1,2} \* \* \* \*"\n  workflow_dispatch:\n/);
+      expect(wf).toContain('\npermissions:\n  contents: read\n  actions: read # the deploy-pages runs, their jobs and their hash artifact\n  issues: write\n\njobs:');
+      expect(wf).not.toMatch(/secrets\.|npm (ci|install)|npx |id-token|environment:/);
+      const uses = [...wf.matchAll(/uses: ([^\s]+)/g)].map((m) => m[1]!);
+      expect(uses).toEqual(['actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1']);
+      for (const u of uses) expect(deploy).toContain(`uses: ${u}`);
+      expect(wf).toContain('persist-credentials: false');
+      expect(wf).toContain("if: vars.KOB_PAGES_PUBLIC_URL != ''");
+      expect(wf).toMatch(/concurrency:\n  group: site-drift\n  cancel-in-progress: false\n/);
+    });
+
+    it('reads what deploy-pages records: the job and step names it looks for and the hash artifact, which is kept long enough', () => {
+      const job = deploy.slice(deploy.indexOf('\n  deploy:\n'), deploy.indexOf('\n  verify:\n'));
+      expect(job).toContain('name: deploy (${{ matrix.site }})');
+      expect(job).toContain(`- name: ${UPLOAD_STEP}\n`);
+      expect(job).toContain(`- name: ${PRODUCTION_STEP}\n`);
+      expect(deploy).toMatch(/name: deployed-sha256-\$\{\{ matrix\.site \}\}\n\s+path: \$\{\{ runner\.temp \}\}\/deployed\.sha256\n\s+if-no-files-found: error\n\s+retention-days: 90\n/);
+      expect(wf).toContain('unzip -p "$RUNNER_TEMP/expected.zip" deployed.sha256');
+      expect(wf).toContain('node scripts/site-drift.mjs find --repo "$GITHUB_REPOSITORY" --site testnet');
+      expect(GRACE_MS).toBe(15 * 60 * 1000);
+    });
+
+    it('a difference opens one issue or replaces the text of the open one; a failed check opens none', () => {
+      const check = stepRun('Compare the served files and headers with it');
+      expect(check).toContain('if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi');
+      expect(wf).toMatch(/- name: Open or update the issue\n\s+if: steps\.check\.outputs\.code == '1'\n/);
+      expect(wf).toMatch(/- name: Fail on a difference\n\s+if: steps\.check\.outputs\.code == '1'\n/);
+    });
+
+    it.skipIf(!bash)('the issue step edits an open issue of the same title and creates one otherwise', () => {
+      const issue = stepRun('Open or update the issue');
+      const dir = mkdtempSync(join(tmpdir(), 'kob-drift-issue-')).replace(/\\/g, '/');
+      try {
+        writeFileSync(join(dir, 'drift.md'), `# ${ISSUE_TITLE}\n\nbody\n`);
+        const runWith = (list: string) => {
+          const gh = `gh() { if [ "$1 $2" = "issue list" ]; then printf '%b' '${list}'; else echo "CALLED $*"; fi; }`;
+          const r = spawnSync(bash!, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', `${gh}\n${issue}`], { env: { ...process.env, RUNNER_TEMP: dir }, encoding: 'utf8' });
+          return `${r.stdout}${r.stderr}`;
+        };
+        expect(runWith(`3\\tother\\n9\\t${ISSUE_TITLE}\\n`)).toContain(`CALLED issue edit 9 --body-file ${dir}/drift.md`);
+        expect(runWith('3\\tother\\n')).toContain(`CALLED issue create --title ${ISSUE_TITLE} --body-file ${dir}/drift.md`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });

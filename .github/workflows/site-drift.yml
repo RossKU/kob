@@ -1,0 +1,119 @@
+# Hourly, keyless check that the public site still serves the build deploy-pages uploaded (docs/ops/web-hosting.md 7a). A page cannot vouch
+# for itself, so this runs outside it: it finds the deploy-pages run whose upload the site serves (the newest run on master whose deploy job
+# uploaded to production, web/scripts/site-drift.mjs), takes that run's artifact deployed-sha256-testnet (the sha256 of every deployed file,
+# written by its build job before any step with a secret ran), and runs web/scripts/check-pages.mjs against each public host with it: every
+# file byte for byte and the security headers of public/_headers. A deploy that is uploading or not yet verified, or ended less than 15
+# minutes ago, is skipped (its own verify job checks it). On a difference it opens one issue, or replaces the text of the one already open,
+# with each path and both sha256, and the job fails so the schedule shows red. A network, host or API error fails the job without an issue.
+# Hosts: KOB_PAGES_PUBLIC_URL and the URLs of KOB_PAGES_EXTRA_PUBLIC_URLS (space-separated; in RossKU/kob, unset means
+# https://kob.kaspa.ag, the second custom domain of the same deployment; `none` checks the public URL only). Plain GETs of the site's own
+# static files only: about 42 per host per run (the files of the hash list, `/`, `/signer.html` and `/signer` again for their headers, and
+# the redirect hops of `/index.html` and `/signer.html`).
+name: site-drift
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: site-drift
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # the deploy-pages runs, their jobs and their hash artifact
+  issues: write
+
+jobs:
+  drift:
+    # a fork or a repository without the public site has nothing to check
+    if: vars.KOB_PAGES_PUBLIC_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.1" # exact and the same in every workflow (docs/ops/release.md 6)
+      # no install step: the two scripts use only the modules of Node itself, so no dependency of the app runs here
+      - name: The deploy the site is served from
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/site-drift.mjs find --repo "$GITHUB_REPOSITORY" --site testnet > "$RUNNER_TEMP/find.txt"
+          cat "$RUNNER_TEMP/find.txt"
+          cat "$RUNNER_TEMP/find.txt" >> "$GITHUB_OUTPUT"
+          if grep -qx 'state=skip' "$RUNNER_TEMP/find.txt"; then
+            echo "::notice title=site-drift skipped::$(sed -n 's/^reason=//p' "$RUNNER_TEMP/find.txt")"
+          fi
+      - name: The hash list that run recorded
+        if: steps.find.outputs.state == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.find.outputs.artifact }}
+        run: |
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]] || { echo "::error::no artifact id: \`$ARTIFACT\`"; exit 2; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/expected.zip"
+          unzip -p "$RUNNER_TEMP/expected.zip" deployed.sha256 > "$RUNNER_TEMP/expected.sha256"
+          wc -l < "$RUNNER_TEMP/expected.sha256"
+      - name: Compare the served files and headers with it
+        id: check
+        if: steps.find.outputs.state == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_URL: ${{ vars.KOB_PAGES_PUBLIC_URL }}
+          EXTRA_URLS: ${{ vars.KOB_PAGES_EXTRA_PUBLIC_URLS || (github.repository == 'RossKU/kob' && 'https://kob.kaspa.ag' || '') }}
+          RUN: ${{ steps.find.outputs.run }}
+          SHA: ${{ steps.find.outputs.sha }}
+          UPLOADED: ${{ steps.find.outputs.uploaded }}
+          RUN_URL: ${{ steps.find.outputs.run-url }}
+        run: |
+          urls=(--url "$PUBLIC_URL")
+          if [ "$EXTRA_URLS" != none ]; then
+            for u in $EXTRA_URLS; do urls+=(--url "$u"); done
+          fi
+          set +e
+          node scripts/site-drift.mjs check --hashes "$RUNNER_TEMP/expected.sha256" --run-id "$RUN" --sha "$SHA" --uploaded "$UPLOADED" \
+            --run-url "$RUN_URL" "${urls[@]}" --out "$RUNNER_TEMP/drift.md"
+          code=$?
+          set -e
+          # exit 1 = a difference (an issue follows), anything else non-zero = the check itself failed
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi
+          if [ "$code" -eq 1 ]; then
+            # a deploy that started during the check explains a difference: ask again, and report only when the answer is the same run
+            node scripts/site-drift.mjs find --repo "$GITHUB_REPOSITORY" --site testnet > "$RUNNER_TEMP/again.txt"
+            if ! grep -qx 'state=ok' "$RUNNER_TEMP/again.txt" || ! grep -qx "run=$RUN" "$RUNNER_TEMP/again.txt"; then
+              echo "::notice title=site-drift skipped::a deploy started during the check: $(cat "$RUNNER_TEMP/again.txt" | tr '\n' ' ')"
+              code=0
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Open or update the issue
+        if: steps.check.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title=$(head -n 1 "$RUNNER_TEMP/drift.md" | sed 's/^# //')
+          # the title is compared as data (never put into a jq program or a search query)
+          existing=$(gh issue list --state open --limit 200 --json number,title --jq '.[] | "\(.number)\t\(.title)"' | awk -F'\t' -v t="$title" '$2 == t { print $1; exit }')
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file "$RUNNER_TEMP/drift.md"
+            echo "issue #$existing updated"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/drift.md"
+          fi
+      - name: Fail on a difference
+        if: steps.check.outputs.code == '1'
+        run: |
+          cat "$RUNNER_TEMP/drift.md"
+          echo "::error title=site-drift::the public site does not serve the build deploy-pages uploaded: see the issue"
+          exit 1

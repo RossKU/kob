@@ -413,14 +413,14 @@ jobs:
         working-directory: .
         run: find web/dist -type f | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/deployed.sha256"
       # the hashes go to the deploy and verify jobs, the dist to the deploy job; an artifact name is written once per run, so no later job
-      # can replace either
+      # can replace either. The hashes are kept 90 days: site-drift.yml compares the live site with them every hour
       - name: The hashes, for the deploy and verify jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deployed-sha256-${{ matrix.site }}
           path: ${{ runner.temp }}/deployed.sha256
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
       - name: The config.json and release-hashes output, for the deploy job's summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

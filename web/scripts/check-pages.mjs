@@ -26,8 +26,9 @@
 // * with --hashes <sha256sum list>: the same, against the hashes recorded when the bundle was built
 // (before any third-party step ran), not
 //   against the directory as it is by then.
-// Redirects are followed (Pages sends `/index.html` to `/`). Prints one line per check; exits 1
-// when any fails.
+// Redirects are followed (Pages sends `/index.html` to `/`). Prints one line per check. Exits 1
+// when a header or a file differs (a 4xx answer counts as a difference), and 3 when only a network
+// error or a 5xx or 429 answer stopped a check, which proves nothing either way.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -65,22 +66,55 @@ export function parseHashes(text) {
   return out;
 }
 
+/** The Accept header of a browser that opens a page. */
+export const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
+/** An answer that says nothing about what the host serves: the host or the network failed. */
+const unavailable = (status) => status >= 500 || status === 429 || status === 408;
+
 /**
  * Runs the checks against `base`. `fetchFn` is injectable (tests); `attempts` / `delayMs` cover a
  * deployment that is not reachable yet (only the first request is retried: a wrong header on a
- * reachable deployment is a failure, not a delay). @returns {Promise<{ ok: boolean, lines: string[]
- * }>}
+ * reachable deployment is a failure, not a delay).
+ *
+ * `diffs` lists what the host serves differently: a file's sha256 (`served` is the served sha256,
+ * or `HTTP <status>`) or a header (`header` is set). `unreachable` lists the checks a network
+ * error or a 5xx or 429 answer stopped. `ok` is false when any check failed.
+ * @returns {Promise<{ ok: boolean, lines: string[], diffs: { path: string, header?: string, expected: string, served: string }[], unreachable: string[] }>}
  */
 export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts = 6, delayMs = 5000 } = {}) {
   const root = new URL(base.endsWith('/') ? base : base + '/');
   const lines = [];
+  const diffs = [];
+  const unreachable = [];
   let ok = true;
   const pass = (m) => lines.push(`ok    ${m}`);
   const fail = (m) => {
     ok = false;
     lines.push(`FAIL  ${m}`);
   };
-  const get = (path) => fetchFn(new URL(path.replace(/^\//, ''), root), { redirect: 'follow', cache: 'no-store' });
+  const cannot = (m) => {
+    unreachable.push(m);
+    fail(m);
+  };
+  // A host can rewrite only the HTML it sends to browsers. Cloudflare's automatic Web Analytics adds
+  // a script to a page asked for as text/html, so the check asks the way a browser does.
+  const get = (path) => fetchFn(new URL(path.replace(/^\//, ''), root), { redirect: 'follow', cache: 'no-store', headers: { accept: BROWSER_ACCEPT } });
+  /** The answer for `path`, or null after a network error or an unavailable answer (recorded). */
+  const tryGet = async (path) => {
+    let res;
+    try {
+      res = await get(path);
+    } catch (e) {
+      cannot(`${path} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+    if (unavailable(res.status)) {
+      cannot(`${path} answered HTTP ${res.status}`);
+      return null;
+    }
+    return res;
+  };
 
   let index;
   for (let i = 1; ; i++) {
@@ -89,8 +123,8 @@ export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts
       if (index.status === 200 || i >= attempts) break;
     } catch (e) {
       if (i >= attempts) {
-        fail(`/ unreachable: ${e instanceof Error ? e.message : String(e)}`);
-        return { ok, lines };
+        cannot(`/ unreachable: ${e instanceof Error ? e.message : String(e)}`);
+        return { ok, lines, diffs, unreachable };
       }
     }
     await new Promise((r) => setTimeout(r, delayMs));
@@ -98,10 +132,20 @@ export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts
   const expect = (path, res, name, want) => {
     const got = res.headers.get(name);
     if (got === want) pass(`${path} ${name}: ${want.length > 60 ? want.slice(0, 57) + '...' : want}`);
-    else fail(`${path} ${name}: expected \`${want}\`, got ${got === null ? 'none' : `\`${got}\``}`);
+    else {
+      diffs.push({ path, header: name, expected: want, served: got === null ? 'none' : got });
+      fail(`${path} ${name}: expected \`${want}\`, got ${got === null ? 'none' : `\`${got}\``}`);
+    }
+  };
+  const status = (path, res) => {
+    if (unavailable(res.status)) cannot(`${path} answered HTTP ${res.status}`);
+    else {
+      diffs.push({ path, expected: 'HTTP 200', served: `HTTP ${res.status}` });
+      fail(`${path} answered HTTP ${res.status}`);
+    }
   };
 
-  if (index.status !== 200) fail(`/ answered HTTP ${index.status}`);
+  if (index.status !== 200) status('/', index);
   else {
     expect('/', index, 'content-security-policy', CSP_HEADER);
     expect('/', index, 'x-frame-options', 'DENY');
@@ -109,18 +153,22 @@ export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts
     expect('/', index, 'referrer-policy', 'no-referrer');
     expect('/', index, 'strict-transport-security', 'max-age=31536000');
     expect('/', index, 'cross-origin-opener-policy', 'same-origin-allow-popups');
-    if (!index.headers.get('permissions-policy')) fail('/ permissions-policy: none');
-    else pass('/ permissions-policy present');
+    if (!index.headers.get('permissions-policy')) {
+      diffs.push({ path: '/', header: 'permissions-policy', expected: 'present', served: 'none' });
+      fail('/ permissions-policy: none');
+    } else pass('/ permissions-policy present');
   }
 
   for (const path of ['/signer.html', '/signer']) {
-    const res = await get(path);
+    const res = await tryGet(path);
+    if (!res) continue;
     if (res.status !== 200) {
-      fail(`${path} answered HTTP ${res.status}`);
+      status(path, res);
       continue;
     }
     const csp = res.headers.get('content-security-policy') ?? '';
     const xfo = res.headers.get('x-frame-options') ?? '';
+    // the header checks below record what differs in `diffs`
     if (csp.includes("frame-ancestors 'none'") || /deny/i.test(xfo)) fail(`${path} carries the app's frame-ancestors 'none' / X-Frame-Options DENY: the app cannot frame its signer`);
     expect(path, res, 'content-security-policy', SIGNER_CSP_HEADER);
     expect(path, res, 'x-frame-options', 'SAMEORIGIN');
@@ -130,9 +178,9 @@ export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts
   const asset = files.find((f) => f.startsWith('/assets/') && f.endsWith('.js')) ?? (await firstScript(index));
   if (!asset) fail('no file under /assets/ to check Access-Control-Allow-Origin on');
   else {
-    const res = await get(asset);
-    if (res.status !== 200) fail(`${asset} answered HTTP ${res.status}`);
-    else expect(asset, res, 'access-control-allow-origin', '*');
+    const res = await tryGet(asset);
+    if (res && res.status !== 200) status(asset, res);
+    else if (res) expect(asset, res, 'access-control-allow-origin', '*');
   }
 
   if (hashes || dist) {
@@ -140,17 +188,31 @@ export async function checkPages(base, { dist, hashes, fetchFn = fetch, attempts
     if (files.length === 0) fail('no built file to compare: the hash list or the dist is empty');
     let same = 0;
     for (const f of files) {
-      const res = await get(f);
-      const body = Buffer.from(await res.arrayBuffer());
       const want = hashes ? hashes.get(f) : sha256(readFileSync(join(resolve(dist), ...f.slice(1).split('/'))));
-      if (res.status !== 200) fail(`${f} answered HTTP ${res.status}`);
-      else if (sha256(body) !== want) fail(`${f} served bytes differ from the build (sha256 ${sha256(body)}, built ${want})`);
-      else same++;
+      const res = await tryGet(f);
+      if (!res) continue;
+      let body;
+      try {
+        body = Buffer.from(await res.arrayBuffer());
+      } catch (e) {
+        cannot(`${f} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+        continue;
+      }
+      if (res.status !== 200) {
+        diffs.push({ path: f, expected: want, served: `HTTP ${res.status}` });
+        fail(`${f} answered HTTP ${res.status}`);
+      } else if (sha256(body) !== want) {
+        diffs.push({ path: f, expected: want, served: sha256(body) });
+        fail(`${f} served bytes differ from the build (sha256 ${sha256(body)}, built ${want})`);
+      } else same++;
     }
     if (files.length > 0 && same === files.length) pass(`all ${files.length} built files are served byte for byte`);
   }
-  return { ok, lines };
+  return { ok, lines, diffs, unreachable };
 }
+
+/** The exit code of a check: 0 when it passed, 1 when something differs, 3 when it could not tell. */
+export const exitCode = ({ ok, lines, unreachable }) => (ok ? 0 : unreachable.length > 0 && lines.filter((l) => l.startsWith('FAIL')).length === unreachable.length ? 3 : 1);
 
 /** The first `/assets/` script that index.html references (when no dist is given). */
 async function firstScript(res) {
@@ -229,10 +291,11 @@ async function main(argv) {
     console.error('usage: node scripts/check-pages.mjs <base url> [--dist dist | --hashes <sha256sum list>]');
     return 2;
   }
-  const { ok, lines } = await checkPages(base, { dist: i >= 0 ? argv[i + 1] : undefined, hashes: h >= 0 ? parseHashes(readFileSync(argv[h + 1], 'utf8')) : undefined });
-  for (const l of lines) console.log(l);
-  console.log(ok ? `${base}: every check passed` : `${base}: CHECK FAILED`);
-  return ok ? 0 : 1;
+  const result = await checkPages(base, { dist: i >= 0 ? argv[i + 1] : undefined, hashes: h >= 0 ? parseHashes(readFileSync(argv[h + 1], 'utf8')) : undefined });
+  for (const l of result.lines) console.log(l);
+  const code = exitCode(result);
+  console.log(code === 0 ? `${base}: every check passed` : code === 3 ? `${base}: COULD NOT CHECK (network or host error)` : `${base}: CHECK FAILED`);
+  return code;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(await main(process.argv.slice(2)));
