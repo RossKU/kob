@@ -391,7 +391,8 @@ describe('wallet, sign flow and node errors', () => {
       const flow = new SignFlowError('signing', cause, cause.message, cause.code);
       expect(signFlowText(flow)).toBe(cause.message);
       expect(signFlowText(flow)).not.toContain('{other}');
-      expect(signFlowText(flow)).toContain(phone ? 'This phone has no extension wallets.' : 'An extension wallet (KasWare or Kaspire) holding this key');
+      expect(signFlowText(flow)).toContain(phone ? 'This phone has no extension wallets. On a desktop, you can also sign this' : 'You can also sign this with the same key in an extension wallet (KasWare or Kaspire) on a desktop');
+      expect(signFlowText(flow)).toContain('so put it only into software you trust.');
     }
 
     const nodeErr = new NodeError('script', 'A script or covenant rule failed: bad signature','RPC Server (remote error) -> code:0  message:`Rejected transaction abc: signature verification failed` data:None');

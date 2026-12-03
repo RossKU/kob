@@ -468,8 +468,8 @@ test('a previous transaction the index does not keep: the app says so and what t
   await page.getByTestId(`order-cancel-${id}`).click();
   const card = page.getByTestId('tx-flow');
   await expect(card).toContainText('The index keeps no copy of one of those transactions, and this page holds none.', { timeout: 30_000 });
-  // a desktop: the way past it is an extension wallet holding the key
-  await expect(card).toContainText('Nothing was signed or sent. Trying again does not help. An extension wallet (KasWare or Kaspire) holding this key can do this action now');
+  // a desktop: the other way is named as an option, with what it takes and what it does not check
+  await expect(card).toContainText('Nothing was signed or sent. Trying again does not help. You can also sign this with the same key in an extension wallet (KasWare or Kaspire) on a desktop, or with the kob command line. Neither needs those transactions. Your secret key must then be in that program too, so put it only into software you trust. An extension wallet does not check these coins against the transactions that created them, as this signer does.');
   await expect(page.getByTestId('signer-overlay')).toBeHidden();
   expect(await mock.submitted(false), 'nothing was sent').toHaveLength(0);
   const asked = (await mock.prevTxStats()).calls;

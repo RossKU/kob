@@ -189,11 +189,19 @@ describe('the previous transactions of a request', () => {
     expect(prevTxText('prev-tx-spent')).toContain('Refresh and plan the action again.');
     // a spent coin needs a new plan, not another wallet
     expect(prevTxText('prev-tx-spent')).not.toContain('extension');
-    // a desktop is pointed at an extension wallet; a phone, which has none, is not told to install one
-    expect(prevTxText('prev-tx-unkept')).toContain('An extension wallet (KasWare or Kaspire) holding this key can do this action now');
-    const phone = prevTxText('prev-tx-unkept', true);
-    expect(phone).toContain('This phone has no extension wallets. On a desktop, an extension wallet');
-    expect(phone).not.toMatch(/install/i);
+    // The other way is named as an option: what it is, that the key goes into it, and that an
+    // extension does not check these coins. A phone, which has no extension, is not told to
+    // install one.
+    for (const phone of [false, true]) {
+      const text = prevTxText('prev-tx-unkept', phone);
+      expect(text).toContain('with the same key in an extension wallet (KasWare or Kaspire)');
+      expect(text).toContain('or with the kob command line. Neither needs those transactions.');
+      expect(text).toContain('Your secret key must then be in that program too, so put it only into software you trust.');
+      expect(text).toContain('An extension wallet does not check these coins against the transactions that created them, as this signer does.');
+      expect(text).not.toMatch(/install|holding this key|can do this action now/i);
+    }
+    expect(prevTxText('prev-tx-unkept')).toContain('You can also sign this with the same key in an extension wallet (KasWare or Kaspire) on a desktop');
+    expect(prevTxText('prev-tx-unkept', true)).toContain('This phone has no extension wallets. On a desktop, you can also sign this');
   });
 
   it('the failure says what a phone can do when the page runs on one', async () => {

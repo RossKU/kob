@@ -507,20 +507,31 @@ Use an extension wallet when you can. The private key entry exists for places wh
   refuses the request. A previous transaction does not fix the DAA score of the UTXO, nor which entry of its script the app spends
   it through, nor whether it is still unspent. The frame says under the fee that every input you do not sign was checked this way.
 * **Where the previous transactions come from.** The app takes them, in this order, from:
-  * what this browser holds: the transactions the key signed here, and those the app had before. They are kept in this browser's
-    storage (`kob.prev-txs.v1:<network>`, at most 256 transactions and about 1 MB, the oldest first out, each dropped once the
-    outputs it was kept for are known spent), so a cancel right after the place, the next step of a chain, or a cancel of an order
-    placed here before a reload needs nothing more. The store holds public transactions only, never the key. Anyone who can read
-    this browser's storage learns which orders and coins it acts on. Each one is checked by its id again when it is used.
+  * what this browser holds: the transactions the key signed here, and those the app had before. The ones you need to withdraw
+    your own funds are kept in this browser's storage (`kob.prev-txs.v1:<network>`): those the key signed after you approved,
+    and those that created an output of your own orders and holdings. Another key's transaction, such as the order a take
+    spends, is held by the open page only, so nobody else's activity can push yours out. The store keeps at most 256
+    transactions, about 1 MB, and none above 32,000 characters. When it is full, the ones the key signed stay longest, and the
+    oldest go first. An entry goes once the node accepted a transaction that spends the outputs it was kept for, or the index
+    reports them spent. Signing alone does not drop it, so a cancel the node refused can be tried again after a reload. So a
+    cancel right after the place, the next step of a chain, or a cancel of an order placed here before a reload needs nothing
+    more. The store holds public transactions only, never the key. Anyone who can read this browser's storage learns which
+    orders and coins it acts on. Each one is checked by its id again when it is used.
   * the index (`GET /v1/txs`, one request for up to 64 transactions, asked again at most twice for the ones it defers).
-  * in standalone mode, the blocks the app read from the node since the mode started. This adds no node request and no data on
-    the wire: they are the block notifications the mode reads anyway.
+  * in standalone mode, the KOB transactions of the blocks the app read from the node since the mode started: those that place,
+    continue or end an order. Those of your own orders, or that pay your key, are kept apart from everyone else's, so other
+    traffic cannot push them out. This adds no node request and no data on the wire: they are the block notifications the mode
+    reads anyway.
 
   It asks no other service for them. The index learns a transaction a few seconds after the network accepts it, and it keeps none
   created before it started keeping them. When one cannot be had, the app says why before the frame opens, and nothing is signed:
-  the index does not have it yet (try again in a minute), keeps no copy, cannot be reached, answered another transaction, or reports
-  the coin already spent (refresh and plan again). An extension wallet (KasWare or Kaspire) reads the inputs from its own node and
-  needs none of this. A phone's browser has no extension wallets, so there the action waits for the index, or is done on a desktop.
+  the index does not have it yet (try again in a minute), has it but answered too much at once to return it in time (try again),
+  keeps no copy, cannot be reached, answered another transaction, or reports the coin already spent (refresh and plan again).
+  You can also do the action with the same key in an extension wallet (KasWare or Kaspire) on a desktop, or with the `kob`
+  command line. Neither needs previous transactions. Your secret key must then be in that program too, so put it only into
+  software you trust. An extension wallet does not check the coins it does not sign against the transactions that created them;
+  it signs what the app built after the app's own checks. A phone's browser has no extension wallets, so there the action waits
+  for the index, or is done on a desktop.
   In standalone mode an output made before the mode started, for example an order of yours that someone else filled while the index
   was down, has no previous transaction here unless this browser signed it.
 * This does not protect against a malicious script that already runs in the page: such a script could draw a fake key field. Only

@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect, TEST_KEYS } from '../fixtures';
 import { fund, openMarket, gotoOrders, openConnect } from '../helpers/env';
-import { runFlow } from '../helpers/orders';
+import { runFlow, seedOrders } from '../helpers/orders';
 import { clickPlace, fillFields, pickType, placedBy, readReceipt, readSignerFrame, waitReviewable, waitSubmitted } from '../helpers/ticket';
 
 test.use({ walletId: null, autoOpen: false });
@@ -100,6 +100,29 @@ test('the signer observes lines by their label and value, never by the row (sour
   const withLine = code.filter((l) => l.includes('.line'));
   expect(withLine.length, 'the parts list is built from .line children').toBeGreaterThan(0);
   for (const l of withLine) for (const m of l.matchAll(/\.line\b[^,']*/g)) expect(m[0], `a .line selector must descend to dt / dd: ${l.trim()}`).toMatch(/^\.line\s*>\s*d[td]/);
+});
+
+test.describe('Android: a previous transaction the index does not keep', () => {
+  const p = PROFILES[0]!;
+  test.use({ viewport: { width: p.width, height: p.height }, deviceScaleFactor: p.dpr, isMobile: true, hasTouch: true, userAgent: ANDROID_UA, colorScheme: p.scheme });
+
+  test('the words say what a phone can do, and the frame is never shown', async ({ appPage: page, mock }) => {
+    await fund(mock);
+    // an order of this key that another session placed: this tab holds no transaction of it
+    const [id] = await seedOrders(mock, [{ side: 'ask', price: 2_700_000, tokens: 3 }]);
+    await openMarket(page, mock, { connect: false });
+    await connectKey(page);
+    await expect(page.getByTestId('signer-overlay')).toBeHidden();
+    await gotoOrders(page);
+    await mock.prevTxs('not_kept');
+    await page.getByTestId(`order-cancel-${id}`).click();
+    const card = page.getByTestId('tx-flow');
+    await expect(card).toContainText('The index keeps no copy of one of those transactions, and this page holds none.', { timeout: 30_000 });
+    await expect(card).toContainText('Nothing was signed or sent. Trying again does not help. This phone has no extension wallets. On a desktop, you can also sign this with the same key in an extension wallet (KasWare or Kaspire), or with the kob command line. Neither needs those transactions. Your secret key must then be in that program too, so put it only into software you trust. An extension wallet does not check these coins against the transactions that created them, as this signer does.');
+    await expect(card).not.toContainText(/install/i);
+    await expect(page.getByTestId('signer-overlay')).toBeHidden();
+    expect(await mock.submitted(false), 'nothing was sent').toHaveLength(0);
+  });
 });
 
 for (const p of PROFILES) {

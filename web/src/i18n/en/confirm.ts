@@ -338,8 +338,9 @@ export default {
   'confirm.f.pairTrail': 'Pair trailing stop',
   'confirm.f.pairTrailValue': 'step {step}, gap {gap}, at most every {minutes} min, on trigger evidence',
   'confirm.f.minFillHint': 'except the last fill',
-  // The way past a missing previous transaction (wallet/prev-txs.ts `prevTxParams`): an extension
-  // wallet signs without one. A phone's browser has no extension wallets.
-  'confirm.prevTx.other': 'An extension wallet (KasWare or Kaspire) holding this key can do this action now, because it does not need those transactions.',
-  'confirm.prevTx.otherPhone': 'This phone has no extension wallets. On a desktop, an extension wallet (KasWare or Kaspire) holding this key can do this action now.',
+  // The other way past a missing previous transaction (wallet/prev-txs.ts `prevTxParams`). It is an
+  // option, and it puts the secret key into a second program. A phone's browser has no extension
+  // wallets.
+  'confirm.prevTx.other': 'You can also sign this with the same key in an extension wallet (KasWare or Kaspire) on a desktop, or with the kob command line. Neither needs those transactions. Your secret key must then be in that program too, so put it only into software you trust. An extension wallet does not check these coins against the transactions that created them, as this signer does.',
+  'confirm.prevTx.otherPhone': 'This phone has no extension wallets. On a desktop, you can also sign this with the same key in an extension wallet (KasWare or Kaspire), or with the kob command line. Neither needs those transactions. Your secret key must then be in that program too, so put it only into software you trust. An extension wallet does not check these coins against the transactions that created them, as this signer does.',
 } as Record<string, string>;
