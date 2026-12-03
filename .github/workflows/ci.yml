@@ -80,7 +80,7 @@ jobs:
             case "$f" in
               .github/*) all=true ;;
               web/package.json|web/package-lock.json) web=true; pkg=true ;;
-              web/src/kob/orders/c6-economics.vectors.json) web=true; rust=true ;;
+              web/src/kob/orders/c6-economics.vectors.json|web/src/testing/genesis-chain.json) web=true; rust=true ;;
               web/*) web=true ;;
               docs/spec/kob1-payload.md|docs/ops/indexer.md|docs/argent/argent.md) rust=true ;;
               docs/*|LICENSE|NOTICE) docs=true ;;
