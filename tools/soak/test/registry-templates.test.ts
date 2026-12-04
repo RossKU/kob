@@ -45,20 +45,19 @@ test('the launchpad test programs pin what the embedded profiles say, and are ad
       name,
     );
     assert.ok(p.networks?.includes('testnet-10'), name); // KaspaRocket's program is on mainnet too since the 2026-10-27 review
-    // The custody owner the order templates pin. A KRON program's holder type is the build of the
-    // order kinds (0: *KronD0).
+    // The custody owner and the KRON delivery type the order templates pin.
     if (t.family === 'kron') assert.deepEqual(t.escrow, { id_type: p.owners.custody, is_minter: 0, delivery_id_type: p.owners.holder });
     else assert.deepEqual(t.escrow, { owner_scheme: p.owners.custody, borrow_scheme: 0 });
     // the shipped (mainnet) registry does not carry them
     if (!p.networks?.includes('mainnet')) assert.ok(!shipped.templates.some((x) => x.template_hash === t.template_hash), name);
   }
   const ids = (ts: unknown[]) => ts.map((t) => (t as { id: string }).id);
-  assert.deepEqual(ids(soakTemplates([], ['KaspaRocketToken11458', 'KForgeToken1785'])), ['kcc20-ref-3x3', 'kforge-token-1785', 'kasparocket-token-11458']);
-  const kf = { ticker: 'KFT', name: 'KForge test', covenantId: '38'.repeat(32), program: 'KForgeToken1785', decimals: 8 } as const;
-  assert.deepEqual(ids(soakTemplates([kf])), ['kcc20-ref-3x3', 'kforge-token-1785']);
-  const e = externalRegistryToken(kf);
-  assert.deepEqual([e.template_id, e.family, e.extension_commitment, e.max_token_inputs, e.max_token_outputs], ['kforge-token-1785', 'kron', null, 1, 3]);
-  assert.deepEqual(ids(soakTemplates([], ['KForgeToken7214', 'KForgeToken1785'])), ['kcc20-ref-3x3', 'kforge-token-1785', 'kforge-token-7214']);
+  assert.deepEqual(ids(soakTemplates([], ['KaspaRocketToken11458'])), ['kcc20-ref-3x3', 'kasparocket-token-11458']);
+  const kr = { ticker: 'KRT', name: 'KRON test', covenantId: '38'.repeat(32), program: 'KronToken2433', decimals: 8 } as const;
+  assert.deepEqual(ids(soakTemplates([kr])), ['kcc20-ref-3x3', 'kron-2433']);
+  const e = externalRegistryToken(kr);
+  assert.deepEqual([e.template_id, e.family, e.extension_commitment, e.max_token_inputs, e.max_token_outputs], ['kron-2433', 'kron', null, 4, 5]);
+  assert.deepEqual(ids(soakTemplates([], ['KForgeToken7214', 'KaspaRocketToken11458'])), ['kcc20-ref-3x3', 'kasparocket-token-11458', 'kforge-token-7214']);
   const k7 = externalRegistryToken({ ticker: 'KF7', name: 'KForge 6/6 test', covenantId: '39'.repeat(32), program: 'KForgeToken7214', decimals: 8 });
   assert.deepEqual([k7.template_id, k7.family, k7.extension_commitment, k7.max_token_inputs, k7.max_token_outputs], ['kforge-token-7214', 'kcc20', '0'.repeat(64), 6, 6]);
   assert.throws(() => soakTemplates([], ['KForge']), /unknown program KForge/);

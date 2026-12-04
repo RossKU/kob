@@ -162,11 +162,10 @@ export interface SoakConfig {
    * Launchpad token programs whose templates the soak registry lists, so the executors list KOB
    * orders of any token of them
    * (src/registry-templates.ts `TEST_PROGRAM_TEMPLATES`).
-   * KForgeToken1785 and KaspaRocketToken11458 are embedded in KOB as pending review (testnet-10
-   * only). They are listed here as reviewed for a TN10 test.
+   * KaspaRocketToken11458 is listed here as reviewed for a TN10 test.
    * KForgeToken7214 is reviewed in the shipped registry too.
    */
-  testPrograms?: ('KForgeToken1785' | 'KaspaRocketToken11458' | 'KForgeToken7214')[];
+  testPrograms?: ('KaspaRocketToken11458' | 'KForgeToken7214')[];
   price: {
     /** Binance USD-M futures KASUSDT (Binance has no KAS spot market) */
     url: string;
@@ -315,7 +314,7 @@ export interface ExternalTokenConfig {
    * or one of the two reviewed KRON programs (`KronToken2433`, `KronToken2732`: 46-byte state, no
    * extension commitment, 4 / 5 token slots).
    */
-  program: 'KCC20Ref' | 'KCC20PublicMint' | 'KronToken2433' | 'KronToken2732' | 'KForgeToken1785' | 'KaspaRocketToken11458' | 'KForgeToken7214';
+  program: 'KCC20Ref' | 'KCC20PublicMint' | 'KronToken2433' | 'KronToken2732' | 'KaspaRocketToken11458' | 'KForgeToken7214';
   decimals: number;
   /** 64-hex, default all zero (KCC-20 only; a KRON token has none) */
   extensionCommitment?: string;
