@@ -558,8 +558,7 @@ fn base(o: &ListedOrder, idx: usize, kind: TemplateId, side: Side, book: BookKey
     Cand {
         order: idx,
         id: o.id(),
-        // The kind in the order's family and the build of its token program. KRON holders of
-        // id_type 0 get `*KronD0`.
+        // The kind in the order's family.
         kind: match o.order.state.token_tpl_hash() {
             Some(h) => kind.for_token_hash(o.order.state.family(), &h),
             None => kind.in_family(o.order.state.family()),

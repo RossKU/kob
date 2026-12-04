@@ -217,9 +217,6 @@ fn the_block_is_where_the_spec_table_says() {
         TemplateId::KobCondBidKron,
         TemplateId::KobIfdBidKron,
         TemplateId::KobIfdAskKron,
-        TemplateId::KobBidKronD0,
-        TemplateId::KobCondBidKronD0,
-        TemplateId::KobIfdAskKronD0,
     ] {
         assert_eq!(delivery_block(id), None, "{}", id.name());
         assert_eq!(pinned_layout(id), StateLayout::Legacy);
@@ -331,7 +328,7 @@ fn the_legacy_layout_carries_no_delivery_fields() {
 /// without a block has no delivery layout at all.
 #[test]
 fn kron_twins_and_kinds_without_a_block_stay_mode_zero() {
-    for id in [TemplateId::KobBidKron, TemplateId::KobCondBidKron, TemplateId::KobIfdAskKron, TemplateId::KobBidKronD0] {
+    for id in [TemplateId::KobBidKron, TemplateId::KobCondBidKron, TemplateId::KobIfdAskKron] {
         let s = compiled(id);
         assert_eq!(s.block_fields(), Some(Delivery::NEW), "{}", id.name());
         let m = with_block(&s, Delivery { mode: 1, ..Delivery::NEW });
@@ -351,7 +348,7 @@ fn kron_twins_and_kinds_without_a_block_stay_mode_zero() {
 }
 
 /// `AnyState::decode` accepts both layouts of a delivering kind (a retired order keeps the legacy
-/// one) and tells which; `decode_kind` and the JSON without the block (absent = 0) agree.
+/// one) and tells which; `decode` and the JSON without the block (absent = 0) agree.
 #[test]
 fn any_state_decodes_either_layout() {
     // valid states (AnyState::decode validates): a plain bid and a pair order of two tokens
@@ -361,7 +358,7 @@ fn any_state_decodes_either_layout() {
         let d = with_block(&s, Delivery { mode: 1, recv_threshold: 0, topup_tip: 0, bought: 42 });
         let span = d.try_encode_layout(StateLayout::Delivery).unwrap();
         assert_eq!(AnyState::decode_layout(id, &span).unwrap(), (d.clone(), StateLayout::Delivery));
-        assert_eq!(AnyState::decode_kind(id, &span).unwrap(), d);
+        assert_eq!(AnyState::decode(id, &span).unwrap(), d);
         let legacy = s.try_encode_layout(StateLayout::Legacy).unwrap();
         let zero = with_block(&s, Delivery::NEW);
         assert_eq!(AnyState::decode_layout(id, &legacy).unwrap(), (zero.clone(), StateLayout::Legacy));

@@ -20,8 +20,6 @@ OPTIONS
   --name NAME          program name ([A-Za-z0-9_]+; the TemplateId name and budget-table key)
   --registry-id ID     registry template id ([a-z0-9-]+; default: the name in kebab case)
   --slots I/O          token inputs / outputs per transfer (measured; default: a review task)
-  --holder N           holder owner value (measured; KRON: 3 address presence, the default, or 0 a token-level
-                       signature, served by the *KronD0 order builds, testnet only)
   --network NET        a network the program's tokens exist on (repeatable; default: not restricted). A program not on
                        mainnet is not on the shipped (mainnet) registry
   --summary TEXT       one-line description
@@ -133,13 +131,6 @@ pub fn run(args: &[&str]) -> i32 {
                 Some(s) => opt.slots = Some(s),
                 None => {
                     eprintln!("--slots takes INPUTS/OUTPUTS\n\n{USAGE_ADD}");
-                    return 2;
-                }
-            },
-            "--holder" => match val("--holder").as_deref().and_then(|v| v.parse::<u8>().ok()) {
-                Some(h) => opt.holder = Some(h),
-                None => {
-                    eprintln!("--holder takes an owner value (0..=255)\n\n{USAGE_ADD}");
                     return 2;
                 }
             },
@@ -369,17 +360,17 @@ mod tests {
         std::fs::create_dir_all(root.join("crates/kob-protocol/data")).unwrap();
         std::fs::create_dir_all(root.join("crates/kob-tests/tests")).unwrap();
         let table = std::fs::read_to_string(repo.join("crates/kob-protocol/data/programs.json")).unwrap();
-        // The scratch table is the embedded one without KForge, and the write adds it again.
-        let at = table.find(",\n    {\n      \"name\": \"KForgeToken1785\"").expect("the KForge entry");
+        // The scratch table is the embedded one up to the 2,732-byte KRON program, and the write adds
+        // that program again.
+        let at = table.find(",\n    {\n      \"name\": \"KronToken2732\"").expect("the KronToken2732 entry");
         let table = format!("{}{}", &table[..at], &table[at + table[at..].find("\n  ]").unwrap()..]);
         std::fs::write(root.join("crates/kob-protocol/data/programs.json"), &table).unwrap();
-        let bytes = std::fs::read(repo.join("contracts/third-party/kforge/program.bin")).unwrap();
-        // Record code 10, as in the embedded table. The derivation alone takes the next free code,
-        // which is 11 while KForge is embedded.
+        let bytes = std::fs::read(repo.join("contracts/adapters/kron/templates/kron_token_2732.bin")).unwrap();
+        // Record code 7, as in the embedded table. The derivation alone takes the next free code.
         let opt = DeriveOptions {
-            name: Some("KForgeToken1785".into()),
-            slots: Some(Slots { inputs: 1, outputs: 3 }),
-            record_code: Some(10),
+            name: Some("KronToken2732".into()),
+            slots: Some(Slots { inputs: 4, outputs: 5 }),
+            record_code: Some(7),
             ..Default::default()
         };
         let d = derive_profile(&ProgramInput::Redeem(bytes.clone()), &opt).unwrap();
@@ -390,10 +381,10 @@ mod tests {
         assert!(new_table.starts_with(&table[..close]), "the existing entries are untouched");
         let f = kob_protocol::profile::ProfileFile::parse(&new_table).unwrap();
         let p = f.programs.last().unwrap();
-        assert_eq!((p.name.as_str(), p.review.status, p.record_code), ("KForgeToken1785", ProgramReview::PendingReview, 10));
+        assert_eq!((p.name.as_str(), p.review.status, p.record_code), ("KronToken2732", ProgramReview::PendingReview, 7));
         assert_eq!(std::fs::read(root.join(&p.source.path)).unwrap(), bytes);
-        let stub = std::fs::read_to_string(root.join("crates/kob-tests/tests/program_kforgetoken1785.rs")).unwrap();
-        assert!(stub.contains("TemplateId::KForgeToken1785") && stub.contains("#[ignore = \"review:"));
+        let stub = std::fs::read_to_string(root.join("crates/kob-tests/tests/program_krontoken2732.rs")).unwrap();
+        assert!(stub.contains("TemplateId::KronToken2732") && stub.contains("#[ignore = \"review:"));
         // A second write of the same program is refused.
         assert!(write_program(&root, &d.profile, &bytes).unwrap_err().contains("already"));
         // A refused program, here under another source path, leaves no file behind.

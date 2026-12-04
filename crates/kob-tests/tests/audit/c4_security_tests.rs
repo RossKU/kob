@@ -579,7 +579,7 @@ fn c4_router_token_cancel_checks_the_lock_owner() {
                 fund.utxo.script_public_key = spk_to_string(&kob_protocol::script::p2pk_spk(&payer));
                 b.tx.inputs.push(fund);
                 b.plans.push(SigPlan::P2pk { pubkey: payer });
-                SigPlan::KronToken { template, state: KronState::addr(units, payer), next_states, witnesses: vec![2], signer: None }
+                SigPlan::KronToken { template, state: KronState::addr(units, payer), next_states, witnesses: vec![2] }
             }
             other => panic!("{actor}: input 1 is a token input, not {other:?}"),
         };
@@ -792,8 +792,8 @@ fn aud_rt_router_token_cancel_refuses_a_minter_or_borrow_enabled_lock() {
             (SigPlan::TokenLeader { template, next_states, witness, .. }, TokenState::Kcc20(k)) => {
                 SigPlan::TokenLeader { template, state: k.clone(), next_states, witness }
             }
-            (SigPlan::KronToken { template, next_states, witnesses, signer, .. }, TokenState::Kron(k)) => {
-                SigPlan::KronToken { template, state: k.clone(), next_states, witnesses, signer }
+            (SigPlan::KronToken { template, next_states, witnesses, .. }, TokenState::Kron(k)) => {
+                SigPlan::KronToken { template, state: k.clone(), next_states, witnesses }
             }
             (other, _) => panic!("{actor}: input 1 is the lock, not {other:?}"),
         };

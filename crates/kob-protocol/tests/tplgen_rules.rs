@@ -349,8 +349,8 @@ fn rigged_signed(b: &kob_protocol::tx::BuiltTx, swallowed: &[usize]) -> kob_prot
 }
 
 /// Both rigged shapes against every reader, one evidence input at a time. In each scenario transaction where a
-/// stop reads evidence (the conditional, if-done and pair kinds of both families and the KRON D0 builds), each evidence
-/// fill input (KobAsk, KobBid, KobPair, the KRON twins and their D0 builds) is rigged alone, in place (code in
+/// stop reads evidence (the conditional, if-done and pair kinds of both families), each evidence
+/// fill input (KobAsk, KobBid, KobPair and the KRON twins) is rigged alone, in place (code in
 /// its last 8-byte field; finding R10CC-1) and with the span-final push (finding R12-1). Every input's outcome is taken from the engine:
 ///
 /// * the honest transaction passes (the control of each (reader, evidence) pair);
@@ -367,7 +367,7 @@ fn a_rigged_evidence_span_is_refused_by_every_reader() {
     use kob_protocol::verify::{execute, validate_signed};
     use std::collections::{BTreeMap, BTreeSet};
     let mut all: Vec<(String, kob_protocol::build::Action)> = vec![];
-    for t in [TemplateId::Kcc20Ref, TemplateId::KronToken2433, TemplateId::KForgeToken1785] {
+    for t in [TemplateId::Kcc20Ref, TemplateId::KronToken2433] {
         let tag = t.name();
         all.extend(scenarios_on(t).into_iter().map(|(n, a)| (format!("{tag}:{n}"), a)));
         all.extend(delivery_scenarios(t).into_iter().map(|(n, a)| (format!("{tag}:{n}"), a)));
@@ -378,18 +378,16 @@ fn a_rigged_evidence_span_is_refused_by_every_reader() {
             );
         }
         // the pair updates of every side, kind and evidence mode (the scenarios above arm a buy-stop entry in mode 1 only)
-        if t.serves_pairs() {
-            for (pa, pb) in [(t, t), (TemplateId::Kcc20Ref, t)] {
-                let pn = format!("{}+{}", pa.name(), pb.name());
-                for k in 0..8u8 {
-                    let (ask, trail, mode1) = (k & 4 != 0, k & 2 != 0, k & 1 != 0);
-                    let b = common::pair::cond_update(pa, pb, ask, trail, mode1, false);
-                    all.push((format!("{pn}:cond_update.{ask}.{trail}.{mode1}"), kob_protocol::build::Action::Batch(b)));
-                }
-                for (buy, mode1) in [(true, false), (true, true), (false, false), (false, true)] {
-                    let b = common::pair::ifd_update(pa, pb, buy, mode1);
-                    all.push((format!("{pn}:ifd_update.{buy}.{mode1}"), kob_protocol::build::Action::Batch(b)));
-                }
+        for (pa, pb) in [(t, t), (TemplateId::Kcc20Ref, t)] {
+            let pn = format!("{}+{}", pa.name(), pb.name());
+            for k in 0..8u8 {
+                let (ask, trail, mode1) = (k & 4 != 0, k & 2 != 0, k & 1 != 0);
+                let b = common::pair::cond_update(pa, pb, ask, trail, mode1, false);
+                all.push((format!("{pn}:cond_update.{ask}.{trail}.{mode1}"), kob_protocol::build::Action::Batch(b)));
+            }
+            for (buy, mode1) in [(true, false), (true, true), (false, false), (false, true)] {
+                let b = common::pair::ifd_update(pa, pb, buy, mode1);
+                all.push((format!("{pn}:ifd_update.{buy}.{mode1}"), kob_protocol::build::Action::Batch(b)));
             }
         }
     }
@@ -491,9 +489,7 @@ fn a_rigged_evidence_span_is_refused_by_every_reader() {
 /// Every (reader template, `entry.function`, evidence template) the scenarios exercise ([`reader_fn`]). A reader function
 /// reads one evidence layout per branch, so each branch is a row: a KAS-book cond reader takes an ask and a bid layout in
 /// its update and its own side in the settle path, an if-done reader its own side, a pair reader each KAS-book layout
-/// through `rd` (leg A, evMode 0) and `evLeg` (leg B) and the pair layout through `rd` (evMode 1). Not reachable here:
-/// `KobCondAskKronD0` settle with a `KobAskKronD0` (the only D0 program, KForgeToken1785, takes one token input per
-/// transaction).
+/// through `rd` (leg A, evMode 0) and `evLeg` (leg B) and the pair layout through `rd` (evMode 1).
 const READ_PAIRS: &[(&str, &str, &str)] = &[
     ("KobCondAsk", "settle.touch", "KobAsk"),
     ("KobCondAsk", "update.touch", "KobAsk"),
@@ -501,17 +497,12 @@ const READ_PAIRS: &[(&str, &str, &str)] = &[
     ("KobCondAskKron", "settle.touch", "KobAskKron"),
     ("KobCondAskKron", "update.touch", "KobAskKron"),
     ("KobCondAskKron", "update.touch", "KobBidKron"),
-    ("KobCondAskKronD0", "update.touch", "KobAskKronD0"),
-    ("KobCondAskKronD0", "update.touch", "KobBidKronD0"),
     ("KobCondBid", "settle.touch", "KobBid"),
     ("KobCondBid", "update.touch", "KobAsk"),
     ("KobCondBid", "update.touch", "KobBid"),
     ("KobCondBidKron", "settle.touch", "KobBidKron"),
     ("KobCondBidKron", "update.touch", "KobAskKron"),
     ("KobCondBidKron", "update.touch", "KobBidKron"),
-    ("KobCondBidKronD0", "settle.touch", "KobBidKronD0"),
-    ("KobCondBidKronD0", "update.touch", "KobAskKronD0"),
-    ("KobCondBidKronD0", "update.touch", "KobBidKronD0"),
     ("KobCondPair", "settle.evLeg", "KobAsk"),
     ("KobCondPair", "settle.evLeg", "KobAskKron"),
     ("KobCondPair", "settle.evLeg", "KobBid"),
@@ -525,13 +516,10 @@ const READ_PAIRS: &[(&str, &str, &str)] = &[
     ("KobIfdAsk", "update.touch", "KobAsk"),
     ("KobIfdAskKron", "settle.touch", "KobAskKron"),
     ("KobIfdAskKron", "update.touch", "KobAskKron"),
-    ("KobIfdAskKronD0", "update.touch", "KobAskKronD0"),
     ("KobIfdBid", "fill.touch", "KobBid"),
     ("KobIfdBid", "update.touch", "KobBid"),
     ("KobIfdBidKron", "fill.touch", "KobBidKron"),
     ("KobIfdBidKron", "update.touch", "KobBidKron"),
-    ("KobIfdBidKronD0", "fill.touch", "KobBidKronD0"),
-    ("KobIfdBidKronD0", "update.touch", "KobBidKronD0"),
     ("KobIfdPair", "fill.evLeg", "KobAsk"),
     ("KobIfdPair", "fill.evLeg", "KobAskKron"),
     ("KobIfdPair", "fill.evLeg", "KobBid"),
@@ -643,8 +631,8 @@ fn a_rigged_state_span_is_still_cancelled_by_its_maker() {
     println!("{seen:#?}");
 }
 
-/// The rigged span (finding R11T-1) on every cancel and refund of the five evidence kinds (KobAsk, KobBid, KobPair, KobAskKron, KobBidKron and
-/// the KRON D0 builds) the scenarios spend: the order's span carries code in an 8-byte field (each in turn) that drops the
+/// The rigged span (finding R11T-1) on every cancel and refund of the five evidence kinds (KobAsk, KobBid, KobPair, KobAskKron and KobBidKron)
+/// the scenarios spend: the order's span carries code in an 8-byte field (each in turn) that drops the
 /// fill-shaped push `0x08 <n>` put in front of the honest signature script (the pushes above it are counted, so the
 /// code works whatever the entry reads). Every such spend is refused at the order's input: a signature script a stop
 /// reads as a fill runs only through the fill entry. The same rigged order with its honest signature script is still
@@ -655,7 +643,7 @@ fn a_fill_shaped_cancel_or_refund_of_an_evidence_kind_is_refused() {
     use kob_protocol::tx::{spk_to_string, SigPlan};
     use kob_protocol::verify::validate_signed;
     let mut all: Vec<(String, kob_protocol::build::Action)> = vec![];
-    for t in [TemplateId::Kcc20Ref, TemplateId::KronToken2433, TemplateId::KForgeToken1785] {
+    for t in [TemplateId::Kcc20Ref, TemplateId::KronToken2433] {
         all.extend(scenarios_on(t));
         all.extend(delivery_scenarios(t));
         all.extend(common::pair::pair_scenarios(t, t));
@@ -696,7 +684,7 @@ fn a_fill_shaped_cancel_or_refund_of_an_evidence_kind_is_refused() {
     }
     println!("{tried:#?}");
     assert!(accepted.is_empty(), "fill-shaped spends accepted: {accepted:#?}");
-    // every cancel and refund of the five kinds was tried, the KRON D0 builds too
+    // every cancel and refund of the five kinds was tried
     for k in [
         "KobAsk cancel",
         "KobBid cancel",
@@ -705,9 +693,6 @@ fn a_fill_shaped_cancel_or_refund_of_an_evidence_kind_is_refused() {
         "KobAskKron cancel",
         "KobBidKron cancel",
         "KobBidKron refund",
-        "KobAskKronD0 cancel",
-        "KobBidKronD0 cancel",
-        "KobBidKronD0 refund",
     ] {
         assert!(tried.contains_key(k), "{k} not tried: {tried:?}");
     }

@@ -410,8 +410,7 @@ pub fn tok_of(tag: u8, amount: i64, owner: [u8; 32], scheme: u8, daa: u64, token
     let state = Kcc20State { amount, owner, owner_scheme: scheme, borrow_scheme: 0, borrow_guard: [0; 32], extension_commitment: EXT };
     TokenUtxo { utxo: utxo(tag, carrier(), daa, Some(token)), state: state.into() }
 }
-/// A key-owned token UTXO of `prog` with its holder owner (KCC-20 P2PK / KRON address presence, or id_type 0 for a program
-/// whose holders are id_type 0).
+/// A key-owned token UTXO of `prog` with its holder owner (KCC-20 P2PK / KRON address presence).
 pub fn tok_on(prog: TemplateId, tag: u8, amount: i64, owner: [u8; 32], daa: u64) -> TokenUtxo {
     TokenUtxo { utxo: utxo(tag, carrier(), daa, Some(TOKEN_COV)), state: TokenState::user(prog, amount, owner, EXT) }
 }
@@ -700,9 +699,9 @@ pub fn scenarios() -> Vec<(String, Action)> {
 /// (`KOB_REGEN=1`) cover a newly added program without a code change.
 pub const PROGRAMS: [TemplateId; kob_protocol::artifacts::TOKEN_PROGRAM_COUNT] = TemplateId::TOKEN_PROGRAMS;
 
-/// The programs the pair kinds serve ([`TemplateId::serves_pairs`]: not a KRON program with id_type 0 holders).
+/// The programs the pair kinds serve: every token program.
 pub fn pair_programs() -> Vec<TemplateId> {
-    PROGRAMS.into_iter().filter(|p| p.serves_pairs()).collect()
+    PROGRAMS.to_vec()
 }
 
 /// The KRON golden-vector set: every builder shape on the common KRON program.
@@ -711,9 +710,8 @@ pub fn scenarios_kron() -> Vec<(String, Action)> {
 }
 
 /// The scenarios with the given token program in place of the reference one. A program with fewer token slots than the
-/// fixtures assume (KForge: one token input, three outputs per transaction) keeps the scenarios that fit them: a scenario
-/// the builders refuse for the program's slots (or for its one-input rule of id_type 0 holders) is left out, every other
-/// refusal stays an error of the scenario.
+/// fixtures assume keeps the scenarios that fit them: a scenario the builders refuse for the program's slots is left out,
+/// every other refusal stays an error of the scenario.
 pub fn scenarios_on(t3: TemplateId) -> Vec<(String, Action)> {
     let all = scenarios_all(t3);
     if t3.token_slots().is_some_and(|(i, o)| i >= 3 && o >= 3) {
@@ -1632,7 +1630,7 @@ pub fn kron_action(a: Action) -> Action {
     kron_action_holder(a, kob_protocol::family::KRON_TYPE_ADDR)
 }
 
-/// [`kron_action`] for the KRON program `t`: key-held states take its holder owner (KForge: id_type 0).
+/// [`kron_action`] for the KRON program `t`: key-held states take its holder owner.
 pub fn kron_action_on(t: TemplateId, a: Action) -> Action {
     kron_action_holder(a, kob_protocol::state::HolderOf::Program(t).owner_type())
 }
@@ -1653,7 +1651,7 @@ fn to_kron_json(v: &mut serde_json::Value, holder: u8) {
         Value::Object(m) => {
             if let Some(scheme) = m.get("owner_scheme").and_then(|x| x.as_u64()) {
                 // A KCC-20 token state -> the KRON layout: owner scheme 0 (P2PK) = the program's holder owner (address
-                // presence, or id_type 0), 4 = covenant id.
+                // presence), 4 = covenant id.
                 let id_type: u64 = match scheme {
                     0 => holder as u64,
                     4 => 2,

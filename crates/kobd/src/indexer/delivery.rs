@@ -81,7 +81,7 @@ pub fn bought_token(s: &AnyState) -> Option<BoughtToken> {
 /// `KobBid.fill(nb, tokIn, t, form)` and `KobCondBid.settle(nb, tokIn, leg, ev, t, form)` end with
 /// `form`. The KRON twins have the same positions, without `form`.
 pub fn time_arg(template: TemplateId) -> Option<usize> {
-    match template.canonical() {
+    match template {
         TemplateId::KobBid | TemplateId::KobBidKron => Some(2),
         TemplateId::KobCondBid | TemplateId::KobCondBidKron => Some(4),
         _ => None,

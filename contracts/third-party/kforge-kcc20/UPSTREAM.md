@@ -91,5 +91,5 @@ too, and KOB does not route to either. Tests: `crates/kob-tests/tests/programs/p
 owners, conservation, slots, carrier floor, KOB orders) and `kcc20_public_mint_tests.rs` (the order grid on its holders, six custodies
 and a seventh refused, the context-field and program swaps); the review: `docs/spec/token-programs.md` section 6.
 
-The older entry `../kforge/` (`KForgeToken1785`, an earlier KRON-layout KForge program observed on testnet-10, which KForge's current
-registry no longer names) is legacy: testnet-10 only, `pending-review`, kept so that those tokens stay readable.
+KForge's earlier KRON-layout program observed on testnet-10 (`KForgeToken1785`, which KForge's current registry no longer names) is
+not embedded (`docs/spec/token-programs.md`, Removed programs).

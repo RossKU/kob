@@ -242,11 +242,6 @@ retired_table![
     (KobCondBidKron, BidRefund, "f3181d85"),
     (KobIfdBidKron, BidRefund, "b240e0ac"),
     (KobIfdAskKron, BidRefund, "f7e04243"),
-    (KobBidKronD0, BidRefund, "436fbbbb"),
-    (KobCondAskKronD0, BidRefund, "2a0e231b"),
-    (KobCondBidKronD0, BidRefund, "9d6203f3"),
-    (KobIfdBidKronD0, BidRefund, "02ceb778"),
-    (KobIfdAskKronD0, BidRefund, "70b05a68"),
     (KobCondAsk, F1, "02a34664"),
     (KobCondBid, F1, "28d702e2"),
     (KobIfdBid, F1, "cc77a57d"),
@@ -257,10 +252,6 @@ retired_table![
     (KobCondBidKron, F1, "296a2ffb"),
     (KobIfdBidKron, F1, "b705e2c3"),
     (KobIfdAskKron, F1, "4797dc30"),
-    (KobCondAskKronD0, F1, "e334e85e"),
-    (KobCondBidKronD0, F1, "f47fe24d"),
-    (KobIfdBidKronD0, F1, "c9cbbbdb"),
-    (KobIfdAskKronD0, F1, "4ee20455"),
     (KobBid, BidDelivery, "dfcd78f1"),
     (KobCondAsk, BidDelivery, "23431719"),
     (KobCondBid, BidDelivery, "07952223"),
@@ -274,11 +265,6 @@ retired_table![
     (KobCondBidKron, BidMinFill, "8aa82c81"),
     (KobIfdBidKron, BidMinFill, "644eeb9c"),
     (KobIfdAskKron, BidMinFill, "2557e020"),
-    (KobBidKronD0, BidMinFill, "bdf2d399"),
-    (KobCondAskKronD0, BidMinFill, "b66e1ca0"),
-    (KobCondBidKronD0, BidMinFill, "9e2bac11"),
-    (KobIfdBidKronD0, BidMinFill, "c4742e78"),
-    (KobIfdAskKronD0, BidMinFill, "7ae3d8b7"),
     (KobAsk, PreMainnet, "070bb3b2"),
     (KobBid, PreMainnet, "2f6079ae"),
     (KobCondAsk, PreMainnet, "209cf0da"),
@@ -295,17 +281,11 @@ retired_table![
     (KobCondBidKron, PreMainnet, "401b2e29"),
     (KobIfdBidKron, PreMainnet, "10c1a47f"),
     (KobIfdAskKron, PreMainnet, "8e030d24"),
-    (KobAskKronD0, PreMainnet, "f43ae142"),
-    (KobBidKronD0, PreMainnet, "8a7ee676"),
-    (KobCondAskKronD0, PreMainnet, "b2b6fe24"),
-    (KobCondBidKronD0, PreMainnet, "82fce430"),
-    (KobIfdBidKronD0, PreMainnet, "ebc5bff8"),
-    (KobIfdAskKronD0, PreMainnet, "daf934fd"),
 ];
 
 /// The full template hashes of [`TABLE`], in its order: the hashes the retired orders were placed
 /// under. Each is recomputed from its bytes on load.
-const HASHES: [&str; 71] = [
+const HASHES: [&str; 51] = [
     "b995661f8b17c7c558b85975e361c26b00a2d57214cf631083a464b835e54fa3",
     "770314aa3391b20333c98037343f538f1903002362f31bd599abfca16aa67247",
     "26042aff0dc58c2cbaa0efd166c38944942d75524cc55033dde80502c4558166",
@@ -318,11 +298,6 @@ const HASHES: [&str; 71] = [
     "f3181d85a5ecfa64066eb0f72ee2f32f984ac2ce4023ab59bfe7c16b89d0a975",
     "b240e0ac9296b59db386aaf6024ff67c686964b2ea5288a3a24de8eebcc56179",
     "f7e04243d361652339900cea285e2ec9edc31220780bf224b8dfeb0efed0c089",
-    "436fbbbb676f05d6402745298976aa6f1fe59faa1d7eb354060ba87e97966531",
-    "2a0e231b97a3e0d7ee2ffd0c037a6535bb8d93957ced62eefda407ddd30ca0b8",
-    "9d6203f395a6f7aa4e9cff03b0a79eb6ab8d0a39a18979b5aa332f41a799031e",
-    "02ceb7781d99d861d214aa02a9f59571caa5bc351d04fa79148b50d0058954fc",
-    "70b05a68bc1eca88c0231170a90d5f2b8e867e92b1e196b9288a481902fe64e7",
     "02a346649370ad91eec9775a45cbfe7f113cbbfe3b6d841413e3754a89dd658f",
     "28d702e2aea1f090349644b7a8b7efcb88a87c29bce7aa5fbf5c4c2303c1e8f6",
     "cc77a57d6e804837ce1ae3d5469a430470b537392b5c27292f623f33f4d29382",
@@ -333,10 +308,6 @@ const HASHES: [&str; 71] = [
     "296a2ffb289ee74abd936c2e1bc25692638d7efc5accfcd8cc2c9b9e96774dd3",
     "b705e2c3db279403276d0d0ccfe1e26dd0775620e383d13c98a2dca00892a335",
     "4797dc300d40ce968d8f26000c890e74f85f1c0d24ee227dac936a69ec034d12",
-    "e334e85e308e20bdeb3c3350f7fac0e97484d39f974409c9e09174c66a9c6c3e",
-    "f47fe24d8d4566d0074ecf5627031d69348fa4ec3ece48ba8739685775ea3fa3",
-    "c9cbbbdbd0ecdde70c0f3130ca1a7d2802f8682bbde5532907ef3c2589252f52",
-    "4ee20455e942d978f3be267c0b99deffa4c43ee55b9bfc49c53610500ca238f2",
     "dfcd78f15cdadccb7db6f8094cb42421a409642a8b28041518a6bd2ec54bd5ef",
     "23431719bdf1d5ffee8e4cd5aa50afa2c3513f60acca13cc3226c83f1eb9113a",
     "079522237b973923ed05be828d6f62036ac642c3ee9fe493d921a7062b75e135",
@@ -350,11 +321,6 @@ const HASHES: [&str; 71] = [
     "8aa82c81037a03820ed769623e6e3e33d130f48c0a2348db8d5ba1f87a85ba5b",
     "644eeb9c0057cf8ef3489234a2d414ca9c69a1b42683438c8cbd64acd46b41ed",
     "2557e020b41456a68e8d0fa8a43072012aca7d5c7aa653d74a2e0d22934a7a21",
-    "bdf2d39982a399f2a42fc893aec503fa043103909aea8365f5f56c731585f8ba",
-    "b66e1ca03bb35f0cf0be62c85e50536368b247d8dd65c88f7bf99d2f794d9616",
-    "9e2bac11bf1398637b2868b863f6f46f42bc3be5510e840a65cca9ae3bde014e",
-    "c4742e78f68cdeb2f7fd9ad85debbedd8767b66d09100cbf00deccbf789e8e21",
-    "7ae3d8b793c2c97aad575a50577c045b4c881e6777d4d63de7020246f3daf345",
     "070bb3b2425cc800c02e2e9465241a8b94abdce93e712fd3baf19474b63b887c",
     "2f6079aed0be4c60632509761a407ba2545f0487a667dc228cfebeaacfd00d8d",
     "209cf0daf867c690ef3bd79b6f814719f51697477bc8837eea0da04427483aaa",
@@ -371,12 +337,6 @@ const HASHES: [&str; 71] = [
     "401b2e29586dcee7c253b9002e57dbd0bdf6240e596478f5c95ce9b6413a9c1d",
     "10c1a47fe58714f679a8c33cd98fd900f974cdd1c1b41dad38fc7cbb01901a03",
     "8e030d2490555677cbcbfa76b8bee84a1bab76abf1f433d8084f1e2124fc7dc8",
-    "f43ae142343fe54313e2f742931c76da11cb49e66d823280829a3f91ed227c2c",
-    "8a7ee676f706b1e762b7b7ccaa7977e58650f0432e5c9f62083370c774eb136b",
-    "b2b6fe249859902d1f82ff61621f5525926c8db032ceec4716c48105587c306a",
-    "82fce430931931fd2fe574345a01bc9bf8bf4402910b1740f0ae8085c99c3324",
-    "ebc5bff8bae73fb07ed37cb15795d4e0ef7ebe17290e745b6645224ea2361947",
-    "daf934fd6a1040ed15800ba944da929d3e12886bce1d0f00374c0a96202d6cae",
 ];
 
 fn load() -> std::result::Result<Vec<RetiredTemplate>, String> {
@@ -519,7 +479,7 @@ mod tests {
     #[test]
     fn the_table_loads_and_is_not_pinned() {
         self_check().unwrap();
-        assert_eq!(retired().len(), 71);
+        assert_eq!(retired().len(), 51);
         for r in retired() {
             // the span of the layout its retirement placed it with: the legacy one before the delivery block (a kind with
             // the block is longer today), today's for the pre-mainnet re-pin (TPLGEN), which kept every state
@@ -539,8 +499,7 @@ mod tests {
             assert!(retired_for(&r.hash, other).is_err(), "{}", r.label());
         }
         // the bid of the bid re-version and its KRON twins, as template-retirement.md names them
-        for label in ["KobBid b995661f", "KobBidKron 6ec1a3dd", "KobBidKronD0 436fbbbb", "KobCondBid 26042aff", "KobCondAsk 02a34664"]
-        {
+        for label in ["KobBid b995661f", "KobBidKron 6ec1a3dd", "KobCondBid 26042aff", "KobCondAsk 02a34664"] {
             assert!(retired().iter().any(|r| r.label() == label), "{label}");
         }
         // the bid delivery re-pin: every kind that changed, the pair order included
@@ -563,11 +522,6 @@ mod tests {
             "KobCondBidKron 8aa82c81",
             "KobIfdBidKron 644eeb9c",
             "KobIfdAskKron 2557e020",
-            "KobBidKronD0 bdf2d399",
-            "KobCondAskKronD0 b66e1ca0",
-            "KobCondBidKronD0 9e2bac11",
-            "KobIfdBidKronD0 c4742e78",
-            "KobIfdAskKronD0 7ae3d8b7",
         ] {
             let r = retired().iter().find(|r| r.label() == label).unwrap_or_else(|| panic!("{label}"));
             assert_eq!(r.retirement, Retirement::BidMinFill, "{label}");
@@ -609,7 +563,8 @@ mod tests {
 
     /// Every order template hash any deployment record listed (`data/retired/record-history.tsv`,
     /// `scripts/record-history.mjs`) is exactly one of: pinned, in the cancel-only table, or classified by hand with its
-    /// evidence (`never-deployed`, or `pre-f1`: the October generations, which the table leaves out on purpose). A re-pin
+    /// evidence (`never-deployed`; `pre-f1`: the October generations, which the table leaves out on purpose;
+    /// `removed-kind`: the templates of an order kind this build no longer carries). A re-pin
     /// or a retirement that the file does not list, and a hash nobody classified, fail here.
     #[test]
     fn every_recorded_template_is_pinned_cancel_only_or_classified() {
@@ -626,7 +581,7 @@ mod tests {
             match class {
                 "pinned" => assert!(is_pinned && !is_retired, "{hash}: not pinned"),
                 "cancel-only" => assert!(is_retired && !is_pinned, "{hash}: not in the cancel-only table"),
-                "never-deployed" | "pre-f1" => {
+                "never-deployed" | "pre-f1" | "removed-kind" => {
                     assert!(!is_pinned && !is_retired, "{hash}: {class}, yet pinned or cancel-only");
                     assert!(reason.len() > 40, "{hash}: {class} needs its evidence");
                 }
@@ -639,6 +594,7 @@ mod tests {
         }
         // The hand-classified sets do not grow unnoticed: a new one is a decision, not a line.
         // never-deployed: 22, and the 18 templates of the first TPLGEN build (replaced on the branch before any switch)
-        assert_eq!((classes["never-deployed"], classes["pre-f1"]), (83, 35));
+        // removed-kind: the six testnet-only *KronD0 kinds, every template a record listed of them
+        assert_eq!((classes["never-deployed"], classes["pre-f1"], classes["removed-kind"]), (83, 35, 26));
     }
 }

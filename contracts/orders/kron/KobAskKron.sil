@@ -74,9 +74,7 @@ contract KobAskKron(
     byte constant TYPE_COVID = 0x02;
     // Maker deliveries, the refund and the IOC return, are KRON id_type 3,
     // address presence. KRON's wallets and SDK use that type for user
-    // balances. The alternative is type 0, a token-level signature.
-    // scripts/build-contracts.sh also builds this source as KobAskKronD0, with
-    // this one constant set to 0x00, see contracts/orders/kron/README.md.
+    // balances.
     byte constant TYPE_DELIVERY = 0x03;
     byte constant SIGHASH_ALL = 0x01;
     int constant TIF_GTC = 0;

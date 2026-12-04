@@ -190,7 +190,7 @@ impl ExtensionClass {
 ///
 /// kcc20: `owner_scheme` 4 (covenant id), `borrow_scheme` 0. kron: `id_type` 2 (covenant id),
 /// `is_minter` 0, deliveries to makers with `delivery_id_type` 3 (address presence, KRON-wallet
-/// compatible) or 0 (pubkey).
+/// compatible).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Escrow {
@@ -920,8 +920,8 @@ impl Registry {
                     if s.id_type != Some(2) || s.is_minter != Some(0) {
                         e.push(bad("kron escrow must be id_type 2 (covenant id) with is_minter 0".into()));
                     }
-                    if !matches!(s.delivery_id_type, Some(0) | Some(3)) {
-                        e.push(bad("kron delivery_id_type must be 3 (address presence) or 0 (pubkey)".into()));
+                    if s.delivery_id_type != Some(3) {
+                        e.push(bad("kron delivery_id_type must be 3 (address presence)".into()));
                     }
                     if s.owner_scheme.is_some() || s.borrow_scheme.is_some() {
                         e.push(bad("kron escrow must not carry kcc20 fields".into()));

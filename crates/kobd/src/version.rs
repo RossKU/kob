@@ -28,10 +28,11 @@ fn commit_of(env: Option<&'static str>) -> Option<&'static str> {
 ///
 /// It is the first 16 hex digits of the blake3 hash of the template hashes of the order templates
 /// the build pins (`kob_protocol::artifacts::PINNED`, in order), then of the automatic creator lock
-/// it pins (`kob_protocol::lock_auto::TEMPLATE_HASH_HEX`, since 2026-11-23: a lock re-pin is a new
-/// generation too). Two builds with the same generation fill the same orders and release the same
-/// locks. A different generation means different order templates or a different lock template:
-/// only the first makes an executor miss the orders of the other; a lock-only change does not.
+/// it pins (`kob_protocol::lock_auto::TEMPLATE_HASH_HEX`: a lock re-pin is a new generation too).
+/// Two builds with the same generation fill the same orders and release the same locks. A different
+/// generation means a different pinned set: a changed order template, a removed order kind or a
+/// changed lock template. Only a changed template of a kind both builds serve makes an executor
+/// miss the orders of the other.
 /// See `docs/ops/release.md`, section 7, and
 /// `docs/spec/template-retirement.md`.
 pub fn template_generation() -> &'static str {

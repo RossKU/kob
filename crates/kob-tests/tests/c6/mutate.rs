@@ -769,13 +769,7 @@ fn add_stray(m: &mut MTx, r: &mut StdRng) -> Option<String> {
             let mut w = witnesses.clone();
             w.push(wi as u8);
             (
-                SigPlan::KronToken {
-                    template: *template,
-                    state: s.clone(),
-                    next_states: next_states.clone(),
-                    witnesses: w,
-                    signer: None,
-                },
+                SigPlan::KronToken { template: *template, state: s.clone(), next_states: next_states.clone(), witnesses: w },
                 TokenState::Kron(s),
             )
         }

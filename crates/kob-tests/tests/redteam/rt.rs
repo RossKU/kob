@@ -1088,9 +1088,8 @@ pub fn add_token_input(m: &mut Mtx, tag: u8, program: TemplateId, token: [u8; 32
                     *witnesses = wit.clone();
                 }
             }
-            let signer = (k.id_type == kob_protocol::family::KRON_TYPE_PUBKEY).then_some(k.owner);
-            let plan = SigPlan::KronToken { template: program, state: k, next_states: next, witnesses: wit, signer };
-            m.push_input(inp, plan, if signer.is_some() { SigSrc::Fresh } else { SigSrc::None });
+            let plan = SigPlan::KronToken { template: program, state: k, next_states: next, witnesses: wit };
+            m.push_input(inp, plan, SigSrc::None);
         }
     }
     m.tx.inputs.len() - 1

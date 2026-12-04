@@ -7,8 +7,7 @@ programs the tests run against.
 
 - **KOB order contracts.** `orders/*.sil` holds 9 templates (protocol v3). Their KRON-family twins are in `orders/kron/*.sil`
   (6 templates).
-  - The exact templates of each network are in `deploy/<network>/deployment.json`.
-  - The testnet-10 record adds the six `*KronD0` builds of `orders/kron/`.
+  - The exact templates of each network are in `deploy/<network>/deployment.json` (both list the same kinds).
 - **Token programs KOB issues.** They are upstream code, not KOB's.
   - By default KOB issues the published public-mint app (`third-party/kcc20-reference/KCC20.public-mint.sil`, registry
     `kcc20-ref-public-mint`).
@@ -36,7 +35,6 @@ programs the tests run against.
 | `orders/KobCondPair.sil` | Pair conditional, and the exit of `KobIfdPair` (KOB code) |
 | `orders/KobIfdPair.sil` | Pair if-done entry (KOB code) |
 | `orders/kron/Kob*Kron.sil` | KRON-46 twins of every KAS-quoted kind (KOB code) |
-| `orders/kron/delivery0/*.ctor.json` | Constructor arguments of the `*KronD0` builds (delivery id_type 0) |
 | `kcc20/KCC20Ref.sil` | The standalone KCC-20 reference, 3/3, issued with `--program 3x3` (not KOB code) |
 | `prototypes/kcc20/variants/KCC20Ref_*.sil` | Prototype: the reference token with other slot limits (not deployed) |
 | `prototypes/kcc20/p2/KCC20P2.sil`, `KCC20Batch.sil` | Prototype: proposal P2 (not deployed) |
@@ -46,7 +44,6 @@ programs the tests run against.
 | `third-party/kcc20-reference/` | The KCC-20 reference, its public-mint build and issuers (third-party, ISC) |
 | `third-party/kasparocket/` | The KaspaRocket launchpad token program (third-party, observed on chain) |
 | `third-party/kforge-kcc20/` | The KForge launchpad's 6 / 6 KCC-20 build (third-party, observed on chain) |
-| `third-party/kforge/` | KForge's KRON-codec token program `KForgeToken1785` (third-party, testnet-10) |
 | `third-party/kusdt/` | kUSDT, a federated-bridge token of `KCC20PublicMint` (third-party, testnet-10) |
 | `*.ctor.json` | Constructor arguments used to compile the artifact next to each source |
 | `artifacts/*.json` | `silverc` output, committed and checked for reproducibility (see *Artifacts*) |
@@ -102,12 +99,6 @@ programs the tests run against.
   - The pair orders have no twins. `orders/KobPair.sil`, `KobCondPair.sil` and `KobIfdPair.sil` serve KRON tokens as A, as B or
     both.
   - See `orders/kron/README.md`.
-- **`orders/kron/delivery0/*.ctor.json`.** Constructor arguments of the delivery id_type 0 builds of the KRON kinds (`KobAskKronD0`
-  to `KobIfdAskKronD0`).
-  - They build the `orders/kron/Kob*Kron.sil` sources with the build parameter `TYPE_DELIVERY = 0x00`, see `VARIANTS` in
-    `scripts/build-contracts.sh`.
-  - They are for KRON programs whose holders are id_type 0 (KForge, testnet-10).
-  - See `orders/kron/README.md`.
 
 ### Token programs
 
@@ -146,8 +137,6 @@ programs the tests run against.
   (`THIRD_PARTY`) compiles them into `artifacts/KaspaRocketToken11458.json`. Provenance and review are in `UPSTREAM.md`.
 - **`third-party/kforge-kcc20/`.** `KCC20.public-mint.6x6.sil` and its constructor file, compiled the same way into
   `artifacts/KForgeToken7214.json`. Provenance and review are in `UPSTREAM.md`.
-- **`third-party/kforge/`.** `program.bin`, the KForge token program observed on testnet-10 (`KForgeToken1785`, pending review).
-  Provenance is in `UPSTREAM.md`.
 
 ### Argent (`argent/`)
 
@@ -197,7 +186,6 @@ KOB deploys nothing else.
 | `KobPair`, `KobCondPair`, `KobIfdPair` | Live: mainnet, testnet-10 | `orders/` |
 | `KobAskKron`, `KobBidKron`, `KobCondAskKron` | Live: mainnet, testnet-10 | `orders/kron/` |
 | `KobCondBidKron`, `KobIfdAskKron`, `KobIfdBidKron` | Live: mainnet, testnet-10 | `orders/kron/` |
-| The six `Kob*KronD0` builds | Live: testnet-10 only | `orders/kron/`, `orders/kron/delivery0/` |
 | `KCC20PublicMint` | Live: KOB's default issuance (upstream build, third-party) | `third-party/kcc20-reference/` |
 | `KCC20Ref` | Live: issued with `--program 3x3` (upstream reference, not KOB code) | `kcc20/` |
 | `KaspaRocketToken11458` | Third-party: traded on mainnet, testnet-10 | `third-party/kasparocket/` |
@@ -216,7 +204,6 @@ as build constants inlined in it, that is the template hash and the prefix and s
 | `KobCondAsk`, `KobCondBid` | evidence: `KobAsk` and `KobBid` of their family |
 | `KobIfdBid` | evidence `KobBid`; exit `KobCondAsk` |
 | `KobIfdAsk` | evidence `KobAsk`; exit `KobCondBid` |
-| `Kob*KronD0` (delivery id_type 0 builds) | the same as their `Kob*Kron` kind, of the `*KronD0` build (`orders/kron/delivery0/`) |
 | `KobPair` | none (it reads only its own custody and the program of the token it buys, both named by its state) |
 | `KobCondPair` | evidence: `KobAsk`, `KobAskKron`, `KobBid`, `KobBidKron` (the KAS-book legs of A and B, by each token's family) and `KobPair` (pair-order evidence) |
 | `KobIfdPair` | exit `KobCondPair`; evidence as `KobCondPair` (`KobAsk`, `KobAskKron`, `KobBid`, `KobBidKron`, `KobPair`) |

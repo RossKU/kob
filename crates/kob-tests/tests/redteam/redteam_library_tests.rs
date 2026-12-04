@@ -71,7 +71,6 @@ program_test!(library_kforge7214, TemplateId::KForgeToken7214);
 program_test!(library_kaspa_rocket, TemplateId::KaspaRocketToken11458);
 program_test!(library_kron2433, TemplateId::KronToken2433);
 program_test!(library_kron2732, TemplateId::KronToken2732);
-program_test!(library_kforge1785, TemplateId::KForgeToken1785);
 
 macro_rules! pair_test {
     ($name:ident, $i:expr) => {

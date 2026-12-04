@@ -23,7 +23,7 @@
     "escrow": {
       "type": "object",
       "additionalProperties": false,
-      "description": "kcc20: owner_scheme 4 and borrow_scheme 0. kron: id_type 2, is_minter 0, delivery_id_type 3 or 0.",
+      "description": "kcc20: owner_scheme 4 and borrow_scheme 0. kron: id_type 2, is_minter 0, delivery_id_type 3.",
       "properties": {
         "owner_scheme": { "$ref": "#/$defs/byte" },
         "borrow_scheme": { "$ref": "#/$defs/byte" },

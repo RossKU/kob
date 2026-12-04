@@ -81,7 +81,7 @@ order-contract pair per family; a token of one family can never trade through th
   open state is the 112-byte KCC-20 state, and `template_hash` is the handle's (what every order pins)
 - `max_token_inputs`, `max_token_outputs`: slot limits of the program (kcc20 reference 3/3, the 8/8 prototype 8/8, KRON 4/5)
 - `escrow`: owner types the order contracts use. kcc20: `owner_scheme` 4 (covenant id) and `borrow_scheme` 0. kron: `id_type` 2,
-  `is_minter` 0 and `delivery_id_type` 3 (address presence, KRON-wallet compatible; 0 = pubkey is the alternative)
+  `is_minter` 0 and `delivery_id_type` 3 (address presence, KRON-wallet compatible)
 - `review_status`: `pending-review` | `reviewed` (`reviewed` = this build supports trading the program; its review record is an
   engineering note); `source`: path of the pinned artifact/bytes, upstream provenance
 

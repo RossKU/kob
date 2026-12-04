@@ -34,9 +34,7 @@ const toHex = (b) => Buffer.from(b).toString('hex');
 // three pair templates that serve both (KobPair, KobCondPair, KobIfdPair) and the KCC-20 curve
 // (KobCurveAsk).
 const KINDS = ['KobAsk', 'KobBid', 'KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk'];
-// A test network also gets the delivery id_type 0 builds of the KRON kinds (`*KronD0`, for token
-// programs whose holders are id_type 0: KForge on testnet-10). The mainnet record does not list
-// them (kob_protocol::artifacts::deployed_order_kinds).
+// Every network's record lists the same kinds (kob_protocol::artifacts::deployed_order_kinds).
 const names = [
   ...KINDS,
   'KobPair',
@@ -44,7 +42,6 @@ const names = [
   'KobIfdPair',
   'KobCurveAsk',
   ...KINDS.map((k) => `${k}Kron`),
-  ...(network === 'mainnet' ? [] : KINDS.map((k) => `${k}KronD0`)),
 ];
 const templateOf = (name, file) => {
   if (!fs.existsSync(file)) die(`${file} is missing`);

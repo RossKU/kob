@@ -13,7 +13,7 @@
 // hand. Each reader source gets one function per evidence layout it reads (`spanAsk`, `spanBid`, `spanPair`,
 // `spanAskKron`, `spanBidKron`) and, when it reads more than one, `spanBook` (the KAS-book layouts) and `spanAny`
 // (all of them), which pick the layout by the span's length (each layout has its own). The functions sit between
-// the markers below. A D0 build shares its source and must share its evidence's layout (checked here).
+// the markers below.
 //
 //   node scripts/gen-span-check.mjs          rewrite the generated blocks from contracts/artifacts
 //   node scripts/gen-span-check.mjs --check  exit 1 if a block differs from what the artifacts give
@@ -28,13 +28,13 @@ const check = process.argv.includes('--check');
 const BEGIN = '    // BEGIN GENERATED span check (scripts/gen-span-check.mjs): do not edit';
 const END = '    // END GENERATED span check';
 
-// The evidence layouts: function name, artifact, and the builds that must share it.
+// The evidence layouts: function name and artifact.
 const LAYOUTS = {
-  spanAsk: { art: 'KobAsk', same: [] },
-  spanBid: { art: 'KobBid', same: [] },
-  spanPair: { art: 'KobPair', same: [] },
-  spanAskKron: { art: 'KobAskKron', same: ['KobAskKronD0'] },
-  spanBidKron: { art: 'KobBidKron', same: ['KobBidKronD0'] },
+  spanAsk: { art: 'KobAsk' },
+  spanBid: { art: 'KobBid' },
+  spanPair: { art: 'KobPair' },
+  spanAskKron: { art: 'KobAskKron' },
+  spanBidKron: { art: 'KobBidKron' },
 };
 // The reader sources and the evidence layouts they read (book: the KAS-book layouts of `spanBook`).
 const KCC = { book: ['spanAsk', 'spanBid'], pair: [] };
@@ -90,14 +90,8 @@ function layout(name) {
 const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 function fn(name) {
-  const { art, same } = LAYOUTS[name];
+  const { art } = LAYOUTS[name];
   const { len, hs } = layout(art);
-  for (const s of same) {
-    const o = layout(s);
-    if (o.len !== len || JSON.stringify(o.hs.map(([i, h]) => [i, hex(h)])) !== JSON.stringify(hs.map(([i, h]) => [i, hex(h)]))) {
-      throw new Error(`${s}: its state layout is not ${art}'s`);
-    }
-  }
   const slices = hs.map(([o, h]) => `o.slice(${o}, ${o + h.length})`);
   const lines = [];
   for (let k = 0; k < slices.length; k += 4) lines.push(slices.slice(k, k + 4).join(' + '));

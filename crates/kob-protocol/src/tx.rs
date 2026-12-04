@@ -196,9 +196,7 @@ pub enum Arg {
 ///
 /// In KRON, `CovenantId` (`id_type` 2) and `P2pk` of an `id_type` 3 state (address presence) name
 /// another input of the transaction, resolved when the transaction is sealed. That is the input
-/// carrying the owner covenant id, or a P2PK input of the owner key. `P2pk` of an `id_type` 0 state
-/// carries a SIGHASH_ALL Schnorr signature by the key in the input's signature column. Such states
-/// belong to a program whose holders are id_type 0, e.g. KForge.
+/// carrying the owner covenant id, or a P2PK input of the owner key.
 ///
 /// `Borrow` is the KCC-20 borrow path of an amount-threshold receive UTXO (borrow scheme 0x01): the
 /// leader's witness is the path byte 0x01 alone and nobody signs. The token program then requires
@@ -249,9 +247,7 @@ pub enum SigPlan {
     /// token (`witnesses`, in input order), each the index of the input that authorises it.
     ///
     /// An input of `id_type` 2 or 3 needs no signature of its own, since address presence is a P2PK
-    /// input of the owner elsewhere in the transaction. An `id_type` 0 input, a token-level
-    /// signature, carries the SIGHASH_ALL signature of `signer`, its owner, in the signature
-    /// column. Its witness byte names the input itself.
+    /// input of the owner elsewhere in the transaction.
     #[serde(rename_all = "camelCase")]
     KronToken {
         template: TemplateId,
@@ -259,8 +255,6 @@ pub enum SigPlan {
         next_states: Vec<KronState>,
         #[serde(with = "crate::json::field")]
         witnesses: Vec<u8>,
-        #[serde(with = "crate::json::field", default, skip_serializing_if = "Option::is_none")]
-        signer: Option<[u8; 32]>,
     },
     /// The coin of a creator lock (`crate::creator_lock`): `push(sig65) push(script)`, a
     /// SIGHASH_ALL signature of `key`; the transaction's lock time is at least `until`.
@@ -328,7 +322,7 @@ impl SigPlan {
                 Witness::P2pk(k) => Some(*k),
                 Witness::CovenantId | Witness::Borrow | Witness::P2sh(_) => None,
             },
-            SigPlan::KronToken { signer, .. } => *signer,
+            SigPlan::KronToken { .. } => None,
             SigPlan::RetiredCancel { maker, .. } => Some(*maker),
             SigPlan::CreatorLock { key, .. } => Some(*key),
             SigPlan::CreatorLockAuto { .. } => None,
@@ -443,12 +437,8 @@ impl SigPlan {
                 };
                 entry_sigscript(tpl, &state.redeem_with(tpl), "transfer_delegator", &[ArtifactValue::Bytes(w)]).map_err(Error::Invalid)
             }
-            SigPlan::KronToken { template: t, state, next_states, witnesses, signer } => {
-                let sigs = match signer {
-                    Some(_) => need("kron id_type 0 token")?,
-                    None => &[][..],
-                };
-                Ok(kron_columns_sigscript(&state.redeem_with(token_template(*t)), next_states, sigs, witnesses, &t.witness_trailing()))
+            SigPlan::KronToken { template: t, state, next_states, witnesses } => {
+                Ok(kron_columns_sigscript(&state.redeem_with(token_template(*t)), next_states, &[], witnesses, &t.witness_trailing()))
             }
             SigPlan::Router { actor, state, entry, args } => {
                 let a = router_actor(actor)?;
@@ -1430,15 +1420,15 @@ impl Draft {
 
     /// Index of the input that authorises the KRON token input `own` with owner witness `w`.
     ///
-    /// It is the input carrying the owner covenant id, or a P2PK input of the owner key. For an
-    /// `id_type` 0 state it is the token input itself, whose signature column carries the owner's
-    /// signature.
-    fn kron_witness_index(&self, own: usize, state: &KronState, w: &Witness) -> Result<u8> {
+    /// It is the input carrying the owner covenant id, or a P2PK input of the owner key.
+    fn kron_witness_index(&self, state: &KronState, w: &Witness) -> Result<u8> {
+        if state.id_type == crate::family::KRON_TYPE_PUBKEY {
+            return invalid("a KRON token input of id_type 0 (a token-level signature) is not supported");
+        }
         let found = match w {
             Witness::CovenantId => {
                 self.inputs.iter().position(|i| matches!(i.plan, DPlan::Plain(_)) && i.utxo.covenant_id == Some(state.owner))
             }
-            Witness::P2pk(_) if state.id_type == crate::family::KRON_TYPE_PUBKEY => Some(own),
             Witness::P2pk(k) => {
                 self.inputs.iter().position(|i| matches!(&i.plan, DPlan::Plain(SigPlan::P2pk { pubkey }) if pubkey == k))
             }
@@ -1486,7 +1476,7 @@ impl Draft {
                         SigPlan::TokenDelegator { template: *template, state: state.clone(), witness: witness.clone() }
                     }
                 }
-                DPlan::Token { cov, template, state: TokenState::Kron(state), witness } => {
+                DPlan::Token { cov, template, state: TokenState::Kron(state), .. } => {
                     let next: Vec<KronState> = self
                         .outputs
                         .iter()
@@ -1497,32 +1487,14 @@ impl Draft {
                         .collect();
                     // One witness byte per token input of this token, in input order.
                     let mut witnesses = vec![];
-                    let mut signed = 0;
-                    for (k, j) in self.inputs.iter().enumerate() {
+                    for j in &self.inputs {
                         if let DPlan::Token { cov: c, state: TokenState::Kron(st), witness, .. } = &j.plan {
                             if c == cov {
-                                witnesses.push(self.kron_witness_index(k, st, witness)?);
-                                signed += usize::from(st.id_type == crate::family::KRON_TYPE_PUBKEY);
+                                witnesses.push(self.kron_witness_index(st, witness)?);
                             }
                         }
                     }
-                    // An id_type 0 input reads its signature from the signature column. How a
-                    // program indexes that column with several such inputs is not established, so
-                    // an id_type 0 input is its token's only input.
-                    if signed > 0 && witnesses.len() > 1 {
-                        return invalid(
-                            "a KRON token input of id_type 0 (a token-level signature) must be the only input of its token in the \
-                             transaction",
-                        );
-                    }
-                    let signer = match (state.id_type, witness) {
-                        (crate::family::KRON_TYPE_PUBKEY, Witness::P2pk(k)) if *k == state.owner => Some(*k),
-                        (crate::family::KRON_TYPE_PUBKEY, _) => {
-                            return invalid("a KRON token input of id_type 0 is authorised by its owner's signature only")
-                        }
-                        _ => None,
-                    };
-                    SigPlan::KronToken { template: *template, state: state.clone(), next_states: next, witnesses, signer }
+                    SigPlan::KronToken { template: *template, state: state.clone(), next_states: next, witnesses }
                 }
             });
         }
@@ -1617,17 +1589,16 @@ impl Draft {
                 SigPlan::TokenDelegator { template, witness, .. } => {
                     format!("{}.delegator.{}.i{}.o{}", template.name(), witness_tag(witness), counts.0, counts.1)
                 }
-                SigPlan::KronToken { template, signer, .. } => {
+                SigPlan::KronToken { template, .. } => {
                     let DPlan::Token { witness, .. } = &inp.plan else { unreachable!("KRON plans come from token inputs") };
                     format!(
                         "{}.token.{}.i{}.o{}",
                         template.name(),
-                        match (witness, signer) {
-                            (Witness::CovenantId, _) => "covid",
-                            (Witness::P2pk(_), Some(_)) => "sig",
-                            (Witness::P2pk(_), None) => "addr",
-                            (Witness::Borrow, _) => "borrow",
-                            (Witness::P2sh(_), _) => "p2sh",
+                        match witness {
+                            Witness::CovenantId => "covid",
+                            Witness::P2pk(_) => "addr",
+                            Witness::Borrow => "borrow",
+                            Witness::P2sh(_) => "p2sh",
                         },
                         counts.0,
                         counts.1

@@ -38,13 +38,11 @@ fn sign(built: &BuiltTx) -> SignedTx {
     finalize(built, &sign_locally(built, &keys()).unwrap(), FinalizeOptions::default()).unwrap()
 }
 
-/// The program an order of the retired kind is tested on: the pair kinds on the 8/8 reference (A and B), the delivery-0 KRON
-/// builds on KForge (holders id_type 0), the other KRON kinds on KRON 2433, the KCC-20 kinds on the 8/8 reference.
+/// The program an order of the retired kind is tested on: the pair kinds on the 8/8 reference (A and B), the KRON kinds on
+/// KRON 2433, the KCC-20 kinds on the 8/8 reference.
 fn program_of(kind: TemplateId) -> TemplateId {
     if kind.is_pair() {
         TemplateId::Kcc20Ref8x8
-    } else if kind.is_delivery0() {
-        TemplateId::KForgeToken1785
     } else if kind.family() == kob_protocol::Family::Kron {
         TemplateId::KronToken2433
     } else {
@@ -163,7 +161,7 @@ fn maker_units(built: &BuiltTx) -> i64 {
 #[test]
 fn every_retired_template_is_cancelled_by_its_maker_in_the_engine() {
     let maker_spk = format!("0000{}", to_hex(kob_protocol::script::p2pk_spk(&pk(MAKER_A)).script()));
-    assert_eq!(retired().len(), 71);
+    assert_eq!(retired().len(), 51);
     for r in retired() {
         let p = program_of(r.kind);
         let (state, value) = order_of(r.kind, p);

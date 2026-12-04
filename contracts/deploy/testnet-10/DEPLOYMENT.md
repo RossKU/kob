@@ -32,12 +32,6 @@ every network.
 | KobCondBidKron | `8372d719d6fa615a895cc4b3776190f29d9195e71268cf748588836834f85083` | 1 / 3670 |
 | KobIfdBidKron | `a554ed23bb039cac42cb5863da49b80b5048e74d85087552210c8200984739a0` | 1 / 3377 |
 | KobIfdAskKron | `8aef6f8b9dc89e41e1699bcffac7712d957a9e1d38ea4d36326df71cf265bbd5` | 1 / 4498 |
-| KobAskKronD0 | `695a79e1084c24786b72dceeaceead79f26c8cb98f838ebe4d0805b896a6ce8a` | 1 / 1286 |
-| KobBidKronD0 | `c1d30eec3884f9c42839c4e0821db14d810727d595ab6bc384ac148288e2bc95` | 1 / 1280 |
-| KobCondAskKronD0 | `109dcb22b1b777617a301d13c0a072ccebce2274184de025bc1b57815036f451` | 1 / 3785 |
-| KobCondBidKronD0 | `0af51d8cf7b63a5d5a1aa64fd8f6798d2dace4a2fdc28d7a83e52144ea1dbc4d` | 1 / 3670 |
-| KobIfdBidKronD0 | `50d90f6d6a199a6e37e927eaac4d33c470d06e0ee5b926c23f050ec067910afe` | 1 / 3377 |
-| KobIfdAskKronD0 | `0709fdf6c6e4b9a2191dc2b7fb7cd466c63a8b036edd75c14f543f5b617d3dfe` | 1 / 4498 |
 
 Lock templates: every automatic creator lock template (`KobLockAuto`) a build ever issued. A lock lasts up to 10 years,
 so this list only grows, and every build reads and releases each one (docs/spec/template-retirement.md, "Lock templates").

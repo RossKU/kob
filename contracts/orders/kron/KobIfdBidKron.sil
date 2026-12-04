@@ -92,8 +92,6 @@ contract KobIfdBidKron(
     byte constant TYPE_COVID = 0x02;
     // This contract has no TYPE_DELIVERY. It delivers tokens only into the
     // exit's custody, id_type 2 with is_minter 0 as the 0x0100 push below.
-    // So its KobIfdBidKronD0 build in scripts/build-contracts.sh differs only
-    // in its template chain.
     byte constant SIGHASH_ALL = 0x01;
     // MAX_IDLE is 90 days of DAA. BID_STATE_LEN is the length of the
     // KobBidKron state, and EXIT_STATE_LEN that of the KobCondAskKron state

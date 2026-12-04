@@ -535,57 +535,29 @@ pub trait OrderState: StateCodec {
     fn from_redeem(redeem: &[u8]) -> Result<Self, StateError> {
         Self::from_redeem_for(Family::Kcc20, redeem)
     }
-    /// Default build of this kind in `fam`.
-    ///
-    /// The build of an instance is [`OrderState::template_of`].
+    /// The template of this kind in `fam`.
     fn template_for(fam: Family) -> TemplateId {
         Self::TEMPLATE.in_family(fam)
     }
-    /// The build of this instance in `fam`.
-    ///
-    /// It is the build whose maker deliveries carry the holder owner of the token program the state
-    /// pins (`tokenTplHash`). A KRON program with id_type 0 holders takes the `*KronD0` build, see
-    /// [`TemplateId::for_token_hash`].
-    fn template_of(&self, fam: Family) -> TemplateId {
-        match self.to_values().get("tokenTplHash") {
-            Some(ArtifactValue::Bytes(b)) => match <[u8; 32]>::try_from(b.as_slice()) {
-                Ok(h) => Self::TEMPLATE.for_token_hash(fam, &h),
-                Err(_) => Self::template_for(fam),
-            },
-            _ => Self::template_for(fam),
-        }
-    }
-    /// Encoded state span under the default template of `fam`.
-    ///
-    /// Every build of a kind has the same state layout.
+    /// Encoded state span under the template of `fam`.
     fn encode_for(&self, fam: Family) -> Vec<u8> {
         self.encode_as(Self::template_for(fam))
     }
     /// Redeem script of this instance under its template in `fam`.
     fn redeem_for(&self, fam: Family) -> Vec<u8> {
-        let id = self.template_of(fam);
+        let id = Self::template_for(fam);
         template(id).redeem(&self.encode_as(id))
     }
     /// P2SH script public key of this instance under its template in `fam`.
     fn spk_for(&self, fam: Family) -> ScriptPublicKey {
-        let id = self.template_of(fam);
+        let id = Self::template_for(fam);
         template(id).spk(&self.encode_as(id))
     }
     /// Decodes an instance from its redeem script under its template in `fam`.
-    ///
-    /// Either build of a KRON kind is accepted, but it must be the build of the token program the
-    /// state pins.
     fn from_redeem_for(fam: Family, redeem: &[u8]) -> Result<Self, StateError> {
-        for id in [Self::template_for(fam), Self::template_for(fam).delivery0()] {
-            if let Some(st) = template(id).state_of(redeem) {
-                let state = Self::decode_as(id, st)?;
-                if state.template_of(fam) != id {
-                    return Err(StateError::NotInstance(Self::NAME));
-                }
-                return Ok(state);
-            }
-        }
-        Err(StateError::NotInstance(Self::NAME))
+        let id = Self::template_for(fam);
+        let st = template(id).state_of(redeem).ok_or(StateError::NotInstance(Self::NAME))?;
+        Self::decode_as(id, st)
     }
 }
 
@@ -1028,13 +1000,6 @@ impl KronState {
     pub fn addr(amount: i64, owner: [u8; 32]) -> Self {
         KronState { owner, id_type: KRON_TYPE_ADDR, amount, is_minter: 0 }
     }
-    /// Token state owned by a key that signs for it (`id_type` 0, a token-level signature).
-    ///
-    /// These are the holders of a program that refuses address presence (KForge), and what the
-    /// `*KronD0` order builds deliver to makers.
-    pub fn pubkey(amount: i64, owner: [u8; 32]) -> Self {
-        KronState { owner, id_type: crate::family::KRON_TYPE_PUBKEY, amount, is_minter: 0 }
-    }
     /// Token state held in custody by a covenant (a KOB order, `id_type` 2).
     pub fn custody(amount: i64, covenant_id: [u8; 32]) -> Self {
         KronState { owner: covenant_id, id_type: KRON_TYPE_COVID, amount, is_minter: 0 }
@@ -1256,9 +1221,8 @@ impl TokenState {
     }
     /// Token state owned by `owner` as a key, with the holder owner of `of`.
     ///
-    /// For a token program the holder owner is its profile's `owners.holder`, e.g. KRON id_type 0
-    /// for KForge. For a family it is the default, KCC-20 scheme 0 or KRON id_type 3. KRON ignores
-    /// `ext`.
+    /// For a token program the holder owner is its profile's `owners.holder`. For a family it is
+    /// the default, KCC-20 scheme 0 or KRON id_type 3. KRON ignores `ext`.
     pub fn user(of: impl Into<HolderOf>, amount: i64, owner: [u8; 32], ext: [u8; 32]) -> Self {
         let of = of.into();
         match of.family() {
@@ -2323,19 +2287,7 @@ pub enum AnyState {
 
 impl AnyState {
     /// The order template of this instance.
-    ///
-    /// A KRON kind's build follows from the token program the state pins. A program whose holders
-    /// are id_type 0 takes the `*KronD0` build, whose maker deliveries are id_type 0. Any other
-    /// program takes the default build, see [`TemplateId::for_token_hash`].
     pub fn template_id(&self) -> TemplateId {
-        let kind = self.kind();
-        match self.token_tpl_hash() {
-            Some(h) if kind.family() == Family::Kron && !kind.is_pair() => kind.for_token_hash(Family::Kron, &h),
-            _ => kind,
-        }
-    }
-    /// The order kind of the variant (a KRON kind: its default build).
-    fn kind(&self) -> TemplateId {
         match self {
             AnyState::KobAsk(_) => TemplateId::KobAsk,
             AnyState::KobBid(_) => TemplateId::KobBid,
@@ -2605,8 +2557,7 @@ impl AnyState {
     ///
     /// The span's length selects the layout (bid-delivery-spec §2, [`layout_of_len`]): a legacy
     /// span (an order placed before the delivery block) reads with every delivery field zero. The
-    /// state must pass [`AnyState::validate_layout`] for that layout, and `id` must be the build of
-    /// the token program the state pins.
+    /// state must pass [`AnyState::validate_layout`] for that layout.
     pub fn decode(id: TemplateId, bytes: &[u8]) -> Result<AnyState, StateError> {
         Self::decode_layout(id, bytes).map(|(s, _)| s)
     }
@@ -2629,12 +2580,6 @@ impl AnyState {
             TemplateId::KobCondBidKron => AnyState::KobCondBidKron(CondBidState::decode_as(id, bytes)?),
             TemplateId::KobIfdBidKron => AnyState::KobIfdBidKron(IfdBidState::decode_as(id, bytes)?),
             TemplateId::KobIfdAskKron => AnyState::KobIfdAskKron(IfdAskState::decode_as(id, bytes)?),
-            TemplateId::KobAskKronD0 => AnyState::KobAskKron(AskState::decode_as(id, bytes)?),
-            TemplateId::KobBidKronD0 => AnyState::KobBidKron(BidState::decode_as(id, bytes)?),
-            TemplateId::KobCondAskKronD0 => AnyState::KobCondAskKron(CondAskState::decode_as(id, bytes)?),
-            TemplateId::KobCondBidKronD0 => AnyState::KobCondBidKron(CondBidState::decode_as(id, bytes)?),
-            TemplateId::KobIfdBidKronD0 => AnyState::KobIfdBidKron(IfdBidState::decode_as(id, bytes)?),
-            TemplateId::KobIfdAskKronD0 => AnyState::KobIfdAskKron(IfdAskState::decode_as(id, bytes)?),
             TemplateId::KobPair => AnyState::KobPair(PairState::decode_as(id, bytes)?),
             TemplateId::KobCondPair => AnyState::KobCondPair(CondPairState::decode_as(id, bytes)?),
             TemplateId::KobIfdPair => AnyState::KobIfdPair(IfdPairState::decode_as(id, bytes)?),
@@ -2643,33 +2588,7 @@ impl AnyState {
         // the typed decoders accepted the span, so its length is one of the kind's layouts
         let layout = layout_of_len(id, bytes.len()).expect("a decoded span has a layout");
         state.validate_layout(layout)?;
-        // The build of a KRON kind is the token program's, and both builds have the same state
-        // span. An instance of one build whose state pins a program of the other is not an order
-        // KOB recognises, because it would be a delivery the maker could not spend.
-        if state.template_id() != id {
-            return Err(StateError::Codec(
-                "AnyState",
-                format!(
-                    "{}: the state's token program takes the {} build (maker deliveries of the program's holder owner)",
-                    id.name(),
-                    state.template_id().name()
-                ),
-            ));
-        }
         Ok((state, layout))
-    }
-    /// [`AnyState::decode`] of a state named by its kind, whatever the build.
-    ///
-    /// A `KOB1` record names the kind by family and kind code. The template is then
-    /// [`AnyState::template_id`], the build of the token program the state pins.
-    pub fn decode_kind(kind: TemplateId, bytes: &[u8]) -> Result<AnyState, StateError> {
-        match AnyState::decode(kind, bytes) {
-            Ok(s) => Ok(s),
-            Err(e) => match kind.delivery0() {
-                d0 if d0 != kind => AnyState::decode(d0, bytes).map_err(|_| e),
-                _ => Err(e),
-            },
-        }
     }
     /// Redeem script of this instance under its template.
     pub fn redeem(&self) -> Vec<u8> {
@@ -3142,7 +3061,7 @@ pub fn mutable_windows(id: TemplateId) -> &'static [(&'static str, usize, usize)
 /// the existing windows do not move). A kind without a delivery block has one layout.
 pub fn mutable_windows_in(id: TemplateId, layout: StateLayout) -> &'static [(&'static str, usize, usize)] {
     let delivery = layout == StateLayout::Delivery;
-    match id.canonical() {
+    match id {
         TemplateId::KobAsk | TemplateId::KobAskKron => &[("amountLeft", 236, 244)],
         // tokenCovId is written once, by the first fill of an unbound curve
         TemplateId::KobCurveAsk => &[("tokenCovId", 35, 67), ("amountLeft", 173, 181)],
@@ -3171,7 +3090,7 @@ pub fn mutable_windows_in(id: TemplateId, layout: StateLayout) -> &'static [(&'s
 
 // Bytecode windows of the repeat fields an if-done entry writes into its exits (immutable).
 pub fn repeat_window(id: TemplateId) -> Option<(usize, usize)> {
-    match id.canonical() {
+    match id {
         TemplateId::KobCondAsk | TemplateId::KobCondAskKron => Some((280, 331)),
         TemplateId::KobCondBid => Some((322, 382)),
         TemplateId::KobCondBidKron => Some((289, 349)),

@@ -334,6 +334,40 @@ fn an_order_under_a_template_this_build_does_not_pin_is_in_no_read() {
     assert!(would_list > 0, "the stores have unpinned orders the book's other conditions admit");
 }
 
+/// A store indexed by a build that carried an order kind this build does not have: its rows keep the kind's name (here a
+/// `*KronD0` build of a KRON kind) and its template hash, which this build neither pins nor lists as cancel-only. Every read
+/// opens such a row without error and leaves it out: the single-order view answers none, no list or book shows it.
+#[test]
+fn an_order_of_a_kind_this_build_does_not_have_is_in_no_read() {
+    const D0_ASK: &str = "695a79e1084c24786b72dceeaceead79f26c8cb98f838ebe4d0805b896a6ce8a";
+    let conn = store(7, 200);
+    let ctx = ctx();
+    let d0 = intern(&conn, &hex::decode(D0_ASK).unwrap()).unwrap();
+    let moved = conn
+        .execute("UPDATE orders SET contract = 'KobAskKronD0', template_id = ?1 WHERE contract = 'KobAskKron'", params![d0])
+        .unwrap();
+    assert!(moved > 0);
+    let covs: Vec<Vec<u8>> = conn
+        .prepare("SELECT covenant_id FROM orders WHERE contract = 'KobAskKronD0'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    for cov in &covs {
+        assert!(order(&conn, &ctx, &Hash32(cov.clone().try_into().unwrap())).unwrap().is_none(), "{}", hex::encode(cov));
+    }
+    let listed = orders(&conn, &ctx, &OrderFilter::default(), 10_000, None).unwrap().items;
+    assert!(listed.iter().all(|o| !covs.iter().any(|c| hex::encode(c) == o.covenant_id)));
+    for token in [1u8, 2, 3] {
+        let b = book(&conn, &ctx, &Hash32(tok(token).try_into().unwrap()), 1_000, false).unwrap();
+        for side in [&b.asks, &b.bids] {
+            let BookSide::Orders(v) = side else { unreachable!() };
+            assert!(v.iter().all(|o| !covs.iter().any(|c| hex::encode(c) == o.covenant_id)));
+        }
+    }
+}
+
 /// Rows of `sql` with every column as a value.
 fn rows(conn: &Connection, sql: &str, args: &[SqlValue]) -> Vec<Vec<SqlValue>> {
     let mut st = conn.prepare(sql).unwrap();

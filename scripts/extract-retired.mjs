@@ -23,11 +23,11 @@ const GENERATIONS = [
   // Retired by acf39cf (a terminal bid fill returns the spare KAS to its maker). 59d9ea30 is the
   // last release carrying them.
   ['59d9ea30', ['KobBid', 'KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk', 'KobCondPair', 'KobIfdPair', 'KobBidKron', 'KobCondAskKron',
-    'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron', 'KobBidKronD0', 'KobCondAskKronD0', 'KobCondBidKronD0', 'KobIfdBidKronD0', 'KobIfdAskKronD0']],
-  // Retired by da35841. 60a4d11 is the last commit carrying them (KobBid, KobBidKron and
-  // KobBidKronD0 are the templates above).
+    'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron']],
+  // Retired by da35841. 60a4d11 is the last commit carrying them (KobBid and KobBidKron are the
+  // templates above).
   ['60a4d11', ['KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk', 'KobCondPair', 'KobIfdPair', 'KobCondAskKron', 'KobCondBidKron',
-    'KobIfdBidKron', 'KobIfdAskKron', 'KobCondAskKronD0', 'KobCondBidKronD0', 'KobIfdBidKronD0', 'KobIfdAskKronD0']],
+    'KobIfdBidKron', 'KobIfdAskKron']],
   // Retired by the bid delivery re-pin (docs/design/bid-delivery-spec.md: the delivery block of the
   // buy-side kinds). d12b28e1 is the last commit carrying them. Their state is the legacy layout
   // (no delivery block). The KRON kinds did not change.
@@ -36,14 +36,12 @@ const GENERATIONS = [
   // power). These are the KRON kinds of the TN10 generation 0506de663e7837a3 that changed with
   // KobBidKron. 1652c9ace is the last commit carrying them. Their KCC-20 twins are the delivery row
   // above. The delivery templates of 1652c9ace itself were never deployed.
-  ['1652c9ace', ['KobBidKron', 'KobCondAskKron', 'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron', 'KobBidKronD0', 'KobCondAskKronD0',
-    'KobCondBidKronD0', 'KobIfdBidKronD0', 'KobIfdAskKronD0']],
+  ['1652c9ace', ['KobBidKron', 'KobCondAskKron', 'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron']],
   // Retired by the pre-mainnet re-pin (TPLGEN, 2026-11-25: the native-lane pin, the state-span check, the zero borrow
   // guard, refund amountLeft > 0, the MAX_STOP trail). Every order kind changed. 428653bf3 is the last commit carrying
   // them; their state has the delivery block where the kind has one.
   ['428653bf3', ['KobAsk', 'KobBid', 'KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk', 'KobPair', 'KobCondPair', 'KobIfdPair', 'KobCurveAsk',
-    'KobAskKron', 'KobBidKron', 'KobCondAskKron', 'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron', 'KobAskKronD0', 'KobBidKronD0',
-    'KobCondAskKronD0', 'KobCondBidKronD0', 'KobIfdBidKronD0', 'KobIfdAskKronD0']],
+    'KobAskKron', 'KobBidKron', 'KobCondAskKron', 'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron']],
 ];
 
 let bad = 0;

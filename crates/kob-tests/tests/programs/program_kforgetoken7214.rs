@@ -199,9 +199,6 @@ fn profile_matches_the_embedded_bytes() {
     // KForge declares no decimals; its launches mint 1e9 base units shown as whole tokens (contracts/third-party/kforge-kcc20/UPSTREAM.md)
     let d = p.default_decimals.as_ref().expect("default decimals");
     assert_eq!((d.decimals, d.source.as_str()), (0, "KForge convention"));
-    // the legacy KRON-layout KForge program stays testnet-10 only and pending review
-    let legacy = TemplateId::KForgeToken1785.profile().unwrap();
-    assert_eq!((legacy.review.status, legacy.networks.clone()), (ProgramReview::PendingReview, vec!["testnet-10".to_string()]));
 }
 
 /// `kob registry add-program contracts/artifacts/KForgeToken7214.json --name KForgeToken7214 --slots 6/6

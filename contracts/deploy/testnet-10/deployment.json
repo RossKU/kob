@@ -116,48 +116,6 @@
       "hash": "8aef6f8b9dc89e41e1699bcffac7712d957a9e1d38ea4d36326df71cf265bbd5",
       "prefix_len": 1,
       "suffix_len": 4498
-    },
-    {
-      "name": "KobAskKronD0",
-      "artifact": "contracts/artifacts/KobAskKronD0.json",
-      "hash": "695a79e1084c24786b72dceeaceead79f26c8cb98f838ebe4d0805b896a6ce8a",
-      "prefix_len": 1,
-      "suffix_len": 1286
-    },
-    {
-      "name": "KobBidKronD0",
-      "artifact": "contracts/artifacts/KobBidKronD0.json",
-      "hash": "c1d30eec3884f9c42839c4e0821db14d810727d595ab6bc384ac148288e2bc95",
-      "prefix_len": 1,
-      "suffix_len": 1280
-    },
-    {
-      "name": "KobCondAskKronD0",
-      "artifact": "contracts/artifacts/KobCondAskKronD0.json",
-      "hash": "109dcb22b1b777617a301d13c0a072ccebce2274184de025bc1b57815036f451",
-      "prefix_len": 1,
-      "suffix_len": 3785
-    },
-    {
-      "name": "KobCondBidKronD0",
-      "artifact": "contracts/artifacts/KobCondBidKronD0.json",
-      "hash": "0af51d8cf7b63a5d5a1aa64fd8f6798d2dace4a2fdc28d7a83e52144ea1dbc4d",
-      "prefix_len": 1,
-      "suffix_len": 3670
-    },
-    {
-      "name": "KobIfdBidKronD0",
-      "artifact": "contracts/artifacts/KobIfdBidKronD0.json",
-      "hash": "50d90f6d6a199a6e37e927eaac4d33c470d06e0ee5b926c23f050ec067910afe",
-      "prefix_len": 1,
-      "suffix_len": 3377
-    },
-    {
-      "name": "KobIfdAskKronD0",
-      "artifact": "contracts/artifacts/KobIfdAskKronD0.json",
-      "hash": "0709fdf6c6e4b9a2191dc2b7fb7cd466c63a8b036edd75c14f543f5b617d3dfe",
-      "prefix_len": 1,
-      "suffix_len": 4498
     }
   ],
   "locks": [

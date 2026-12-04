@@ -15,8 +15,8 @@ use std::sync::OnceLock;
 /// Token family byte of the KOB1 placement record for KCC-20 (`Family::code`; KRON is `0x02`).
 pub const FAMILY_KCC20: u8 = 1;
 
-/// The order kinds of both families (KRON: both delivery builds).
-pub const ORDER_KINDS: [TemplateId; 22] = [
+/// The order kinds of both families.
+pub const ORDER_KINDS: [TemplateId; 16] = [
     TemplateId::KobAsk,
     TemplateId::KobBid,
     TemplateId::KobCondAsk,
@@ -29,12 +29,6 @@ pub const ORDER_KINDS: [TemplateId; 22] = [
     TemplateId::KobCondBidKron,
     TemplateId::KobIfdBidKron,
     TemplateId::KobIfdAskKron,
-    TemplateId::KobAskKronD0,
-    TemplateId::KobBidKronD0,
-    TemplateId::KobCondAskKronD0,
-    TemplateId::KobCondBidKronD0,
-    TemplateId::KobIfdBidKronD0,
-    TemplateId::KobIfdAskKronD0,
     TemplateId::KobPair,
     TemplateId::KobCondPair,
     TemplateId::KobIfdPair,
@@ -136,9 +130,9 @@ pub fn curve_levels(c: &kob_protocol::state::CurveAskState) -> Vec<(usize, i64, 
     out
 }
 
-/// The order an if-done entry spawns on each fill (of the entry's family and delivery build).
+/// The order an if-done entry spawns on each fill (of the entry's family).
 pub fn exit_template(id: TemplateId) -> Option<TemplateId> {
-    let same = |k: TemplateId| if id.is_delivery0() { k.in_family(id.family()).delivery0() } else { k.in_family(id.family()) };
+    let same = |k: TemplateId| k.in_family(id.family());
     match id.base() {
         TemplateId::KobIfdBid => Some(same(TemplateId::KobCondAsk)),
         TemplateId::KobIfdAsk => Some(same(TemplateId::KobCondBid)),
@@ -199,24 +193,20 @@ pub fn identify_kron_token(redeem: &[u8]) -> Option<(TemplateId, &[u8])> {
 /// One-byte code of an order template in the record log.
 ///
 /// It is the KOB1 kind code. The high bit (`0x80`) is set for the KRON kinds, which share the codes
-/// of their KCC-20 twins. Bit `0x40` is set for the delivery id_type 0 builds of the KRON kinds
-/// (`*KronD0`). So a code below `0x80` is a KCC-20 kind, and a code without `0x40` is a plain
-/// build.
+/// of their KCC-20 twins. So a code below `0x80` is a KCC-20 kind. Bit `0x40` is reserved: a
+/// record log may carry it for an order kind this build does not have, and such a code names no
+/// template, so its reveal is dropped.
 pub fn wire_code(t: TemplateId) -> u8 {
-    t.kind_code().expect("order template")
-        | if t.family() == Family::Kron { 0x80 } else { 0 }
-        | if t.is_delivery0() { 0x40 } else { 0 }
+    t.kind_code().expect("order template") | if t.family() == Family::Kron { 0x80 } else { 0 }
 }
 
 /// Inverse of [`wire_code`].
 pub fn from_wire_code(code: u8) -> Option<TemplateId> {
-    let family = if code & 0x80 != 0 { Family::Kron } else { Family::Kcc20 };
-    let id = TemplateId::from_kind_code(family, code & 0x3f)?;
-    match code & 0x40 != 0 {
-        false => Some(id),
-        true if family == Family::Kron && id.delivery0() != id => Some(id.delivery0()),
-        true => None,
+    if code & 0x40 != 0 {
+        return None;
     }
+    let family = if code & 0x80 != 0 { Family::Kron } else { Family::Kcc20 };
+    TemplateId::from_kind_code(family, code & 0x3f)
 }
 
 /// The family of a token program template hash, or `None` when it is not a supported program.

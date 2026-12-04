@@ -75,14 +75,12 @@ fn evidence_templates_only_the_fill_starts_with_an_8_byte_push() {
     use kob_protocol::artifacts::{template, TemplateId};
     use silverscript_abi::TypeArtifact;
     // The evidence templates of crates/kob-protocol/src/artifacts.rs (`evidence_refs` and the conditional
-    // kinds' plain-order refs), with the D0 builds the D0 conditional kinds read.
+    // kinds' plain-order refs).
     let evidence = [
         (TemplateId::KobAsk, "settle"),
         (TemplateId::KobAskKron, "settle"),
-        (TemplateId::KobAskKronD0, "settle"),
         (TemplateId::KobBid, "fill"),
         (TemplateId::KobBidKron, "fill"),
-        (TemplateId::KobBidKronD0, "fill"),
         (TemplateId::KobPair, "settle"),
     ];
     let eight = |t: &TypeArtifact| matches!(t, TypeArtifact::Int | TypeArtifact::FixedBytes { len: 8 });

@@ -24,7 +24,8 @@
 //!   ([`crate::router::intent_program`]).
 //! - `genesis`: the genesis rules, which are where mint authority can come from and the companion
 //!   outputs that a genesis group may hold ([`crate::registry::verify_genesis`]).
-//! - `record_code`: the persisted one-byte program code of the executor. It is never reused.
+//! - `record_code`: the persisted one-byte program code of the executor. It is never reused
+//!   ([`RETIRED_RECORD_CODES`] keeps the codes of removed programs).
 //! - `review`: the review status (`reviewed`, `pending-review`, `test-only`) and its basis. It is
 //!   equal to the one of the shipped registry.
 //! - `networks`: the networks the tokens of the program exist on, where empty means any. A program
@@ -60,6 +61,10 @@ pub const PROGRAMS_JSON: &str = include_str!("../data/programs.json");
 
 /// Schema version of `data/programs.json`.
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// Record codes of programs this build no longer embeds. A record log may still carry them, so no
+/// profile takes one of them again.
+pub const RETIRED_RECORD_CODES: [u8; 1] = [10];
 
 /// `data/programs.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,7 +187,7 @@ pub struct Witness {
     /// `kron-columns` only: constant pushes after the witness column, before the redeem script.
     ///
     /// Each is lowercase hex, and `""` is an empty push, `OP_0`. A program with several entries
-    /// reads its entry selector there (KForge: `[""]`, selector 0).
+    /// reads its entry selector there (`[""]`: selector 0).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trailing_pushes: Vec<String>,
     /// `kcc1-tagged` only: the entries, in dispatch order.
@@ -445,7 +450,7 @@ pub struct ProgramProfile {
     pub review: Review,
     /// The networks the program's tokens exist on (`mainnet`, `testnet-10`, ...; empty: not
     /// restricted). A program that is not on mainnet is not on the shipped (mainnet) registry, and
-    /// no mainnet build trades it (KForge: testnet-10 only).
+    /// no mainnet build trades it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub networks: Vec<String>,
     /// Decimals for the program's tokens that declare none ([`DefaultDecimals`]).
@@ -471,13 +476,9 @@ pub trait CodecFamily {
     const STATE_LEN: usize;
     /// Owner value of order custody (a covenant id).
     const CUSTODY: u8;
-    /// Owner value of a wallet holder / maker delivery the default build of the order templates
-    /// uses (what a derived profile assumes).
+    /// Owner value of a wallet holder / maker delivery the order templates use; a program's
+    /// `owners.holder` must be this value.
     const HOLDER: u8;
-    /// Every holder owner some build of the family's order templates delivers to (KRON: 3, the
-    /// default build, and 0, the `*KronD0` builds); a program's `owners.holder` must be one of them
-    /// and selects the build ([`crate::artifacts::TemplateId::for_program`]).
-    const HOLDERS: &'static [u8];
     /// Witness schemes the family's builders implement.
     const WITNESS: &'static [WitnessScheme];
     /// Largest amount one token output may carry (`None`: any positive amount).
@@ -496,7 +497,6 @@ impl CodecFamily for Kcc20Codec {
     const STATE_LEN: usize = 112;
     const CUSTODY: u8 = crate::state::SCHEME_COVID;
     const HOLDER: u8 = crate::state::SCHEME_P2PK;
-    const HOLDERS: &'static [u8] = &[crate::state::SCHEME_P2PK];
     const WITNESS: &'static [WitnessScheme] = &[WitnessScheme::Kcc20Transfer];
     const MAX_OUTPUT_AMOUNT: Option<i64> = None;
     fn is_state(state: &[u8]) -> bool {
@@ -513,7 +513,6 @@ impl CodecFamily for KronCodec {
     const STATE_LEN: usize = crate::artifacts::KRON_STATE_LEN;
     const CUSTODY: u8 = crate::family::KRON_TYPE_COVID;
     const HOLDER: u8 = crate::family::KRON_TYPE_ADDR;
-    const HOLDERS: &'static [u8] = &[crate::family::KRON_TYPE_ADDR, crate::family::KRON_TYPE_PUBKEY];
     const WITNESS: &'static [WitnessScheme] = &[WitnessScheme::KronColumns];
     const MAX_OUTPUT_AMOUNT: Option<i64> = Some(crate::registry::KRON_MAX_OUTPUT_AMOUNT);
     fn is_state(state: &[u8]) -> bool {
@@ -530,10 +529,8 @@ pub struct CodecFacts {
     pub state_len: usize,
     /// Owner value of order custody.
     pub custody: u8,
-    /// Owner value of a wallet holder or maker delivery of the default build.
+    /// Owner value of a wallet holder or maker delivery.
     pub holder: u8,
-    /// Every holder owner that some build of the order templates delivers to.
-    pub holders: &'static [u8],
     /// Witness schemes the builders implement.
     pub witness: &'static [WitnessScheme],
     /// Largest amount one token output may carry, `None` for any positive amount.
@@ -546,7 +543,6 @@ fn facts<C: CodecFamily>() -> CodecFacts {
         state_len: C::STATE_LEN,
         custody: C::CUSTODY,
         holder: C::HOLDER,
-        holders: C::HOLDERS,
         witness: C::WITNESS,
         max_output_amount: C::MAX_OUTPUT_AMOUNT,
     }
@@ -627,6 +623,9 @@ impl ProgramProfile {
         if self.record_code == 0 {
             return e("record_code 0 is reserved (no program)".into());
         }
+        if RETIRED_RECORD_CODES.contains(&self.record_code) {
+            return e(format!("record_code {} belonged to a removed program and is never reused", self.record_code));
+        }
         if crate::registry::parse_hex32(&self.template_hash).is_none() {
             return e("template_hash must be 64 lowercase hex characters".into());
         }
@@ -641,7 +640,7 @@ impl ProgramProfile {
         if self.layout.suffix_len == 0 {
             return e("empty suffix".into());
         }
-        if self.owners.custody != c.custody || !c.holders.contains(&self.owners.holder) {
+        if self.owners.custody != c.custody || self.owners.holder != c.holder {
             return e(format!(
                 "owners {{custody {}, holder {}}}: the {} order templates use custody {} and deliver to holder {} (a program that \
                  cannot hold those owners needs new order templates)",
@@ -649,7 +648,7 @@ impl ProgramProfile {
                 self.owners.holder,
                 self.codec.as_str(),
                 c.custody,
-                c.holders.iter().map(u8::to_string).collect::<Vec<_>>().join(" or ")
+                c.holder
             ));
         }
         let mut nets = BTreeSet::new();
@@ -657,13 +656,6 @@ impl ProgramProfile {
             if n.is_empty() || !n.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-') || !nets.insert(n) {
                 return e(format!("networks: `{n}` must be a distinct network id ([a-z0-9-]+)"));
             }
-        }
-        // the `*KronD0` order builds (maker deliveries of id_type 0) are not in the mainnet
-        // deployment record
-        if self.codec == Family::Kron && self.owners.holder == crate::family::KRON_TYPE_PUBKEY && self.on_network("mainnet") {
-            return e("a KRON program with id_type 0 holders takes the *KronD0 order builds, which are testnet only: list its \
-                      networks (without mainnet)"
-                .into());
         }
         if let Some(d) = &self.default_decimals {
             if d.decimals > 9 || d.source.trim().is_empty() {
@@ -1049,11 +1041,6 @@ pub struct DeriveOptions {
     pub source_path: Option<String>,
     /// Token inputs / outputs per transaction (measured by the reviewer when the bytes do not say).
     pub slots: Option<Slots>,
-    /// Holder owner, measured by the reviewer.
-    ///
-    /// It is one of the delivery owners of the family. For KRON that is 3 (address presence, the
-    /// default) or 0 (a token-level signature, served by the `*KronD0` order builds).
-    pub holder: Option<u8>,
     /// The networks the program's tokens exist on (empty: not restricted).
     pub networks: Vec<String>,
     /// One-line description.
@@ -1224,15 +1211,15 @@ pub fn derive_profile(input: &ProgramInput, opt: &DeriveOptions) -> Result<Deriv
         }
     };
     tasks.push("carrier_floor: measure the smallest token output value the program accepts (engine; c6_diff c6_7)".into());
-    let holder = opt.holder.unwrap_or(c.holder);
+    let holder = c.holder;
     tasks.push(format!(
         "owners: confirm the program accepts custody owner {} (covenant id) and holder owner {} ({}), which the {} order templates \
-         use (measure it: a KRON program that refuses address presence and takes a token-level signature is holder 0, --holder 0)",
+         use (a program that refuses them needs new order templates)",
         c.custody,
         holder,
-        match (cut.codec, holder) {
-            (Family::Kcc20, _) | (Family::Kron, 0) => "token-level signature",
-            _ => "address presence",
+        match cut.codec {
+            Family::Kcc20 => "token-level signature",
+            Family::Kron => "address presence",
         },
         cut.codec.as_str()
     ));
@@ -1246,7 +1233,9 @@ pub fn derive_profile(input: &ProgramInput, opt: &DeriveOptions) -> Result<Deriv
     );
     tasks.push("budgets and tips: KOB_REGEN=1 over the budget and tip tables once the program is embedded".into());
     let registry_id = opt.registry_id.clone().unwrap_or_else(|| name.to_ascii_lowercase().replace('_', "-"));
-    let record_code = opt.record_code.unwrap_or_else(|| profiles().iter().map(|p| p.record_code).max().unwrap_or(0).saturating_add(1));
+    let record_code = opt
+        .record_code
+        .unwrap_or_else(|| profiles().iter().map(|p| p.record_code).chain(RETIRED_RECORD_CODES).max().unwrap_or(0).saturating_add(1));
     let profile = ProgramProfile {
         variant: variant_of(&name),
         registry_id,
@@ -1426,7 +1415,7 @@ fn source_file(kind: SourceKind) -> &'static str {
     }
 }
 
-/// UpperCamelCase Rust variant of a program name (`Kforge_Token_1785` -> `KforgeToken1785`).
+/// UpperCamelCase Rust variant of a program name (`Kforge_Token_7214` -> `KforgeToken7214`).
 pub fn variant_of(name: &str) -> String {
     name.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|s| !s.is_empty())
@@ -1499,8 +1488,7 @@ pub fn check_registry_template(t: &crate::registry::Template) -> Result<(), Stri
     cmp("suffix_len", t.suffix_len.to_string(), p.layout.suffix_len.to_string());
     cmp("max_token_inputs", t.max_token_inputs.to_string(), p.slots.inputs.to_string());
     cmp("max_token_outputs", t.max_token_outputs.to_string(), p.slots.outputs.to_string());
-    // the custody owner is what the order templates pin; the KRON delivery type is the build of the
-    // order templates the program's holders take (3: the default build, 0: the `*KronD0` builds)
+    // the custody owner and the KRON delivery type are what the order templates pin
     let custody = match p.codec {
         Family::Kcc20 => t.escrow.owner_scheme,
         Family::Kron => t.escrow.id_type,
@@ -1544,17 +1532,7 @@ mod tests {
         };
         assert!(bad(&|p| p.owners.holder = 1).contains("order templates use"));
         assert!(bad(&|p| p.owners.custody = 3).contains("order templates use"));
-        // KRON holder 0 takes the *KronD0 builds, which are testnet only
-        assert!(bad(&|p| p.owners.holder = 0).contains("testnet only"));
-        assert!(bad(&|p| {
-            p.owners.holder = 0;
-            p.networks = vec!["testnet-10".into(), "mainnet".into()];
-        })
-        .contains("testnet only"));
-        let mut d0 = base.clone();
-        d0.owners.holder = 0;
-        d0.networks = vec!["testnet-10".into()];
-        d0.check_shape().unwrap();
+        assert!(bad(&|p| p.owners.holder = 0).contains("order templates use"));
         assert!(bad(&|p| p.networks = vec!["Testnet 10".into()]).contains("networks"));
         assert!(bad(&|p| p.networks = vec!["testnet-10".into(), "testnet-10".into()]).contains("networks"));
         assert!(bad(&|p| p.layout.state_len = 112).contains("46-byte state"));
@@ -1592,6 +1570,9 @@ mod tests {
         }))
         .contains("decodes a minter"));
         assert!(bad(&|p| p.record_code = 0).contains("reserved"));
+        for code in RETIRED_RECORD_CODES {
+            assert!(bad(&|p| p.record_code = code).contains("never reused"));
+        }
         for path in ["../outside.bin", "contracts/../../x.bin", "/etc/x.bin", "C:/x.bin", "contracts\\x.bin", "data/x.bin"] {
             assert!(bad(&|p| p.source.path = path.into()).contains("under contracts/"), "{path}");
         }
@@ -1640,8 +1621,7 @@ mod tests {
             };
             assert_eq!(p.review.status, want, "{}: the profile's review status is the shipped registry's", t.id);
         }
-        // the shipped registry is the mainnet one: a program not on mainnet (KForge, testnet-10) is
-        // not on it
+        // the shipped registry is the mainnet one: a program not on mainnet is not on it
         for p in profiles().iter().filter(|p| p.review.status != ProgramReview::TestOnly) {
             let on = reg.template(&p.registry_id).is_some();
             assert_eq!(
@@ -1684,7 +1664,7 @@ mod tests {
 
     #[test]
     fn variant_names() {
-        assert_eq!(variant_of("KForge_Token_1785"), "KForgeToken1785");
+        assert_eq!(variant_of("KForge_Token_7214"), "KForgeToken7214");
         assert_eq!(variant_of("KCC20Ref_8x8"), "KCC20Ref8x8");
     }
 }

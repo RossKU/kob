@@ -101,10 +101,7 @@ contract KobCondBidKron(
     }
 
     // The delivery of the bought tokens is KRON id_type 3, address presence.
-    // KRON's wallets and SDK use that type for user balances. The alternative
-    // is type 0, a token-level signature. scripts/build-contracts.sh also
-    // builds this source as KobCondBidKronD0, with this one constant set to
-    // 0x00, see contracts/orders/kron/README.md.
+    // KRON's wallets and SDK use that type for user balances.
     byte constant TYPE_DELIVERY = 0x03;
     byte constant SIGHASH_ALL = 0x01;
     int constant SIDE_ASK = 1;

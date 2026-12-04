@@ -128,16 +128,14 @@ fn claims() -> Vec<(String, kob_protocol::build::ClaimOrder)> {
         let cc = bought_custody(43, 4 * WHOLE, e_id, 2_500);
         v.push((format!("{n}/claim.condBid.CL1"), claim(co.clone(), cc.clone(), vec![], None, false)));
         v.push((format!("{n}/claim.condBid.CL3end"), claim(co, cc, vec![], Some(AnyState::KobAsk(ask_n(MAKER_B, P250, p, 4))), true)));
-        if p.serves_pairs() {
-            let kp = PairState { mode: MODE_ACCUMULATE, bought: 3 * WHOLE, ..pair(MAKER_A, true, p, p, RATE) };
-            let kc = CondPairState { mode: MODE_ACCUMULATE, bought: 3 * WHOLE, ..cond_pair_ask(MAKER_A, p, p) };
-            for (nm, st) in [("pair", AnyState::KobPair(kp)), ("condPair", AnyState::KobCondPair(kc))] {
-                let o = order(70, pv(), x_id, 1_000, st);
-                let c = tutxo(p, TOKEN_B, 60, 3 * WHOLE, x_id, true);
-                for k in [0usize, 1] {
-                    let w: Vec<TokenUtxo> = (0..k).map(|i| tutxo(p, TOKEN_B, 61 + i as u8, WHOLE, pk(MAKER_A), false)).collect();
-                    v.push((format!("{n}/claim.{nm}.CL{}", k + 1), claim(o.clone(), c.clone(), w, None, false)));
-                }
+        let kp = PairState { mode: MODE_ACCUMULATE, bought: 3 * WHOLE, ..pair(MAKER_A, true, p, p, RATE) };
+        let kc = CondPairState { mode: MODE_ACCUMULATE, bought: 3 * WHOLE, ..cond_pair_ask(MAKER_A, p, p) };
+        for (nm, st) in [("pair", AnyState::KobPair(kp)), ("condPair", AnyState::KobCondPair(kc))] {
+            let o = order(70, pv(), x_id, 1_000, st);
+            let c = tutxo(p, TOKEN_B, 60, 3 * WHOLE, x_id, true);
+            for k in [0usize, 1] {
+                let w: Vec<TokenUtxo> = (0..k).map(|i| tutxo(p, TOKEN_B, 61 + i as u8, WHOLE, pk(MAKER_A), false)).collect();
+                v.push((format!("{n}/claim.{nm}.CL{}", k + 1), claim(o.clone(), c.clone(), w, None, false)));
             }
         }
     }

@@ -124,7 +124,7 @@ pub mod spk_trace {
 include!(concat!(env!("OUT_DIR"), "/token_programs.rs"));
 
 /// Number of KOB order kinds (`TemplateId` variants that are not token programs).
-pub const ORDER_KIND_COUNT: usize = 22;
+pub const ORDER_KIND_COUNT: usize = 16;
 
 macro_rules! define_template_id {
     (
@@ -171,15 +171,6 @@ macro_rules! define_template_id {
             KobCondBidKron,
             KobIfdBidKron,
             KobIfdAskKron,
-            // ---- KRON family, maker deliveries of id_type 0
-            // These are the `TYPE_DELIVERY = 0x00` builds of the six KRON kinds, for token programs
-            // whose holders are id_type 0 (`TemplateId::for_program`).
-            KobAskKronD0,
-            KobBidKronD0,
-            KobCondAskKronD0,
-            KobCondBidKronD0,
-            KobIfdBidKronD0,
-            KobIfdAskKronD0,
             $( #[doc = $rd] #[serde(rename = $rn)] $rv, )*
         }
 
@@ -203,12 +194,6 @@ macro_rules! define_template_id {
                 TemplateId::KobCondBidKron,
                 TemplateId::KobIfdBidKron,
                 TemplateId::KobIfdAskKron,
-                TemplateId::KobAskKronD0,
-                TemplateId::KobBidKronD0,
-                TemplateId::KobCondAskKronD0,
-                TemplateId::KobCondBidKronD0,
-                TemplateId::KobIfdBidKronD0,
-                TemplateId::KobIfdAskKronD0,
                 $( TemplateId::$rv, )*
             ];
 
@@ -235,12 +220,6 @@ macro_rules! define_template_id {
                     TemplateId::KobCondBidKron => "KobCondBidKron",
                     TemplateId::KobIfdBidKron => "KobIfdBidKron",
                     TemplateId::KobIfdAskKron => "KobIfdAskKron",
-                    TemplateId::KobAskKronD0 => "KobAskKronD0",
-                    TemplateId::KobBidKronD0 => "KobBidKronD0",
-                    TemplateId::KobCondAskKronD0 => "KobCondAskKronD0",
-                    TemplateId::KobCondBidKronD0 => "KobCondBidKronD0",
-                    TemplateId::KobIfdBidKronD0 => "KobIfdBidKronD0",
-                    TemplateId::KobIfdAskKronD0 => "KobIfdAskKronD0",
                     $( TemplateId::$kv => $kn, )*
                     $( TemplateId::$rv => $rn, )*
                 }
@@ -265,12 +244,6 @@ macro_rules! define_template_id {
                     | TemplateId::KobCondBidKron
                     | TemplateId::KobIfdBidKron
                     | TemplateId::KobIfdAskKron
-                    | TemplateId::KobAskKronD0
-                    | TemplateId::KobBidKronD0
-                    | TemplateId::KobCondAskKronD0
-                    | TemplateId::KobCondBidKronD0
-                    | TemplateId::KobIfdBidKronD0
-                    | TemplateId::KobIfdAskKronD0
                     $( | TemplateId::$rv )* => Family::Kron,
                     _ => Family::Kcc20,
                 }
@@ -282,10 +255,9 @@ macro_rules! define_template_id {
 with_token_programs!(define_template_id);
 
 impl TemplateId {
-    /// The KCC-20 counterpart of a KRON order kind, of either delivery build; identity for
-    /// everything else.
+    /// The KCC-20 counterpart of a KRON order kind; identity for everything else.
     pub fn base(self) -> TemplateId {
-        match self.canonical() {
+        match self {
             TemplateId::KobAskKron => TemplateId::KobAsk,
             TemplateId::KobBidKron => TemplateId::KobBid,
             TemplateId::KobCondAskKron => TemplateId::KobCondAsk,
@@ -296,66 +268,19 @@ impl TemplateId {
         }
     }
 
-    /// The default build of a KRON order kind, i.e. a `*KronD0` kind is its `*Kron` kind.
-    ///
-    /// Identity for everything else.
-    pub fn canonical(self) -> TemplateId {
-        match self {
-            TemplateId::KobAskKronD0 => TemplateId::KobAskKron,
-            TemplateId::KobBidKronD0 => TemplateId::KobBidKron,
-            TemplateId::KobCondAskKronD0 => TemplateId::KobCondAskKron,
-            TemplateId::KobCondBidKronD0 => TemplateId::KobCondBidKron,
-            TemplateId::KobIfdBidKronD0 => TemplateId::KobIfdBidKron,
-            TemplateId::KobIfdAskKronD0 => TemplateId::KobIfdAskKron,
-            other => other,
-        }
-    }
-
-    /// The delivery id_type 0 build of a KRON order kind (`KobAskKron` -> `KobAskKronD0`).
-    ///
-    /// Identity for everything else.
-    pub fn delivery0(self) -> TemplateId {
-        match self {
-            TemplateId::KobAskKron => TemplateId::KobAskKronD0,
-            TemplateId::KobBidKron => TemplateId::KobBidKronD0,
-            TemplateId::KobCondAskKron => TemplateId::KobCondAskKronD0,
-            TemplateId::KobCondBidKron => TemplateId::KobCondBidKronD0,
-            TemplateId::KobIfdBidKron => TemplateId::KobIfdBidKronD0,
-            TemplateId::KobIfdAskKron => TemplateId::KobIfdAskKronD0,
-            other => other,
-        }
-    }
-
-    /// True for the delivery id_type 0 builds of the KRON kinds (`*KronD0`).
-    ///
-    /// They serve token programs whose holders are id_type 0 (KForge, testnet-10). The mainnet
-    /// deployment record does not list them.
-    pub fn is_delivery0(self) -> bool {
-        self.canonical() != self
-    }
-
     /// The owner value an order kind gives the token outputs it delivers to a maker.
     ///
-    /// It is KCC-20 `owner_scheme` 0, or KRON `id_type` 3, or 0 for the `*KronD0` builds, and
-    /// `None` for a token program. The pair kinds deliver a KCC-20 token with scheme 0 and a KRON
+    /// It is KCC-20 `owner_scheme` 0 or KRON `id_type` 3, and `None` for a token program. The pair kinds deliver a KCC-20 token with scheme 0 and a KRON
     /// token with id_type 3, and report the KCC-20 value here.
     pub fn delivery_owner(self) -> Option<u8> {
         self.kind_code()?;
-        Some(if self.is_delivery0() {
-            crate::family::KRON_TYPE_PUBKEY
-        } else if self.family() == Family::Kron {
-            crate::family::KRON_TYPE_ADDR
-        } else {
-            crate::state::SCHEME_P2PK
-        })
+        Some(if self.family() == Family::Kron { crate::family::KRON_TYPE_ADDR } else { crate::state::SCHEME_P2PK })
     }
 
     /// The order kind `self`, of any family or build, as instantiated for tokens of `program`.
     ///
-    /// It is the kind of the program's family, in the build whose maker deliveries carry the
-    /// program's holder owner (profile `owners.holder`). A KRON program with id_type 0 holders
-    /// takes the `*KronD0` builds. A pair kind, a token program and a `program` that is not a token
-    /// program are returned unchanged.
+    /// It is the kind of the program's family. A pair kind, a token program and a `program` that is
+    /// not a token program are returned unchanged.
     pub fn for_program(self, program: TemplateId) -> TemplateId {
         match program.profile() {
             Some(p) => self.for_profile(p),
@@ -373,30 +298,17 @@ impl TemplateId {
         }
     }
 
-    /// True for a token program the pair kinds serve.
-    ///
-    /// The pair kinds deliver a KRON token with id_type 3 (address presence), so a KRON program
-    /// whose holders are another owner type, e.g. KForge with id_type 0, has no pair template.
-    pub fn serves_pairs(self) -> bool {
-        self.profile().is_some_and(|p| p.codec != Family::Kron || p.owners.holder == crate::family::KRON_TYPE_ADDR)
-    }
-
     fn for_profile(self, p: &crate::profile::ProgramProfile) -> TemplateId {
         if self.is_pair() || self.kind_code().is_none() {
             return self;
         }
-        let k = self.in_family(p.codec);
-        if p.codec == Family::Kron && p.owners.holder == crate::family::KRON_TYPE_PUBKEY {
-            k.delivery0()
-        } else {
-            k
-        }
+        self.in_family(p.codec)
     }
 
     /// The same order kind in `family`, e.g. `KobAsk` in `Kron` is `KobAskKron`, the default build.
     ///
-    /// [`TemplateId::for_program`] picks a token program's build. Token programs and the pair
-    /// kinds, which are one template for both families, are returned unchanged.
+    /// Token programs and the pair kinds, which are one template for both families, are returned
+    /// unchanged.
     pub fn in_family(self, family: Family) -> TemplateId {
         let b = self.base();
         if family == Family::Kcc20 {
@@ -415,9 +327,9 @@ impl TemplateId {
 
     /// True when instances of this order template may escrow tokens of `family`.
     ///
-    /// The pair kinds serve both families, and a `*KronD0` build serves KRON.
+    /// The pair kinds serve both families.
     pub fn serves(self, family: Family) -> bool {
-        self.kind_code().is_some() && self.in_family(family) == self.canonical() && (family == Family::Kcc20 || !self.is_kcc20_only())
+        self.kind_code().is_some() && self.in_family(family) == self && (family == Family::Kcc20 || !self.is_kcc20_only())
     }
 
     /// True for the order kinds with no KRON build (`KobCurveAsk`).
@@ -527,8 +439,7 @@ impl TemplateId {
     /// Inverse of [`TemplateId::kind_code`] within a family over the pinned templates.
     ///
     /// Returns `None` for a reserved code. `0x08`, `0x09` and `0x0a` are the pair kinds in both
-    /// families. A KRON code names the default build, and an instance's build follows from its
-    /// token program ([`TemplateId::for_token_hash`], [`crate::state::AnyState::template_id`]).
+    /// families.
     pub fn from_kind_code(family: Family, code: u8) -> Option<TemplateId> {
         TemplateId::ALL.into_iter().find(|t| t.kind_code() == Some(code) && t.serves(family))
     }
@@ -558,12 +469,6 @@ pub const PINNED: [(TemplateId, &str); ORDER_KIND_COUNT] = [
     (TemplateId::KobCondBidKron, "8372d719d6fa615a895cc4b3776190f29d9195e71268cf748588836834f85083"),
     (TemplateId::KobIfdBidKron, "a554ed23bb039cac42cb5863da49b80b5048e74d85087552210c8200984739a0"),
     (TemplateId::KobIfdAskKron, "8aef6f8b9dc89e41e1699bcffac7712d957a9e1d38ea4d36326df71cf265bbd5"),
-    (TemplateId::KobAskKronD0, "695a79e1084c24786b72dceeaceead79f26c8cb98f838ebe4d0805b896a6ce8a"),
-    (TemplateId::KobBidKronD0, "c1d30eec3884f9c42839c4e0821db14d810727d595ab6bc384ac148288e2bc95"),
-    (TemplateId::KobCondAskKronD0, "109dcb22b1b777617a301d13c0a072ccebce2274184de025bc1b57815036f451"),
-    (TemplateId::KobCondBidKronD0, "0af51d8cf7b63a5d5a1aa64fd8f6798d2dace4a2fdc28d7a83e52144ea1dbc4d"),
-    (TemplateId::KobIfdBidKronD0, "50d90f6d6a199a6e37e927eaac4d33c470d06e0ee5b926c23f050ec067910afe"),
-    (TemplateId::KobIfdAskKronD0, "0709fdf6c6e4b9a2191dc2b7fb7cd466c63a8b036edd75c14f543f5b617d3dfe"),
 ];
 
 /// The embedded artifact of an artifact-backed template.
@@ -587,12 +492,6 @@ fn embedded_json(id: TemplateId) -> &'static str {
         TemplateId::KobCondBidKron => include_str!("../../../contracts/artifacts/KobCondBidKron.json"),
         TemplateId::KobIfdBidKron => include_str!("../../../contracts/artifacts/KobIfdBidKron.json"),
         TemplateId::KobIfdAskKron => include_str!("../../../contracts/artifacts/KobIfdAskKron.json"),
-        TemplateId::KobAskKronD0 => include_str!("../../../contracts/artifacts/KobAskKronD0.json"),
-        TemplateId::KobBidKronD0 => include_str!("../../../contracts/artifacts/KobBidKronD0.json"),
-        TemplateId::KobCondAskKronD0 => include_str!("../../../contracts/artifacts/KobCondAskKronD0.json"),
-        TemplateId::KobCondBidKronD0 => include_str!("../../../contracts/artifacts/KobCondBidKronD0.json"),
-        TemplateId::KobIfdBidKronD0 => include_str!("../../../contracts/artifacts/KobIfdBidKronD0.json"),
-        TemplateId::KobIfdAskKronD0 => include_str!("../../../contracts/artifacts/KobIfdAskKronD0.json"),
         program => match embedded_program_source(program.name()) {
             Some(EmbeddedSource::Artifact(json)) => json,
             _ => unreachable!("{} is pinned as raw bytes and has no artifact", program.name()),
@@ -626,10 +525,6 @@ const KRON_CTOR_COND_ASK: &str = include_str!("../../../contracts/orders/kron/Ko
 const KRON_CTOR_COND_BID: &str = include_str!("../../../contracts/orders/kron/KobCondBidKron.ctor.json");
 const KRON_CTOR_IFD_BID: &str = include_str!("../../../contracts/orders/kron/KobIfdBidKron.ctor.json");
 const KRON_CTOR_IFD_ASK: &str = include_str!("../../../contracts/orders/kron/KobIfdAskKron.ctor.json");
-const KRON_D0_CTOR_COND_ASK: &str = include_str!("../../../contracts/orders/kron/delivery0/KobCondAskKronD0.ctor.json");
-const KRON_D0_CTOR_COND_BID: &str = include_str!("../../../contracts/orders/kron/delivery0/KobCondBidKronD0.ctor.json");
-const KRON_D0_CTOR_IFD_BID: &str = include_str!("../../../contracts/orders/kron/delivery0/KobIfdBidKronD0.ctor.json");
-const KRON_D0_CTOR_IFD_ASK: &str = include_str!("../../../contracts/orders/kron/delivery0/KobIfdAskKronD0.ctor.json");
 
 /// A pinned token program of either family.
 ///
@@ -901,19 +796,15 @@ fn ctor_int(v: &ArtifactValue) -> i64 {
 }
 
 /// Checks the build constants of `fam`'s templates against each other.
-///
-/// With `d0` it checks the delivery id_type 0 builds of the KRON kinds (`fam` KRON), a template
-/// chain of their own.
-fn check_constants(t: &BTreeMap<TemplateId, Template>, fam: Family, d0: bool) -> Result<(), ArtifactError> {
+fn check_constants(t: &BTreeMap<TemplateId, Template>, fam: Family) -> Result<(), ArtifactError> {
     fn err<T>(m: String) -> Result<T, ArtifactError> {
         Err(ArtifactError::Constant(m))
     }
-    // The templates of this family (and build), by their KCC-20 name.
-    let id = |base: TemplateId| if d0 { base.in_family(fam).delivery0() } else { base.in_family(fam) };
-    let (c_cond_ask, c_cond_bid, c_ifd_bid, c_ifd_ask) = match (fam, d0) {
-        (Family::Kcc20, _) => (CTOR_COND_ASK, CTOR_COND_BID, CTOR_IFD_BID, CTOR_IFD_ASK),
-        (Family::Kron, false) => (KRON_CTOR_COND_ASK, KRON_CTOR_COND_BID, KRON_CTOR_IFD_BID, KRON_CTOR_IFD_ASK),
-        (Family::Kron, true) => (KRON_D0_CTOR_COND_ASK, KRON_D0_CTOR_COND_BID, KRON_D0_CTOR_IFD_BID, KRON_D0_CTOR_IFD_ASK),
+    // The templates of this family, by their KCC-20 name.
+    let id = |base: TemplateId| base.in_family(fam);
+    let (c_cond_ask, c_cond_bid, c_ifd_bid, c_ifd_ask) = match fam {
+        Family::Kcc20 => (CTOR_COND_ASK, CTOR_COND_BID, CTOR_IFD_BID, CTOR_IFD_ASK),
+        Family::Kron => (KRON_CTOR_COND_ASK, KRON_CTOR_COND_BID, KRON_CTOR_IFD_BID, KRON_CTOR_IFD_ASK),
     };
     let tpl_ref =
         |args: &[ArtifactValue], at: usize, want_id: TemplateId, with_lens: bool, who: TemplateId| -> Result<(), ArtifactError> {
@@ -951,7 +842,7 @@ fn check_constants(t: &BTreeMap<TemplateId, Template>, fam: Family, d0: bool) ->
     let cp = ctor(CTOR_COND_PAIR);
     let ip = ctor(CTOR_IFD_PAIR);
     let mut pair_needles: Vec<(TemplateId, TemplateId)> = vec![];
-    if fam == Family::Kcc20 && !d0 {
+    if fam == Family::Kcc20 {
         for (k, want) in evidence_refs.into_iter().enumerate() {
             tpl_ref(&cp, 3 * k, want, true, TemplateId::KobCondPair)?;
             tpl_ref(&ip, 3 + 3 * k, want, true, TemplateId::KobIfdPair)?;
@@ -1033,9 +924,8 @@ fn build_registry() -> Result<Registry, ArtifactError> {
             );
         }
     }
-    check_constants(&templates, Family::Kcc20, false)?;
-    check_constants(&templates, Family::Kron, false)?;
-    check_constants(&templates, Family::Kron, true)?;
+    check_constants(&templates, Family::Kcc20)?;
+    check_constants(&templates, Family::Kron)?;
     Ok(Registry { templates, tokens })
 }
 
@@ -1191,10 +1081,9 @@ pub mod deployment {
 
 /// The order templates a network's deployment record lists (`scripts/build-deploy.sh`).
 ///
-/// That is every embedded order kind. On mainnet the `*KronD0` builds are left out, since they
-/// serve only token programs with id_type 0 holders (KForge, testnet-10).
-pub fn deployed_order_kinds(network: &str) -> Vec<TemplateId> {
-    TemplateId::ALL.into_iter().filter(|t| t.kind_code().is_some() && (network != "mainnet" || !t.is_delivery0())).collect()
+/// That is every embedded order kind, on every network.
+pub fn deployed_order_kinds() -> Vec<TemplateId> {
+    TemplateId::ALL.into_iter().filter(|t| t.kind_code().is_some()).collect()
 }
 
 /// Summary of one template for front ends and documentation.
@@ -1298,8 +1187,7 @@ mod tests {
 
     /// The mainnet record, checked in every build whatever the features.
     ///
-    /// It lists exactly the order templates deployed on mainnet, every embedded one but the
-    /// testnet-only `*KronD0` builds. It also pins the registry this crate embeds, so a template or
+    /// It lists exactly the order templates deployed on mainnet, every embedded one. It also pins the registry this crate embeds, so a template or
     /// registry change without `scripts/build-deploy.sh mainnet` fails here.
     #[test]
     fn the_indexer_url_rule_and_the_records() {
@@ -1344,7 +1232,7 @@ mod tests {
         assert_eq!(m["network"], "mainnet");
         assert!(m.get("receipt_covenant_id").is_none(), "no receipt genesis since v2.6");
         let listed = m["templates"].as_array().unwrap();
-        let kinds = deployed_order_kinds("mainnet");
+        let kinds = deployed_order_kinds();
         assert_eq!(listed.len(), kinds.len());
         for id in kinds {
             let e = listed.iter().find(|e| e["name"] == id.name()).unwrap_or_else(|| panic!("{} not listed", id.name()));
@@ -1376,21 +1264,18 @@ mod tests {
 
     /// The testnet-10 record, checked in every build.
     ///
-    /// It lists every embedded order template, the `*KronD0` builds included.
+    /// It lists every embedded order template.
     #[test]
     fn testnet_deployment_record_lists_every_embedded_order_template() {
         let m: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/deploy/testnet-10/deployment.json")).unwrap();
         assert_eq!(m["network"], "testnet-10");
         let listed: Vec<(&str, &str)> =
             m["templates"].as_array().unwrap().iter().map(|e| (e["name"].as_str().unwrap(), e["hash"].as_str().unwrap())).collect();
-        let want: Vec<(&str, String)> =
-            deployed_order_kinds("testnet-10").into_iter().map(|id| (id.name(), template(id).hash_hex())).collect();
+        let want: Vec<(&str, String)> = deployed_order_kinds().into_iter().map(|id| (id.name(), template(id).hash_hex())).collect();
         assert_eq!(listed.len(), want.len(), "run scripts/build-deploy.sh testnet-10");
         for (name, hash) in want {
             assert!(listed.contains(&(name, hash.as_str())), "{name} {hash} is not in the testnet-10 record");
         }
-        assert!(deployed_order_kinds("testnet-10").iter().any(|t| t.is_delivery0()));
-        assert!(!deployed_order_kinds("mainnet").iter().any(|t| t.is_delivery0()));
     }
 
     #[cfg(any(feature = "deploy-tn10", feature = "deploy-mainnet"))]
@@ -1405,7 +1290,7 @@ mod tests {
         assert_eq!(m["network"], NETWORK);
         assert!(m.get("receipt_covenant_id").is_none(), "no receipt genesis since v2.6");
         let listed = m["templates"].as_array().unwrap();
-        let kinds = deployed_order_kinds(NETWORK);
+        let kinds = deployed_order_kinds();
         assert_eq!(listed.len(), kinds.len());
         for id in kinds {
             let e = listed.iter().find(|e| e["name"] == id.name()).unwrap_or_else(|| panic!("{} not listed", id.name()));

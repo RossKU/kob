@@ -895,8 +895,8 @@ pub struct TokenPayee {
 /// How a token input of `program` is authorised.
 ///
 /// A covenant-owned state is authorised by its covenant's input. A key-held state with the
-/// program's holder owner is authorised by its key: in KCC-20 and KRON id_type 0 by a signature in
-/// the input, in KRON id_type 3 by a P2PK input of the key.
+/// program's holder owner is authorised by its key: in KCC-20 by a signature in the input, in KRON
+/// (id_type 3) by a P2PK input of the key.
 fn token_witness(s: &TokenState, program: TemplateId) -> Result<Witness> {
     match s {
         TokenState::Kcc20(k) => match k.owner_scheme {

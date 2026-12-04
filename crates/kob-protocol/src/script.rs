@@ -87,8 +87,8 @@ pub fn kron_token_sigscript(redeem: &[u8], next: &[KronState], sigs: &[u8], witn
 ///
 /// See [`crate::profile::WitnessScheme::KronColumns`]. It is the columns of
 /// [`kron_token_sigscript`], then the constant `trailing` pushes of the profile, then the redeem
-/// script. A trailing push is an entry selector of a program with several entries, e.g. KForge's
-/// `OP_0`.
+/// script. A trailing push is an entry selector of a program with several entries (`OP_0`:
+/// selector 0).
 pub fn kron_columns_sigscript(redeem: &[u8], next: &[KronState], sigs: &[u8], witnesses: &[u8], trailing: &[Vec<u8>]) -> Vec<u8> {
     let mut s = vec![];
     s.extend(push_data(&next.iter().flat_map(|x| x.owner.to_vec()).collect::<Vec<u8>>()));

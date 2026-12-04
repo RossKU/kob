@@ -41,12 +41,6 @@
     "updateFee": "1190200",
     "keeperTip": "2400000"
   },
-  "KForgeToken1785": {
-    "refundFee": "1476800",
-    "refundTip": "3000000",
-    "updateFee": "1042200",
-    "keeperTip": "2100000"
-  },
   "KForgeToken7214": {
     "refundFee": "2724400",
     "refundTip": "5500000",

@@ -720,7 +720,7 @@ fn retired_cancel<'a>(redeem: &'a [u8], tag: &[u8; 4]) -> Option<(TemplateId, &'
 /// fill (`n > 0`). A `KobPair` is the mode-1 evidence of the pair conditionals of its pair.
 fn is_evidence_fill(r: &Reveal) -> bool {
     matches!(
-        r.template.canonical(),
+        r.template,
         TemplateId::KobAsk | TemplateId::KobAskKron | TemplateId::KobBid | TemplateId::KobBidKron | TemplateId::KobPair
     ) && matches!(r.nb(), Some(model::Nb::Fill(n)) if n > 0)
 }
@@ -1417,6 +1417,30 @@ mod tests {
         assert!(TxRecord::decode(&mut Reader::new(&w.buf[..w.buf.len() - 3])).is_err());
     }
 
+    /// A reveal under a code with the reserved bit `0x40` (a KRON kind code `0xc1`..`0xc6`, as a log
+    /// may carry it) is dropped and counted, with or without the frame's template table, and the
+    /// reader stays in step.
+    #[test]
+    fn a_reveal_under_a_reserved_code_is_dropped_and_counted() {
+        let id = TemplateId::KobAskKron;
+        let mut w = Writer::new();
+        w.u8(0xc1);
+        w.bytes(&vec![0x11; template(id).state_len]);
+        w.raw(&[1, 2, 3, 4]);
+        w.var(1);
+        w.bytes(&[5; 8]);
+        w.u8(0x7e);
+        let table: TemplateTable = [(0xc1, [0xee; 32])].into_iter().collect();
+        let programs = TemplateTable::new();
+        for mut ctx in [DecodeCtx::current(), DecodeCtx::v2(&table, &programs)] {
+            let mut r = Reader::new(&w.buf);
+            assert!(ctx.reveal(&mut r).unwrap().is_none());
+            assert_eq!(ctx.stats.unknown_reveals, 1);
+            assert_eq!(r.u8().unwrap(), 0x7e, "the reader is past the dropped reveal");
+            assert!(r.done());
+        }
+    }
+
     #[test]
     fn kron_reveals_survive_the_record_log_and_old_codes_read_unchanged() {
         // Every order template has its own wire code. The KRON kinds share the KCC-20 kind codes
@@ -1432,6 +1456,9 @@ mod tests {
         assert_eq!(crate::model::from_wire_code(7), None);
         assert_eq!(crate::model::from_wire_code(0x87), None);
         assert_eq!(crate::model::wire_code(TemplateId::KobCondBidKron), 0x84);
+        // A code with the reserved bit 0x40 names no template.
+        assert_eq!(crate::model::from_wire_code(0xc1), None);
+        assert_eq!(crate::model::from_wire_code(0x41), None);
         let id = TemplateId::KobIfdAskKron;
         let st = template(id).contract().compiled.bytecode[1..1 + template(id).state_len].to_vec();
         let rec = TxRecord {

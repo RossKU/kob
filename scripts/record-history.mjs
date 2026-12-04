@@ -4,7 +4,8 @@
 //   node scripts/record-history.mjs          rewrite the file from `git log` of contracts/deploy/*/deployment.json
 //
 // A hash pinned now is `pinned`, one of the cancel-only table (crates/kob-protocol/src/retired.rs) is `cancel-only`. Any
-// other keeps the class and reason the file gives it (`never-deployed` or `pre-f1`, written by hand with the evidence);
+// other keeps the class and reason the file gives it (`never-deployed`, `pre-f1` or `removed-kind`, written by hand with the
+// evidence);
 // a new one is written `unclassified`, which kob_protocol::retired's test refuses until someone classifies it. Needs git
 // and the full history. Read-only except for that file.
 import { execSync } from 'node:child_process';
@@ -52,7 +53,8 @@ rows.sort((a, b) => a.split('\t')[1].localeCompare(b.split('\t')[1]) || a.locale
 const head = [
   '# Every order template hash a deployment record listed (scripts/record-history.mjs; audit 2026-11-23 A3-2).',
   '# hash, name, networks, commits that carry it (oldest..newest), class, reason. Classes: pinned, cancel-only (the',
-  '# table of crates/kob-protocol/src/retired.rs), never-deployed (no deployment served it), pre-f1 (see the reason).',
+  '# table of crates/kob-protocol/src/retired.rs), never-deployed (no deployment served it), pre-f1 (see the reason), removed-kind',
+  '# (an order kind the build no longer carries).',
 ];
 fs.writeFileSync(FILE, [...head, ...rows].join('\n') + '\n');
 console.log(`${rows.length} hashes; unclassified: ${rows.filter((r) => r.split('\t')[4] === 'unclassified').length}`);
