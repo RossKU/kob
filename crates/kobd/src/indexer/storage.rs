@@ -182,8 +182,12 @@ fn count(conn: &Connection, schema: &str, table: &str) -> DbResult<u64> {
     Ok(conn.query_row(&format!("SELECT COUNT(*) FROM {schema}.{table}"), [], |r| r.get::<_, i64>(0))? as u64)
 }
 
-/// A file path as the path of a `file:` URI (read-only attach).
+/// A file path as a read-only `file:` URI, for `ATTACH`.
+///
+/// A relative path is made absolute against the current directory first. The URI's path is always
+/// absolute. On Windows it is `/C:/...`.
 fn uri_of(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let p = path.to_string_lossy().replace('\\', "/");
     let mut out = String::from("file:");
     if !p.starts_with('/') {
@@ -1321,7 +1325,7 @@ fn upgrade_in_place(from: i64, old: &Path, new: &Path, rep: &mut Report, say: &m
     }
     let t = Instant::now();
     {
-        let src = Connection::open_with_flags(old, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI)?;
+        let src = Connection::open_with_flags(old, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         src.busy_timeout(Duration::from_secs(30))?;
         src.execute("VACUUM INTO ?1", [new.to_string_lossy().as_ref()])?;
     }
@@ -1588,7 +1592,7 @@ pub fn recover_interrupted_swap(path: &Path) -> DbResult<bool> {
 
 /// The schema version a store file says it is (0: none).
 fn stored_version(path: &Path) -> DbResult<i64> {
-    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI)?;
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(Duration::from_secs(30))?;
     db::refuse_pre_v3(&conn, path)?;
     if !table_exists(&conn, "main", "meta")? {
@@ -1701,7 +1705,7 @@ pub struct VacuumReport {
 
 /// Reads (pages, free pages, page size) of a store file, read-only.
 fn page_stats(path: &Path) -> DbResult<(i64, i64, i64)> {
-    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI)?;
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     c.busy_timeout(Duration::from_secs(30))?;
     Ok(c.query_row(
         "SELECT (SELECT page_count FROM pragma_page_count), (SELECT freelist_count FROM pragma_freelist_count), \
@@ -1771,8 +1775,7 @@ pub fn vacuum(cfg: &IndexerConfig, mut say: impl FnMut(&str)) -> Result<VacuumRe
     let t = Instant::now();
     let copied = (|| -> DbResult<()> {
         {
-            let src =
-                Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI)?;
+            let src = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             src.busy_timeout(Duration::from_secs(30))?;
             src.execute("VACUUM INTO ?1", [new.to_string_lossy().as_ref()])?;
         }
@@ -1807,6 +1810,30 @@ mod swap_tests {
 
     fn keys(p: &Path) -> i64 {
         Connection::open(p).unwrap().query_row("SELECT COUNT(*) FROM meta WHERE k LIKE 'zz%'", [], |r| r.get(0)).unwrap()
+    }
+
+    /// The source store of `kobd db migrate` attaches read-only from a relative path, and from a
+    /// path with a space, `#` or `%` in it.
+    #[test]
+    fn the_source_store_attaches_read_only_from_a_relative_path() {
+        // Relative to the current directory, which is this crate's.
+        let dir = tempfile::Builder::new().prefix("ro attach ").tempdir_in(".").unwrap();
+        let rel = Path::new(dir.path().file_name().unwrap());
+        for sub in ["data", "a #1 %20 b"] {
+            let d = rel.join(sub);
+            std::fs::create_dir_all(&d).unwrap();
+            let path = d.join("index.sqlite3");
+            assert!(path.is_relative());
+            store(&path, 2);
+            let conn = Connection::open_in_memory().unwrap();
+            conn.execute("ATTACH DATABASE ?1 AS old", [uri_of(&path)]).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM old.meta WHERE k LIKE 'zz%'", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 2, "{}", path.display());
+            assert!(conn.execute("INSERT INTO old.meta (k, v) VALUES ('zz9', 'v')", []).is_err(), "read-only");
+            conn.execute("DETACH DATABASE old", []).unwrap();
+            assert_eq!(keys(&path), 2, "the source is untouched");
+            assert_eq!(stored_version(&path).unwrap(), stored_version(&std::path::absolute(&path).unwrap()).unwrap());
+        }
     }
 
     /// The swap checkpoints the old store's log into it and syncs; a start that finds the store missing between the
