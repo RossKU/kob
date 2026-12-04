@@ -3061,7 +3061,7 @@ impl AnyState {
 /// The windows hold the 8-byte values the covenants splice into their continuations, see
 /// `docs/spec/matcher.md` §1.1. Every other byte of an order's redeem script is fixed for the life
 /// of its covenant id. The KRON bid-side kinds have no extension commitment, so their windows sit
-/// 33 bytes earlier. Both builds of a KRON kind have the same windows.
+/// 33 bytes earlier.
 ///
 /// The windows are those of the template this build pins: in the delivery layout a delivering
 /// order also splices `bought`, last ([`mutable_windows_in`]).

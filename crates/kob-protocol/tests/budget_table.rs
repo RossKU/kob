@@ -329,7 +329,7 @@ fn an_ifd_ask_close_after_another_ask_fits_its_budget() {
 #[test]
 fn wide_pad_shapes_are_measured_on_every_program() {
     let names: Vec<&str> = shapes().iter().map(|(n, _)| n.as_str()).collect();
-    // a program of one token input per transaction (KForge) has no room for a pad leg next to any batch
+    // a program of one token input per transaction has no room for a pad leg next to any batch
     for p in common::PROGRAMS.into_iter().filter(|p| p.token_slots().is_some_and(|(i, _)| i >= 2)) {
         for w in [format!("+n{}p{}", WIDE_PADS[0].0, WIDE_PADS[0].1), format!("+n{}p{}", WIDE_PADS[1].0, WIDE_PADS[1].1)] {
             assert!(

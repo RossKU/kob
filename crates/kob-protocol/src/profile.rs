@@ -25,7 +25,7 @@
 //! - `genesis`: the genesis rules, which are where mint authority can come from and the companion
 //!   outputs that a genesis group may hold ([`crate::registry::verify_genesis`]).
 //! - `record_code`: the persisted one-byte program code of the executor. It is never reused
-//!   ([`RETIRED_RECORD_CODES`] keeps the codes of removed programs).
+//!   ([`RETIRED_RECORD_CODES`] lists the codes that no profile may take).
 //! - `review`: the review status (`reviewed`, `pending-review`, `test-only`) and its basis. It is
 //!   equal to the one of the shipped registry.
 //! - `networks`: the networks the tokens of the program exist on, where empty means any. A program
@@ -62,8 +62,8 @@ pub const PROGRAMS_JSON: &str = include_str!("../data/programs.json");
 /// Schema version of `data/programs.json`.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// Record codes of programs this build no longer embeds. A record log may still carry them, so no
-/// profile takes one of them again.
+/// Record codes that no profile may take. A record log may carry them for a program this build does
+/// not embed.
 pub const RETIRED_RECORD_CODES: [u8; 1] = [10];
 
 /// `data/programs.json`.

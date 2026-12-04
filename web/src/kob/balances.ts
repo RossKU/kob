@@ -228,8 +228,7 @@ export function withFreeBalances(
     // Sources may overlap, so each outpoint counts once.
     const k = `${u.transactionId}:${u.index}`;
     if (seen.has(k)) continue;
-    // For KRON the program's holder owner is spendable. That is address presence, or id_type 0 for
-    // a program whose holders are id_type 0.
+    // For KRON the program's holder owner is spendable, which is address presence (id_type 3).
     const program = programOf(u.covenantId);
     const into = isKeyOwned(u.state, program) ? free : isKronUnspendable(u.state, program) ? other : null;
     if (!into) continue;

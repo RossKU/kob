@@ -277,7 +277,7 @@ impl TemplateId {
         Some(if self.family() == Family::Kron { crate::family::KRON_TYPE_ADDR } else { crate::state::SCHEME_P2PK })
     }
 
-    /// The order kind `self`, of any family or build, as instantiated for tokens of `program`.
+    /// The order kind `self`, of any family, as instantiated for tokens of `program`.
     ///
     /// It is the kind of the program's family. A pair kind, a token program and a `program` that is
     /// not a token program are returned unchanged.
@@ -290,7 +290,7 @@ impl TemplateId {
 
     /// [`TemplateId::for_program`] for the token program whose template hash is `token_hash`.
     ///
-    /// A hash of no embedded program of `family` gives the default build of `family`.
+    /// A hash of no embedded program of `family` gives the kind in `family` ([`TemplateId::in_family`]).
     pub fn for_token_hash(self, family: Family, token_hash: &[u8; 32]) -> TemplateId {
         match crate::profile::by_hash(token_hash) {
             Some(p) if p.codec == family => self.for_profile(p),
@@ -305,7 +305,7 @@ impl TemplateId {
         self.in_family(p.codec)
     }
 
-    /// The same order kind in `family`, e.g. `KobAsk` in `Kron` is `KobAskKron`, the default build.
+    /// The same order kind in `family`, e.g. `KobAsk` in `Kron` is `KobAskKron`.
     ///
     /// Token programs and the pair kinds, which are one template for both families, are returned
     /// unchanged.

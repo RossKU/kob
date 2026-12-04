@@ -131,8 +131,7 @@ export async function loadFreeBalances(s: Services, pubkey: Hex, tokens: readonl
 /**
  * The combined balances of one key from its free balances (`loadFreeBalances`), live orders and
  * strays, with the program of every token read. A KRON program's holder owner decides which
- * key-held states are spendable (KForge: id_type 0). Without the programs a KForge holding reads
- * "not spendable by KOB".
+ * key-held states are spendable. Without a program the KRON family default (id_type 3) applies.
  */
 export function combineFreeBalances(free: FreeBalances, o: { maker: Hex; liveOrders: (OrderView | OrderSnapshot)[]; strays: StrayView[] }): CombinedBalances {
   return combineBalances({

@@ -62,7 +62,7 @@ pub struct Cand {
     pub order: usize,
     /// Covenant id of the order.
     pub id: CovId,
-    /// Template of the order, in its family and the build of its token program.
+    /// Template of the order, in the family of its token program.
     pub kind: TemplateId,
     /// Side of the book the candidate trades on.
     pub side: Side,

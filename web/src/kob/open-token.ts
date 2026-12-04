@@ -310,7 +310,7 @@ export async function findHeldToken(
   const stored = tracker.list(pubkey).filter((c) => c.tokenCovId.toLowerCase() === id).map((c) => c.program);
   // A failed holdings read leaves the stored candidates. The node check below still decides.
   const holdings = await tracker.heldTokens(pubkey).catch(() => []);
-  // Key-held under the holding's own program (KRON: its holder owner, id_type 0 for KForge).
+  // Key-held under the holding's own program (KRON: its holder owner, address presence).
   const held = holdings.filter((u) => u.covenantId.toLowerCase() === id && isKeyOwned(u.state, u.program)).map((u) => u.program);
   // One program per covenant id. Candidates naming two programs are refused by heldTokenView
   // without asking the node.

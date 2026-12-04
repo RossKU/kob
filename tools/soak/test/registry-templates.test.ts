@@ -62,3 +62,14 @@ test('the launchpad test programs pin what the embedded profiles say, and are ad
   assert.deepEqual([k7.template_id, k7.family, k7.extension_commitment, k7.max_token_inputs, k7.max_token_outputs], ['kforge-token-7214', 'kcc20', '0'.repeat(64), 6, 6]);
   assert.throws(() => soakTemplates([], ['KForge']), /unknown program KForge/);
 });
+
+test('an external token of a program the soak does not know is refused, naming the entry', () => {
+  const t = { ticker: 'OLD', name: 'Old', covenantId: 'ab'.repeat(32), decimals: 0 };
+  const odd = { ...t, program: 'KForgeToken1785' } as unknown as Parameters<typeof externalRegistryToken>[0];
+  assert.throws(() => externalRegistryToken(odd), /externalTokens OLD: unknown program KForgeToken1785/);
+  assert.throws(() => soakTemplates([odd]), /externalTokens OLD: unknown program KForgeToken1785/);
+  // No program is the standard 3 / 3 program, as is KCC20Ref.
+  const none = t as unknown as Parameters<typeof externalRegistryToken>[0];
+  assert.equal(externalRegistryToken(none).template_id, TEMPLATE_STANDARD.id);
+  assert.equal(externalRegistryToken({ ...t, program: 'KCC20Ref' }).template_id, TEMPLATE_STANDARD.id);
+});

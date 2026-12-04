@@ -127,9 +127,15 @@ export type TestProgram = keyof typeof TEST_PROGRAM_TEMPLATES;
 
 const ZERO32 = '0'.repeat(64);
 
-/** the registry template of an external token's program */
-export function templateOf(program: ExternalTokenConfig['program']) {
+/**
+ * The registry template of an external token's program. No program is the standard 3 / 3
+ * program. A name the soak does not know is an error that names the entry (`who`).
+ */
+export function templateOf(program: ExternalTokenConfig['program'] | undefined, who = 'externalTokens') {
   switch (program) {
+    case undefined:
+    case 'KCC20Ref':
+      return TEMPLATE_STANDARD;
     case 'KCC20PublicMint':
       return TEMPLATE_PUBLIC_MINT;
     case 'KronToken2433':
@@ -141,13 +147,13 @@ export function templateOf(program: ExternalTokenConfig['program']) {
     case 'KForgeToken7214':
       return TEMPLATE_KFORGE_7214;
     default:
-      return TEMPLATE_STANDARD;
+      throw new Error(`${who}: unknown program ${String(program)}`);
   }
 }
 
 export function externalRegistryToken(t: ExternalTokenConfig): Record<string, unknown> {
   if (!/^[0-9a-f]{64}$/.test(t.covenantId)) throw new Error(`externalTokens ${t.ticker}: covenantId must be 64 lowercase hex characters`);
-  const tpl = templateOf(t.program);
+  const tpl = templateOf(t.program, `externalTokens ${t.ticker}`);
   const kron = tpl.family === 'kron';
   if (kron && t.extensionCommitment && t.extensionCommitment !== ZERO32) throw new Error(`externalTokens ${t.ticker}: a KRON token has no extension commitment`);
   return {
@@ -175,10 +181,11 @@ export function externalRegistryToken(t: ExternalTokenConfig): Record<string, un
  */
 export function soakTemplates(external: readonly ExternalTokenConfig[], testPrograms: readonly string[] = []): unknown[] {
   for (const p of testPrograms) if (!(p in TEST_PROGRAM_TEMPLATES)) throw new Error(`testPrograms: unknown program ${p}`);
+  for (const t of external) templateOf(t.program, `externalTokens ${t.ticker}`);
   const out: { id: string }[] = [TEMPLATE_STANDARD];
   for (const tpl of [TEMPLATE_PUBLIC_MINT, TEMPLATE_KRON_2433, TEMPLATE_KRON_2732, TEMPLATE_KASPAROCKET_11458, TEMPLATE_KFORGE_7214]) {
     const named = testPrograms.some((p) => TEST_PROGRAM_TEMPLATES[p as TestProgram] === tpl);
-    if (named || external.some((t) => templateOf(t.program) === tpl)) out.push(tpl);
+    if (named || external.some((t) => templateOf(t.program, `externalTokens ${t.ticker}`) === tpl)) out.push(tpl);
   }
   return out;
 }
