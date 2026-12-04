@@ -221,17 +221,6 @@ describe('a KRON input the app calls the wallet\'s own holding is not refused: t
   });
 });
 
-describe('a KRON program whose holders sign their own inputs is not concerned by the rule', () => {
-  it('the same take read under KForgeToken1785 (holder type 0) is not caught by kronByPresence', () => {
-    const b = kob.build(takeRequest('kron.take.ask.partial'));
-    const s = decodeSigning({ kob, built: b, maker: MAKER.pk, registry: null });
-    expect(kronByPresence(s, b, MAKER.pk)?.index).toBe(kronAt(b));
-    const kforge = clone(b);
-    (kforge.plans[kronAt(b)] as unknown as { template: string }).template = 'KForgeToken1785';
-    expect(kronByPresence(s, kforge, MAKER.pk)).toBeNull();
-  });
-});
-
 describe('the honest KRON flows the frame still signs', () => {
   const noProblem = (b: BuiltTx) => {
     const s = frame(b);

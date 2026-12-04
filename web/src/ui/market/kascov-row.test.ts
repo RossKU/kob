@@ -11,7 +11,6 @@ const templates = kob.templates();
 const hashOf = (name: string): string => templates.find((x) => x.name === name)!.hash;
 const ROCKET = hashOf('KaspaRocketToken11458');
 const REF_8X8 = hashOf('KCC20Ref_8x8');
-const FORGE = hashOf('KForgeToken1785');
 const ID = (c: string) => c.repeat(64);
 const registry: TokenRegistry = { network: 'testnet-10', templates: [], templateChecks: [], tokens: [], byCovenantId: new Map() };
 const k = (over: Partial<KascovToken> = {}): KascovToken => ({
@@ -36,6 +35,5 @@ describe('kascovRowOf', () => {
     expect(kascovRowOf(ID('1'), [k({ templateHash: null })], ctx('testnet-10'))).toBeNull();
     expect(kascovRowOf(ID('1'), [k({ templateHash: 'ff'.repeat(32) })], ctx('testnet-10'))).toBeNull();
     expect(kascovRowOf(ID('1'), [k({ templateHash: REF_8X8 })], ctx('mainnet'))).toBeNull();
-    expect(kascovRowOf(ID('1'), [k({ templateHash: FORGE })], ctx('mainnet'))).toBeNull();
   });
 });

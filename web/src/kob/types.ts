@@ -40,15 +40,8 @@ export type BaseKind = KasKind | PairKind | CurveKind;
  * one template, because its state names both families.
  */
 export type OrderKind = BaseKind | `${KasKind}Kron`;
-/**
- * The id_type 0 builds of the KRON kinds (`KobAskKronD0`, ...).
- * kob-wasm instantiates them for a KRON program whose holders are id_type 0.
- * Their states are the KRON kinds' states, which `AnyState` tags `KobAskKron`, ...
- * Only plans and records name the build.
- */
-export type KronD0Template = `${KasKind}KronD0`;
-/** Any template kob-wasm instantiates: an order kind, a KRON id_type 0 build or a token program. */
-export type TemplateName = OrderKind | KronD0Template | TokenProgram;
+/** Any template kob-wasm instantiates: an order kind or a token program. */
+export type TemplateName = OrderKind | TokenProgram;
 // The token programs are declared once in crates/kob-protocol/data/programs.json.
 // scripts/gen-programs.mjs generates programs.generated from it.
 import type { Kcc20Program, KronProgram, TokenProgram } from './programs.generated';
@@ -671,7 +664,7 @@ export type SigPlan =
    * KRON token input. It has no leader and no signature of its own, because address presence is a
    * P2PK input of the owner elsewhere. `witnesses` is hex, one input index per token input.
    */
-  | { kind: 'kronToken'; template: TokenProgram; state: KronState; nextStates: KronState[]; witnesses: Hex; signer?: Hex }
+  | { kind: 'kronToken'; template: TokenProgram; state: KronState; nextStates: KronState[]; witnesses: Hex }
   /**
    * The maker's `cancel(sig)` of an order under a retired template. `retired` is that template's
    * hash and `template` is the current kind of the same state layout. There is no other entry.

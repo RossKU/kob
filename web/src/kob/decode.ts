@@ -53,7 +53,7 @@ import { DAA_PER_SECOND, PRESENT_MARGIN_DAA } from './chain-present';
 import { AUTO_COIN, LOCK_COIN_MAX, creatorLock, type CreatorLockInfo } from './creator-lock';
 import type { WalletId } from '../wallet/types';
 import {
-  baseKind, custodiesOf, describeOrder, extensionOf, familyOfKind, formatKas, formatUnits, isOrderKind, isPairKind, kindFor, big, orderKindOfTemplate, pairFactsOf,
+  baseKind, custodiesOf, describeOrder, extensionOf, familyOfKind, formatKas, formatUnits, isOrderKind, isPairKind, kindFor, big, pairFactsOf,
   type OrderDescription,
   type PairTokenFacts,
 } from './order-facts';
@@ -715,9 +715,8 @@ function planSigner(p: SigPlan): Hex | null {
     case 'tokenLeader':
     case 'tokenDelegator': return p.witness.kind === 'p2pk' ? p.witness.value : null;
     // a KRON token input carries no signature (address presence is a P2PK input of the owner
-    // elsewhere), except an id_type 0 holder's (a token-level signature in its signature column:
-    // KForge)
-    case 'kronToken': return p.signer ?? null;
+    // elsewhere)
+    case 'kronToken': return null;
     // the maker's cancel of an order under a retired template: the maker's SIGHASH_ALL signature
     case 'retiredCancel': return p.maker;
     // the coin of a creator lock: a signature of its key
@@ -1157,7 +1156,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
   const newCovenantIds = new Set<Hex>(recovered.map((r) => r.covenantId));
   const recoveredByOutput = new Map(recovered.map((r) => [r.output, r]));
   for (const c of built.covenants) {
-    if (c.template && isOrderKind(orderKindOfTemplate(c.template)) && !c.outputs.some((o) => recoveredByOutput.has(o))) {
+    if (c.template && isOrderKind(c.template) && !c.outputs.some((o) => recoveredByOutput.has(o))) {
       add('order-unrecorded', `output ${c.outputs[0]} creates a ${c.template} covenant without a valid placement record: it would be invisible to matchers and to you`, { output: c.outputs[0] });
     }
   }

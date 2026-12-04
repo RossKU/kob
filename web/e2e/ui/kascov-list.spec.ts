@@ -22,7 +22,6 @@ const NO_IMAGE = ID(0xa4); // no image at all
 const UNPINNED = ID(0xa5); // a program this build does not pin
 const PUBLIC_MINT = ID(0xa6); // KCC20PublicMint
 const INVALID = ID(0xa7); // kascov calls it invalid: its status never decides the listing (only a `verified` one shows the chip)
-const MAINNET_ONLY = ID(0xa8); // pinned but not enabled on... (KForge: testnet-10 only, so this one IS listed on testnet-10)
 /** The second token the mock stack lists (its registry), with KOB's own ticker. */
 const KOB_OTHER = ID(0xe6);
 const CREATOR_URL = 'https://storage.googleapis.com/kaspa-rocket-prod-uploads/no-cors.png';
@@ -38,7 +37,6 @@ const tokens = (exkcc: string): MockKascovToken[] => [
   { covenant_id: UNPINNED, claimed_ticker: 'GHOST', claimed_name: 'Not A Pinned Program', program: 'ee'.repeat(32) },
   { covenant_id: PUBLIC_MINT, claimed_ticker: 'MINTY', claimed_name: 'Public Mint Token', program: MINT },
   { covenant_id: INVALID, claimed_ticker: 'BAD', claimed_name: 'Called Invalid', status: 'invalid', program: MINT },
-  { covenant_id: MAINNET_ONLY, claimed_ticker: 'FORGE', claimed_name: 'Testnet Only Program', program: programHash('KForgeToken1785') },
   // A token KOB knows: KOB's ticker and decimals stand, the disagreement is a note.
   { covenant_id: exkcc, claimed_ticker: 'FAKE', claimed_name: 'Not The Name', claimed_decimals: 2 },
 ];
@@ -76,13 +74,13 @@ test.describe('with kascov.io', () => {
 
     // The program decides: a pinned program on this network is listed (kascov's status does not
     // decide it), an unpinned one is not.
-    for (const id of [SAVED, MISMATCH, NO_CORS, NO_IMAGE, PUBLIC_MINT, INVALID, MAINNET_ONLY]) await expect(page.getByTestId(`token-row-${id}`)).toHaveCount(1);
+    for (const id of [SAVED, MISMATCH, NO_CORS, NO_IMAGE, PUBLIC_MINT, INVALID]) await expect(page.getByTestId(`token-row-${id}`)).toHaveCount(1);
     await expect(page.getByTestId(`token-row-${UNPINNED}`)).toHaveCount(0);
 
     // KOB's rows come first and keep their ticker. The disagreement is a note, never a replacement.
     const ids = await shownIds(page);
     expect(ids[0]).toBe(exkcc);
-    expect(new Set(ids)).toEqual(new Set([exkcc, KOB_OTHER, SAVED, MISMATCH, NO_CORS, NO_IMAGE, PUBLIC_MINT, INVALID, MAINNET_ONLY]));
+    expect(new Set(ids)).toEqual(new Set([exkcc, KOB_OTHER, SAVED, MISMATCH, NO_CORS, NO_IMAGE, PUBLIC_MINT, INVALID]));
     await expect(page.getByTestId(`token-link-${exkcc}`)).toContainText('EXKCC');
     // A short badge each. The full sentence with both values is the tooltip, and a tap or the
     // keyboard opens it as a panel (a title does not exist on a touch screen).

@@ -11,8 +11,8 @@
 //   * KRON `id_type` 2 is a covenant id, which is KOB custody.
 //   * KRON `id_type` 0 is a pubkey with a token-level signature, and 1 is a script hash.
 //
-// The key-held type of a program's holders is `holderOwner` in its profile. KForge uses 0, so KOB
-// delivers to id_type 0. The builders spend that type and refuse the other.
+// The key-held type of a program's holders is `holderOwner` in its profile (KRON: 3). The builders
+// spend that type and refuse the other.
 import { CODEC_OF_PROGRAM, TOKEN_PROGRAMS } from './programs.generated';
 import type { Family, Hex, KronState, TokenProgram, TokenState, Kcc20State, U64 } from './types';
 

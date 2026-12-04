@@ -39,8 +39,8 @@ import { isGenesisBinding } from '../kob/covenant-id';
 import { boughtOf, fillArg, type DecodedInput, type DecodedOutput, type SigningSummary } from '../kob/decode';
 import { creatorLock } from '../kob/creator-lock';
 import { custodiesOf, extensionOf, familyOfKind, pairFactsOf } from '../kob/order-facts';
-import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, acceptsAsSellCustody, holderOwnerOf, programOfHash } from '../kob/token-state';
-import type { BuiltTx, Hex, OrderState, SigPlan, TokenProgram } from '../kob/types';
+import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, acceptsAsSellCustody, programOfHash } from '../kob/token-state';
+import type { BuiltTx, Hex, OrderState, SigPlan } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
 import { formatKas } from '../kob/units';
 import { t } from '../i18n';
@@ -71,15 +71,13 @@ const recipientOf = (o: DecodedOutput): string => (o.recipient ? t('signer.shape
  * holding is counted as spent by the wallet. Against an order that ends that is the worst case for
  * the wallet; against an order that continues the decoder counts only the holdings the wallet
  * signs (kob/decode.ts `outputSideHoldings`), and `unsignedNotAdmitted` bounds which such
- * holdings may be unsigned. A program whose holders sign their own inputs (holder type 0) is not
- * concerned.
+ * holdings may be unsigned.
  */
 export function kronByPresence(s: SigningSummary, built: BuiltTx, maker: Hex): DecodedInput | null {
   if (!s.inputs.some((d) => d.willSign && d.type === 'kas' && d.ownedBy === 'maker')) return null;
   return s.inputs.find((d) => {
-    const plan = built.plans[d.index] as { kind?: string; template?: TokenProgram } | undefined;
+    const plan = built.plans[d.index] as { kind?: string } | undefined;
     if (d.willSign || plan?.kind !== 'kronToken') return false;
-    if (holderOwnerOf(plan.template, 'kron') !== KRON_ID_ADDR) return false;
     return !(d.type === 'token' && d.ownedBy === 'maker' && d.token?.owner === maker && d.token.ownerScheme === KRON_ID_ADDR);
   }) ?? null;
 }
@@ -197,7 +195,7 @@ export function unsignedNotAdmitted(s: SigningSummary, built: BuiltTx, kob: KobW
   const coin = s.inputs.some((d) => d.willSign && d.type === 'kas' && d.ownedBy === 'maker' && plans[d.index]?.kind === 'p2pk');
   const presenceUnit = (d: DecodedInput) => {
     const p = plans[d.index];
-    return coin && p?.kind === 'kronToken' && holderOwnerOf(p.template, 'kron') === KRON_ID_ADDR && d.ownedBy === 'maker' && d.token?.owner === maker && d.token.ownerScheme === KRON_ID_ADDR;
+    return coin && p?.kind === 'kronToken' && d.ownedBy === 'maker' && d.token?.owner === maker && d.token.ownerScheme === KRON_ID_ADDR;
   };
   // a share of the wallet's creator lock: the decoder marks it only next to that lock's coin
   const lockShare = (d: DecodedInput) => d.ownedBy === 'maker' && !!d.token?.locked;

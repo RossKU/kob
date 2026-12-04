@@ -58,19 +58,19 @@ describe('loadFreeBalances', () => {
 });
 
 describe('combineFreeBalances', () => {
-  it('a KForge holding of the key (id_type 0, a token outside the registry) is free, not "not spendable by KOB" (TN10 2026-10-15)', async () => {
+  it('a KRON holding of the key (address presence, a token outside the registry) is free; an id_type 0 state is not spendable by KOB', async () => {
     const KF = '38'.repeat(32);
-    const kforge: HeldTokenUtxo = {
-      transactionId: '4e'.repeat(32), index: 0, amount: '90000000', covenantId: KF, program: 'KForgeToken1785',
-      state: { amount: '5000000', owner: ME, id_type: 0, is_minter: 0 },
-    } as unknown as HeldTokenUtxo;
-    const free = await loadFreeBalances(services([kforge], []), ME, [], { anyToken: true });
+    const held = (id_type: number): HeldTokenUtxo =>
+      ({
+        transactionId: '4e'.repeat(32), index: id_type, amount: '90000000', covenantId: KF, program: 'KronToken2433',
+        state: { amount: '5000000', owner: ME, id_type, is_minter: 0 },
+      }) as unknown as HeldTokenUtxo;
+    const free = await loadFreeBalances(services([held(3)], []), ME, [], { anyToken: true });
     const c = combineFreeBalances(free, { maker: ME, liveOrders: [], strays: [] });
     const row = c.tokens.find((t) => t.token === KF)!;
     expect([row.free, row.notSpendable]).toEqual([5_000_000n, 0n]);
-    // Without the program the same state reads as another key-held type (the KRON default holder is
-    // address presence).
-    const bare = combineFreeBalances({ ...free, programOf: undefined } as never, { maker: ME, liveOrders: [], strays: [] });
-    expect(bare.tokens.find((t) => t.token === KF)!.notSpendable).toBe(5_000_000n);
+    const other = await loadFreeBalances(services([held(0)], []), ME, [], { anyToken: true });
+    const d = combineFreeBalances(other, { maker: ME, liveOrders: [], strays: [] });
+    expect(d.tokens.find((t) => t.token === KF)!.notSpendable).toBe(5_000_000n);
   });
 });

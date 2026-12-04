@@ -11,7 +11,6 @@ const templates = kob.templates();
 const hashOf = (name: string): string => templates.find((t) => t.name === name)!.hash;
 const PUBLIC_MINT = hashOf('KCC20PublicMint');
 const ROCKET = hashOf('KaspaRocketToken11458');
-const FORGE = hashOf('KForgeToken1785');
 const REF_8X8 = hashOf('KCC20Ref_8x8');
 const REF = hashOf('KCC20Ref');
 const ID = (c: string) => c.repeat(64);
@@ -45,11 +44,9 @@ describe('kascovTradable: the program hash decides, on this network', () => {
     expect(kascovTradable(REF_8X8, 'testnet-10', templates)).toBe(true);
   });
 
-  it('a program of the profile table that is not on this network: KForge is testnet-10 only, KaspaRocket mainnet and testnet-10', () => {
+  it('a program of the profile table that is not on this network: KaspaRocket is on mainnet and testnet-10', () => {
     expect(kascovTradable(ROCKET, 'testnet-10', templates)).toBe(true);
     expect(kascovTradable(ROCKET, 'mainnet', templates)).toBe(true);
-    expect(kascovTradable(FORGE, 'testnet-10', templates)).toBe(true);
-    expect(kascovTradable(FORGE, 'mainnet', templates)).toBe(false);
     expect(kascovTradable(ROCKET, 'testnet-11', templates)).toBe(false);
   });
 
@@ -92,8 +89,7 @@ describe('mergeKascov: tokens kascov adds', () => {
     expect(r.facts).toContain('genesis_unverified');
   });
 
-  it('not on mainnet when the program is testnet-10 only, not without a program hash, not when the program is not pinned', () => {
-    expect(mergeKascov([], [k({ templateHash: FORGE })], ctx('mainnet'))).toEqual([]);
+  it('not without a program hash, not when the program is not pinned', () => {
     expect(mergeKascov([], [k()], ctx('mainnet'))).toHaveLength(1);
     expect(mergeKascov([], [k({ templateHash: null })], ctx('testnet-10'))).toEqual([]);
     expect(mergeKascov([], [k({ templateHash: 'ff'.repeat(32) })], ctx('testnet-10'))).toEqual([]);

@@ -190,8 +190,7 @@ describe('a take the private-key signer refuses', () => {
       expect(signerRefusesTake('local-key', program, null)).toBe(false);
       expect(signerRefusesTake('kasware', program, { side: 'buy' })).toBe(false);
     }
-    // holders that sign their own inputs, and KCC-20
-    expect(signerRefusesTake('local-key', 'KForgeToken1785', { side: 'buy' })).toBe(false);
+    // KCC-20
     expect(signerRefusesTake('local-key', 'KCC20Ref', { side: 'buy' })).toBe(false);
     expect(signerRefusesTake('local-key', null, { side: 'buy' })).toBe(false);
   });

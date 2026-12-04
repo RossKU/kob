@@ -52,12 +52,6 @@ export const kindFor = (k: BaseKind, family: Family): OrderKind => (family === '
 /** True if `k` is an order kind as kob-wasm tags it. */
 export const isOrderKind = (k: string): k is OrderKind => (ORDER_KINDS as readonly string[]).includes(k);
 /**
- * The order kind of a template name.
- * A delivery id_type 0 build (`KobAskKronD0`, a KRON program with id_type 0 holders) maps to its
- * KRON kind.
- */
-export const orderKindOfTemplate = (t: string): string => (/^Kob[A-Za-z]+KronD0$/.test(t) ? t.slice(0, -2) : t);
-/**
  * True for kinds that may hold tokens in custody.
  * The ask-side KAS kinds hold the maker's tokens in one custody UTXO owned by the order
  * (docs/spec/matcher.md 1.2). Every pair kind may hold custodies of A, of B or both.

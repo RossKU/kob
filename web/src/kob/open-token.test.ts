@@ -174,11 +174,9 @@ describe('program review: prototypes are not traded on mainnet without a registr
     expect(programAllowed('KCC20Ref_8x8', 'testnet-10')).toBe(true);
     expect(programAllowed('NoSuchProgram', 'testnet-10')).toBe(false);
     // a program whose profile lists its networks is allowed on those only (KaspaRocket and KForge's
-    // KCC-20 build: mainnet and testnet-10; KForge's legacy KRON-layout program: testnet-10)
+    // KCC-20 build: mainnet and testnet-10)
     expect(programAllowed('KaspaRocketToken11458', 'testnet-10')).toBe(true);
     expect(programAllowed('KaspaRocketToken11458', 'mainnet')).toBe(true);
-    expect(programAllowed('KForgeToken1785', 'testnet-10')).toBe(true);
-    expect(programAllowed('KForgeToken1785', 'mainnet')).toBe(false);
     expect(programAllowed('KForgeToken7214', 'testnet-10')).toBe(true);
     expect(programAllowed('KForgeToken7214', 'mainnet')).toBe(true);
     expect(programAllowed('KaspaRocketToken11458', 'testnet-11')).toBe(false);
@@ -238,17 +236,17 @@ describe('findHeldToken: the programs of the stored candidates and of the node-c
     expect((await findHeldToken(failing, kob, OWNER, ID, 'mainnet')).ok).toBe(true);
   });
 
-  it('a KRON holding counts under the holder owner of its program (KForge: id_type 0, not address presence)', async () => {
+  it('a KRON holding counts under the holder owner of its program (address presence, not id_type 0)', async () => {
     const kron = (id_type: number) => ({ amount: '5', owner: OWNER, id_type, is_minter: 0 });
     const src = (id_type: number) => ({
       list: () => [],
-      heldTokens: async () => [{ covenantId: ID, program: 'KForgeToken1785', state: kron(id_type) } as never],
+      heldTokens: async () => [{ covenantId: ID, program: 'KronToken2433', state: kron(id_type) } as never],
       tokenUtxosFor: async () => [{ transactionId: '11'.repeat(32), index: 0, amount: '100000000', covenantId: ID, state: kron(id_type) } as never],
     });
     // held: the program is found (and the open-token path, KCC-20 only, names why it stops)
-    expect(await findHeldToken(src(0), kob, OWNER, ID, 'testnet-10')).toEqual({ ok: false, reason: 'not-kcc20' });
-    // an address-presence state under KForge is not a holding of it
-    expect(await findHeldToken(src(3), kob, OWNER, ID, 'testnet-10')).toEqual({ ok: false, reason: 'not-held' });
+    expect(await findHeldToken(src(3), kob, OWNER, ID, 'testnet-10')).toEqual({ ok: false, reason: 'not-kcc20' });
+    // an id_type 0 state is not a holding of a KRON program
+    expect(await findHeldToken(src(0), kob, OWNER, ID, 'testnet-10')).toEqual({ ok: false, reason: 'not-held' });
   });
 });
 

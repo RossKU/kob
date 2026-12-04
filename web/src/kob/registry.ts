@@ -473,7 +473,7 @@ function validate(doc: unknown, expectedNetwork?: string): { json: RegistryJson;
         if (s.id_type !== undefined || s.is_minter !== undefined || s.delivery_id_type !== undefined) bad('kcc20 escrow must not carry kron fields');
       } else if (t.family === 'kron') {
         if (s.id_type !== 2 || s.is_minter !== 0) bad('kron escrow must be id_type 2 (covenant id) with is_minter 0');
-        if (s.delivery_id_type !== 0 && s.delivery_id_type !== 3) bad('kron delivery_id_type must be 3 (address presence) or 0 (pubkey)');
+        if (s.delivery_id_type !== 3) bad('kron delivery_id_type must be 3 (address presence)');
         if (s.owner_scheme !== undefined || s.borrow_scheme !== undefined) bad('kron escrow must not carry kcc20 fields');
       }
     }
