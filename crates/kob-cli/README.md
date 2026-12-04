@@ -177,6 +177,12 @@ Defaults match the web wallet: a minimum fill worth 10 KAS, a 1 KAS carrier per 
 tip 0. A pair order (`--quote`) with no `--tip` carries the keeper tip of the pair over its amount.
 Every option per kind: [REFERENCE.md](REFERENCE.md#order-kinds-every-option).
 
+**An order worth less than the minimum order value is signed with a warning.** The indexer lists a
+plain sell or buy only when it is worth at least its executor's minimum order value: a sell's amount
+at its price, a buy's escrow. `kob place` and `kob replace` warn below it
+(`ORDER_VALUE_BELOW_MINIMUM`), with the minimum that the indexer's `/v1/health` reports, else the
+default 1 KAS. Such an order is indexed but in no book, so it never fills until you cancel it.
+
 **Market orders start at a node-confirmed price.** Every order in the KAS book is looked up on the
 node before planning, and orders only the indexer lists are left out (`BOOK_ORDERS_DROPPED`). That
 proves the listed orders exist, not that the indexer hides none, so a checked KAS book and an

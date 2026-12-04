@@ -519,15 +519,10 @@ impl ListingRules {
                 }
             }
         }
-        // The order's value: its amount at its quote (rounded down, i128: never overflows), a bid's
-        // escrow; an order without a KAS quote (a pair order) or a scale is not measured here.
-        let value: Option<i128> = match (o.amount, o.price, o.scale) {
-            (Some(amount), Some(price), Some(scale)) => {
-                Some(kob_protocol::state::quote_exact(amount, price, scale, kob_protocol::state::Round::Down).unwrap_or(0))
-            }
-            (None, Some(_), Some(_)) => Some(o.carrier as i128),
-            _ => None,
-        };
+        // The order's value is its amount at its quote, or a bid's escrow. The rule is shared with
+        // the clients' warnings. An order without a KAS quote (a pair order) or a scale is not
+        // measured here.
+        let value = kob_protocol::state::listing_value(o.amount, o.price, o.scale, o.carrier);
         if value.is_some_and(|v| v < self.min_order_value_sompi as i128) {
             return Err("order_value_below_minimum".into());
         }

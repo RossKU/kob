@@ -103,6 +103,10 @@ pub const MAX_EXPECTED_UPDATES: i64 = 1_000;
 pub const UNLIMITED_REPEAT_COUNT: i64 = 10_000_000;
 /// Most arming updates that a repeating stop entry pre-funds.
 pub const MAX_ENTRY_ARM_UPDATES: i64 = 10;
+/// The executor's default minimum order value, in sompi (1 KAS): kobd
+/// `ListingRules::min_order_value_sompi`. The web ticket's `DEFAULT_MIN_ORDER_VALUE_SOMPI` is the
+/// same.
+pub const DEFAULT_MIN_ORDER_VALUE_SOMPI: i64 = 100_000_000;
 
 // -------------------------------------------------------------------------------------- vocabulary
 
@@ -298,11 +302,32 @@ pub struct Env {
     pub pair: Option<PairPart>,
     /// How a buy delivers (`--delivery`, the stored receive threshold).
     pub delivery: delivery::Request,
+    /// The minimum order value of the indexer's executor.
+    pub min_order_value: MinOrderValue,
 }
 
 impl Env {
     pub(crate) fn carrier(&self) -> i64 {
         self.carrier.unwrap_or(DEFAULT_ORDER_CARRIER) as i64
+    }
+}
+
+/// The minimum order value to warn at, in sompi.
+///
+/// It is the indexer's when `/v1/health` reports one (`min_order_value_sompi`), else
+/// [`DEFAULT_MIN_ORDER_VALUE_SOMPI`]. An order worth less is indexed but never listed, so it is in
+/// no book and never fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MinOrderValue {
+    /// The minimum, in sompi.
+    pub sompi: i64,
+    /// The indexer reported it. Otherwise it is the default.
+    pub from_indexer: bool,
+}
+
+impl Default for MinOrderValue {
+    fn default() -> Self {
+        MinOrderValue { sompi: DEFAULT_MIN_ORDER_VALUE_SOMPI, from_indexer: false }
     }
 }
 
@@ -3666,6 +3691,49 @@ pub(crate) fn stop_evidence_issues(env: &Env, plan: &Plan) -> Vec<Issue> {
         .collect()
 }
 
+/// The warning for a plain KAS order worth less than the minimum order value, as the web ticket's
+/// `minValueNote`. An order worth exactly the minimum is listed.
+///
+/// The order is a sell or a buy whose order UTXO holds `carrier` sompi. Its value is measured as
+/// the executor measures it ([`kob_protocol::state::listing_value`]). Every other kind gives none.
+pub(crate) fn min_value_issue(min: MinOrderValue, order: &AnyState, carrier: u64) -> Option<Issue> {
+    let value = match order {
+        AnyState::KobAsk(s) | AnyState::KobAskKron(s) => {
+            kob_protocol::state::listing_value(Some(s.amount_left), Some(s.price), Some(s.scale).filter(|x| *x > 0), carrier)
+        }
+        AnyState::KobBid(s) | AnyState::KobBidKron(s) => {
+            kob_protocol::state::listing_value(None, Some(s.price), Some(s.scale).filter(|x| *x > 0), carrier)
+        }
+        _ => None,
+    }?;
+    if value >= min.sompi as i128 {
+        return None;
+    }
+    let kas = |v: i128| super::units::kas(v);
+    let of = if min.from_indexer {
+        format!("the indexer's minimum order value of {}", kas(min.sompi as i128))
+    } else {
+        format!("the default minimum order value of {} (the indexer reported none)", kas(min.sompi as i128))
+    };
+    Some(warning(
+        "ORDER_VALUE_BELOW_MINIMUM",
+        format!(
+            "the order is worth {}, under {of}: it is indexed but not listed, so it is in no book and never fills until you \
+             cancel it",
+            kas(value)
+        ),
+    ))
+}
+
+/// The [`min_value_issue`] of a plan of one plain KAS order. A pair order and a plan of several
+/// orders give none.
+pub(crate) fn plan_min_value_issue(env: &Env, plan: &Plan) -> Option<Issue> {
+    if env.pair.is_some() || plan.states.len() != 1 {
+        return None;
+    }
+    min_value_issue(env.min_order_value, &plan.states[0], plan.request.as_ref()?.value)
+}
+
 /// Plans an order.
 ///
 /// It never panics for user input. Problems are issues, and `ok` is false when one is an error.
@@ -3696,6 +3764,7 @@ pub fn plan_order(env: &Env, intent: &Intent) -> Plan {
         _ => {}
     }
     extra.extend(stop_evidence_issues(env, &plan));
+    extra.extend(plan_min_value_issue(env, &plan));
     if has_error(&extra) {
         plan.ok = false;
     }

@@ -311,7 +311,7 @@ Every key the handler returns:
 | `lag_blue` | number or `null` | Blue score between the cursor and the node's sink at the last request; `null` before it is measured. |
 | `alarms` | array | One entry `{"lag_hours_at_least": h, "lag_seconds": s}` per configured threshold the lag has reached. Thresholds are the top-level `lag_alarm_hours` (default `[1, 6, 12, 24]`). Empty while `lag_seconds` is unknown. |
 | `settle_depth_daa` | number | The depth (in DAA) at which a view counts as `settled`; default 100. |
-| `min_order_value_sompi` | string | The smallest order this executor lists, in sompi as a decimal string (`[rules] min_order_value_sompi` of its config; default `"100000000"`, 1 KAS): the order's amount at its quote, a bid's escrow. A smaller order is indexed (status, cancel) but never listed (`unlisted_reason: "order_value_below_minimum"`), so it is in no book and never fills. The web app warns below it. |
+| `min_order_value_sompi` | string | The smallest order this executor lists, in sompi as a decimal string (`[rules] min_order_value_sompi` of its config; default `"100000000"`, 1 KAS): the order's amount at its quote, a bid's escrow. A smaller order is indexed (status, cancel) but never listed (`unlisted_reason: "order_value_below_minimum"`), so it is in no book and never fills. The web app and the CLI (`kob place`, `kob replace`: `ORDER_VALUE_BELOW_MINIMUM`) warn below it. |
 | `open_node_connections` | number | Connections this process holds open to Kaspa nodes now, of every client (the indexer's, the matcher's, the x402 facilitator's); one unused for 60 s is closed. Per node: `nodes[].open_connections`. Metric `kob_open_node_connections`. |
 
 **Counters and totals** (all numbers)

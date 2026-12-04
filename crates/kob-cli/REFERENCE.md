@@ -62,6 +62,9 @@ Guards (also the wallet's): tick, value and 90-day bounds, self-trade, the FOK d
   (`--ack-market-start` only; a pair buy also when the pair has no KAS reference). A smaller buy gets a note
   (`MARKET_START_CONFIRMED` on the KAS book).
 - **Indexer checks.** Self-trade and book checks need the indexer; `--ack-no-guards` places the order when it cannot answer.
+- **Minimum order value.** A plain sell or buy worth less than the executor's minimum order value (a sell's amount at its
+  price, a buy's escrow) is signed with a warning (`ORDER_VALUE_BELOW_MINIMUM`, also on `kob replace`): the indexer indexes
+  it but lists it in no book, so it never fills. The minimum is the one the indexer's `/v1/health` reports, else 1 KAS.
 - Every UTXO the indexer names is looked up on the node before it is spent.
 - The token outputs a command's own transaction creates (its token change) are recorded locally (`$KOB_STATE_DIR`, else
   `%LOCALAPPDATA%\kob` on Windows, `$XDG_STATE_HOME/kob` or `~/.local/state/kob`). The next command can spend them before the

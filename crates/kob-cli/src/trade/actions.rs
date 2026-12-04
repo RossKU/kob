@@ -932,7 +932,8 @@ pub fn run_replace(args: &[String]) -> i32 {
             return Err("nothing to change: give --price, --amount, --tip, --stop, --stop-limit, --add-kas, --renew or --gtd".into());
         }
         // Never below the order's own UTXO; a new expiry needs the indexer's witness to agree (finding R9FC-1)
-        let clock = data::indexer_witness(indexer, data::clock(node)?.at_least([live.order.utxo.block_daa_score as i64]));
+        let health = data::indexer_health(indexer);
+        let clock = data::witnessed(health.as_ref(), data::clock(node)?.at_least([live.order.utxo.block_daa_score as i64]));
         if clock.disputed && gtd.is_some() {
             return Err(coded(
                 "CLOCK_DISPUTED",
@@ -983,6 +984,7 @@ pub fn run_replace(args: &[String]) -> i32 {
         lines.extend(trade_lines(&live, &rep, clock.daa, &u));
         let mut issues: Vec<Issue> = notes.into_iter().map(|n| issue("REPLACE_NOTE", Severity::Info, n)).collect();
         issues.extend(cross_issues);
+        issues.extend(super::plan::min_value_issue(data::min_order_value_of(health.as_ref()), &rep, value as u64));
         issues.extend(ms.iter().filter_map(|m| m.listing_issue(true)));
         Ok((
             Ready {

@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::http;
 use super::market::{self, TokenMarket};
-use super::plan::{Book, BookOrder, Clock, Level, OwnOrder, Side};
+use super::plan::{Book, BookOrder, Clock, Level, MinOrderValue, OwnOrder, Side};
 use crate::common::{lookup, maker_funding, order_spk, order_template, spk_bytes, utxo_of, NODE_TIMEOUT};
 use crate::inputs;
 
@@ -105,7 +105,32 @@ pub fn verified_present(cursor_daa: i64, cursor_time_ms: Option<i64>, now_ms: i6
 /// it marks the clock `disputed`: a timed order is refused, a cancel never is. No answer, no cursor
 /// or no cursor time (an older kobd) is no witness.
 pub fn indexer_witness(indexer: &str, clock: Clock) -> Clock {
-    let Ok(h) = http::get_ok(indexer, "/v1/health", INDEXER_TIMEOUT) else { return clock };
+    witnessed(indexer_health(indexer).as_ref(), clock)
+}
+
+/// The indexer's `/v1/health`, or `None` when it does not answer.
+pub fn indexer_health(indexer: &str) -> Option<Value> {
+    http::get_ok(indexer, "/v1/health", INDEXER_TIMEOUT).ok()
+}
+
+/// The minimum order value that `/v1/health` reports (`min_order_value_sompi`, sompi as a decimal
+/// string or a number), else the default, as the web ticket's `minOrderValueOf`.
+pub fn min_order_value_of(health: Option<&Value>) -> MinOrderValue {
+    let v = health.and_then(|h| h.get("min_order_value_sompi"));
+    let reported = match v {
+        Some(Value::String(s)) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => s.parse::<i64>().ok(),
+        Some(Value::Number(n)) => n.as_i64().filter(|n| *n >= 0),
+        _ => None,
+    };
+    match reported {
+        Some(sompi) => MinOrderValue { sompi, from_indexer: true },
+        None => MinOrderValue::default(),
+    }
+}
+
+/// [`indexer_witness`] of a `/v1/health` already read (`None`: the indexer did not answer).
+pub fn witnessed(health: Option<&Value>, clock: Clock) -> Clock {
+    let Some(h) = health else { return clock };
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let Some(seen) = h
         .get("cursor_daa")

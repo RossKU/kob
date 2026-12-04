@@ -99,6 +99,7 @@ pub(super) fn env(m: &TokenMarket) -> Env {
         pair: None,
         // The other tests pin mode 0; the delivery tests ask for the default themselves.
         delivery: super::delivery::Request { choice: Some(super::delivery::Choice::Each), ..Default::default() },
+        min_order_value: Default::default(),
     }
 }
 
@@ -907,4 +908,57 @@ fn an_amended_auction_trades_at_the_new_price() {
         }
         assert!(super::actions::replacement(&twap, &input, later, 1).unwrap_err().contains("TWAP"), "{side:?}");
     }
+}
+
+/// An order worth less than the minimum order value is placed with a warning: the indexer does not
+/// list it, so it never fills. One worth the minimum is listed.
+#[test]
+fn an_order_below_the_minimum_order_value_warns() {
+    let m = market(TemplateId::Kcc20Ref);
+    let e = Env { book: Book::default(), ..env(&m) };
+    let below = |p: &Plan| p.issues.iter().find(|i| i.code == "ORDER_VALUE_BELOW_MINIMUM").cloned();
+    // 1 token at 0.99 KAS against the default 1 KAS.
+    let p = valid(&e, Intent::Limit(limit(Side::Sell, TOK, 99_000_000)));
+    let w = below(&p).expect("a sell worth 0.99 KAS warns");
+    assert_eq!(w.severity, Severity::Warning);
+    assert!(w.message.contains("worth 0.99 KAS") && w.message.contains("default minimum order value of 1 KAS"), "{}", w.message);
+    // 1 token at 1 KAS is worth the minimum.
+    assert_eq!(below(&valid(&e, Intent::Limit(limit(Side::Sell, TOK, KAS)))), None);
+    // 0.999 token at 1 KAS rounds down to 0.999 KAS.
+    assert!(below(&valid(&e, Intent::Limit(limit(Side::Sell, TOK - 1, KAS)))).is_some());
+    // The indexer's own minimum replaces the default.
+    let low = Env { min_order_value: MinOrderValue { sompi: 50_000_000, from_indexer: true }, ..e.clone() };
+    assert_eq!(below(&valid(&low, Intent::Limit(limit(Side::Sell, TOK, 99_000_000)))), None);
+    let high = Env { min_order_value: MinOrderValue { sompi: 300_000_000, from_indexer: true }, ..e.clone() };
+    let w = below(&valid(&high, Intent::Limit(limit(Side::Sell, TOK, 2 * KAS)))).expect("under the indexer's 3 KAS");
+    assert!(w.message.contains("worth 2 KAS") && w.message.contains("the indexer's minimum order value of 3 KAS"), "{}", w.message);
+    // A bid is worth its escrow, the KAS of its order UTXO.
+    let p = valid(&e, Intent::Limit(limit(Side::Buy, TOK, KAS)));
+    let escrow = p.request.as_ref().unwrap().value as i64;
+    assert_eq!(below(&p), None);
+    let at = Env { min_order_value: MinOrderValue { sompi: escrow, from_indexer: true }, ..e.clone() };
+    assert_eq!(below(&valid(&at, Intent::Limit(limit(Side::Buy, TOK, KAS)))), None);
+    let over = Env { min_order_value: MinOrderValue { sompi: escrow + 1, from_indexer: true }, ..e.clone() };
+    assert!(below(&valid(&over, Intent::Limit(limit(Side::Buy, TOK, KAS)))).is_some());
+    // A stop is not measured here, as in the web ticket.
+    let huge = Env { min_order_value: MinOrderValue { sompi: 1000 * KAS, from_indexer: true }, ..env(&m) };
+    let stop = CondIntent { stop: Some(230_000_000), ..cond(CondKind::StopMarket, Side::Sell, 10 * TOK) };
+    assert_eq!(below(&valid(&huge, Intent::Cond(stop))), None);
+}
+
+/// The minimum is the one `/v1/health` reports, else the default 1 KAS.
+#[test]
+fn the_minimum_order_value_comes_from_the_health_report() {
+    use super::data::min_order_value_of;
+    let of = |v: Value| min_order_value_of(Some(&v));
+    let indexer = |sompi| MinOrderValue { sompi, from_indexer: true };
+    assert_eq!(of(serde_json::json!({"min_order_value_sompi": "250000000"})), indexer(250_000_000));
+    assert_eq!(of(serde_json::json!({"min_order_value_sompi": 0})), indexer(0));
+    assert_eq!(of(serde_json::json!({"min_order_value_sompi": 5})), indexer(5));
+    for odd in
+        [serde_json::json!({}), serde_json::json!({"min_order_value_sompi": "1e8"}), serde_json::json!({"min_order_value_sompi": -1})]
+    {
+        assert_eq!(of(odd), MinOrderValue::default());
+    }
+    assert_eq!(min_order_value_of(None), MinOrderValue { sompi: 100_000_000, from_indexer: false });
 }

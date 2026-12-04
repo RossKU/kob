@@ -1354,6 +1354,20 @@ pub fn quote_exact(n: i64, rate: i64, scale: i64, round: Round) -> Option<i128> 
     })
 }
 
+/// The value of an order that an executor's minimum order value measures, in sompi.
+///
+/// An order with an amount is worth `amount` at its quote `price`, [`quote_exact`] rounded down. A
+/// bid has no amount. It is worth its escrow, the KAS of its output (`carrier`). The value is `None`
+/// for an order without a KAS quote or without a scale, such as a pair order, which this rule does
+/// not measure.
+pub fn listing_value(amount: Option<i64>, price: Option<i64>, scale: Option<i64>, carrier: u64) -> Option<i128> {
+    match (amount, price, scale) {
+        (Some(amount), Some(price), Some(scale)) => Some(quote_exact(amount, price, scale, Round::Down).unwrap_or(0)),
+        (None, Some(_), Some(_)) => Some(carrier as i128),
+        _ => None,
+    }
+}
+
 /// Largest scale the builders accept, `10^9` (9 decimals).
 ///
 /// The wallet caps every larger `10^decimals` here.

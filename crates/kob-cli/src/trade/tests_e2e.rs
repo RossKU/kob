@@ -484,6 +484,34 @@ fn replace_amends_in_place_or_cancel_replaces() {
     assert_eq!(w.submitted(), 2);
 }
 
+/// `kob place` and `kob replace` warn about an order worth less than the minimum order value, the
+/// indexer's from `/v1/health` or else the default 1 KAS. The order is still signed.
+#[test]
+fn an_order_below_the_minimum_order_value_is_signed_with_a_warning() {
+    const CODE: &str = "ORDER_VALUE_BELOW_MINIMUM";
+    let place = crate::trade::place::run;
+    // No health report: the default 1 KAS. 1 token at 0.9 KAS warns, 1 token at 1 KAS does not.
+    let w = world("min-value-default", &[]);
+    assert_eq!(run(place, w.args(0x11, "limit --token TST --decimals 3 --side sell --amount 1TST --price 0.9KAS --yes")), 0);
+    assert!(w.issue_codes(".place.json").iter().any(|c| c == CODE));
+    assert_eq!(run(place, w.args(0x11, "limit --token TST --decimals 3 --side sell --amount 1TST --price 1KAS --yes")), 0);
+    assert!(!w.issue_codes(".place.json").iter().any(|c| c == CODE));
+    assert_eq!(w.submitted(), 2);
+    // The indexer reports 0.5 KAS: 1 token at 0.9 KAS is listed.
+    let cov = [0xa1; 32];
+    let order = AnyState::KobAsk(ask(pk(0x11), 10 * SCALE, 1_000_000 + 77_000_000));
+    let w = world_x("min-value-indexer", &[(order, cov, 0x10, 2 * KAS)], |_, routes| {
+        routes.insert("/v1/health".into(), json!({"state": "following", "min_order_value_sompi": "50000000"}));
+    });
+    assert_eq!(run(place, w.args(0x11, "limit --token TST --decimals 3 --side sell --amount 1TST --price 0.9KAS --yes")), 0);
+    assert!(!w.issue_codes(".place.json").iter().any(|c| c == CODE));
+    // An amend of the 10-token ask to 0.04 KAS makes it worth 0.4 KAS, under the indexer's 0.5 KAS.
+    let replace = crate::trade::actions::run_replace;
+    assert_eq!(run(replace, w.args(0x11, &format!("{} --price 0.04KAS --yes", to_hex(&cov)))), 0);
+    assert!(w.issue_codes(".replace.json").iter().any(|c| c == CODE));
+    assert_eq!(w.submitted(), 2);
+}
+
 /// `kob replace --gtd`: a new expiry, amended in place, within now..now + 90 days.
 ///
 /// The DAA score is 1 000 000. A bad time is refused before anything is signed.
@@ -1081,6 +1109,7 @@ fn planned(intent: crate::trade::plan::Intent, pair: bool) -> (AnyState, u64) {
             kas_per_whole_a: Some(3 * KAS as i64),
         }),
         delivery: Default::default(),
+        min_order_value: Default::default(),
     };
     let p = plan_order(&env, &intent);
     assert!(p.ok, "{:?}", p.issues);

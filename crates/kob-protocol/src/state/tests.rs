@@ -780,3 +780,17 @@ fn a_repeating_entry_fills_at_most_its_re_arms_while_a_minimum_fill_of_them_is_l
     // exactly one minimum fill left
     assert_eq!(rpt_fill_max(26, 25), Some(25));
 }
+
+#[test]
+fn listing_value_is_an_amount_at_its_quote_or_a_bids_escrow() {
+    // 50 tokens of scale 10^8 at 0.018 KAS: 0.9 KAS, rounded down.
+    assert_eq!(listing_value(Some(50 * 100_000_000), Some(1_800_000), Some(100_000_000), 7), Some(90_000_000));
+    assert_eq!(listing_value(Some(999_999_999), Some(100_000_000), Some(1_000_000_000), 0), Some(99_999_999));
+    // A bid is worth the KAS of its output.
+    assert_eq!(listing_value(None, Some(1), Some(100), 250_000_000), Some(250_000_000));
+    // No KAS quote (a pair order) or no scale: not measured.
+    assert_eq!(listing_value(Some(10), None, Some(100), 5), None);
+    assert_eq!(listing_value(Some(10), Some(1), None, 5), None);
+    // An invalid quote is worth 0.
+    assert_eq!(listing_value(Some(-1), Some(1), Some(100), 5), Some(0));
+}
