@@ -189,8 +189,10 @@ This build reads schema 14 only. It refuses an older store and says to run `kobd
 ### Template generation
 
 - `template_generation` of this release: `<16 hex>`. Confirm the value before the cut. Master today builds
-  `c4539e787bb33105`: the pre-mainnet order templates, switched on on TN10 on 2026-11-26 (`tn10-2026-11-26.md`). The
-  generation before it was `2bbbdc9240abaf23`.
+  `1d173db9af5e132b`: the pre-mainnet order templates, switched on on TN10 on 2026-11-26 (`tn10-2026-11-26.md`), without
+  the testnet-only `*KronD0` kinds, which left the build on 2026-12-04 with no remaining template changed
+  (`changes-2026-12-04.md`; the id was `c4539e787bb33105` before). The generation before the pre-mainnet templates was
+  `2bbbdc9240abaf23`.
 - **Every order template changed on 2026-11-26.** Every order refuses a KIP-21 user lane, a stop checks that the state of
   the order whose fill it reads is plain data, a sell order's custody needs a zero borrow guard, a refund needs tokens left,
   and a trailing sell stop stops at `MAX_STOP` (`tn10-2026-11-26.md`). The generation also hashes the automatic
@@ -398,7 +400,8 @@ web app (through `kob-wasm`), kobd and the tools share.
 ## Wallets tested
 
 The last run is the TN10 run of 2026-11-30 (`web/e2e-real/README.md`), app at master `5bace28c1`, template generation
-`c4539e787bb33105` (the order templates of this release), versions pinned in `tools/wallet-gate`:
+`c4539e787bb33105` (the order templates of this release; the generation id is `1d173db9af5e132b` since the testnet-only
+kinds left the pinned set, `changes-2026-12-04.md`), versions pinned in `tools/wallet-gate`:
 
 | Wallet | Version | Result |
 |---|---|---|

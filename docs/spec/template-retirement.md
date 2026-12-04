@@ -39,8 +39,9 @@ maker cancels it with the KOB release it was placed with.
 
 ## Retired templates
 
-Order templates a build no longer pins, with the build that retired them and why. Every template of these four rows is in the
-cancel-only table: the maker cancels it in the current app or CLI; nothing else is built. (The generation before F1, retired by
+Order templates a build no longer pins, with the build that retired them and why. Every template of these rows is in the
+cancel-only table, except the `*KronD0` templates the rows name (they left with their kinds, *Removed order kinds* below):
+the maker cancels it in the current app or CLI; nothing else is built. (The generation before F1, retired by
 `6276d5c`, is not in the table: its orders are cancelled with the release they were placed with.)
 
 Every template hash a deployment record ever listed is in `crates/kob-protocol/data/retired/record-history.tsv`
@@ -53,6 +54,7 @@ pinned, cancel-only (the table below), or classified by hand with its evidence:
   run, but the TN10 tests of 2026-10-14/15 placed orders from local builds, so TN10 orders may exist under them; never on
   mainnet. They keep the October rule above: testnet-10 only, from before the site
   existed, and not in the cancel-only table; their makers cancel them with the release they placed them with.
+- **removed-kind**, 26 templates: every `*KronD0` template a record listed (*Removed order kinds* below), testnet-10 only.
 
 | Retired templates | Replaced by (bytecode hash prefix) | Why |
 |---|---|---|
@@ -61,6 +63,18 @@ pinned, cancel-only (the table below), or classified by hand with its evidence:
 | `KobBid` dfcd78f1, `KobCondBid` 07952223, `KobPair` c95c9234, `KobCondPair` 0d9918cc, `KobIfdAsk` 2328ea8f, `KobIfdPair` 43c721c5, `KobCondAsk` 23431719, `KobIfdBid` 956f81e8 (bid delivery modes, `0714451`) | KobBid 2f6079ae, KobCondBid aad44664, KobPair d3d775de, KobCondPair 46fd3606, KobIfdAsk 812905a9, KobIfdPair 59bc8aec, KobCondAsk 209cf0da, KobIfdBid 3ea83cf4 | A buy-side order chooses how its fills are delivered (`docs/design/bid-delivery-spec.md`): a new UTXO per fill, accumulated in the order's own custody, or a top-up of the buyer's receive UTXO. `KobBid`, `KobCondBid`, `KobPair` and `KobCondPair` carry the delivery block at the end of their state, `KobIfdAsk` and `KobIfdPair` the block their exits take; `KobCondAsk` and `KobIfdBid` keep their state but embed the longer `KobBid` as a build constant, so their hashes changed with it. The KRON kinds did not change with it (they changed with the minimum fill, the row above). The retired templates have the legacy state layout (above). A resting order, stop or if-done order under a retired template is not filled, armed, trailed or run by this build: cancel it and place it again. The previous generation (`acf39cf`: the next row) was retired the same way. The last commit that carries the retired templates is `d12b28e1`. |
 | `KobBid` b995661f, `KobCondBid` 26042aff, `KobCondAsk` 770314aa, `KobIfdBid` 5740a65d, `KobIfdAsk` afb74446, `KobCondPair` 699c30cc, `KobIfdPair` bb9937a1; the KRON twins `KobBidKron` 6ec1a3dd, `KobCondBidKron` f3181d85, `KobCondAskKron` 63263983, `KobIfdBidKron` b240e0ac, `KobIfdAskKron` f7e04243 and their delivery-0 builds (terminal bid fill returns the spare KAS to the maker) | KobBid dfcd78f1, KobCondBid 07952223, KobCondAsk 23431719, KobIfdBid 956f81e8, KobIfdAsk 2328ea8f, KobCondPair 0d9918cc, KobIfdPair 43c721c5; KobBidKron 7cb4f6ab, KobCondBidKron 8aa82c81, KobCondAskKron e9930d36, KobIfdBidKron 644eeb9c, KobIfdAskKron 2557e020 | The terminal fill of a bid (`KobBid`, `KobCondBid` and the KRON twins) now sends the KAS above the delivery carrier that the order did not spend to its maker as a plain P2PK output when it is at least 1 KAS. `KobCondAsk`, `KobIfdBid`, `KobIfdAsk`, `KobCondPair`, `KobIfdPair` and the other KRON kinds only embed the changed templates as build constants, so their hashes changed with them. A resting bid, conditional order or if-done order under a retired template is not filled, armed, trailed or run by this build: cancel it and place it again. The previous generation (`da358415`: the F1 row below) was retired the same way by this build. The last commit that carries the retired templates is `59d9ea30` (the release before this re-version); this repository no longer carries their sources, only their bytecode in the cancel-only table. |
 | `KobCondAsk` 02a34664, `KobCondBid` 28d702e2, `KobIfdBid` cc77a57d, `KobIfdAsk` eb2c6e97, `KobCondPair` 3cae3ae3, `KobIfdPair` 670bbecf; the KRON twins `KobCondAskKron` 27fa0ee2, `KobCondBidKron` 296a2ffb, `KobIfdBidKron` b705e2c3, `KobIfdAskKron` 4797dc30 and their delivery-0 builds (AUDIT-2026-10, section 12) | KobCondAsk 770314aa, KobCondBid 26042aff, KobIfdBid 5740a65d, KobIfdAsk afb74446, KobCondPair 699c30cc, KobIfdPair bb9937a1; KobCondAskKron 63263983, KobCondBidKron f3181d85, KobIfdBidKron b240e0ac, KobIfdAskKron f7e04243 | A negative `interval` in the state of a trigger-evidence order switched off the `minRestDaa` check of every stop: a stop could be armed by a quote created in the same transaction (`docs/security/AUDIT-2026-10.md` section 12). A resting stop, trailing stop, stop entry or if-done exit under a retired template is not armed, trailed or run by this build: cancel it and place it again. The previous generation (`6276d5c`: 1e1285bf, 2dcca638, 8ba34b33, ce1ccf8e, 98b137f6, a9c04066) was retired the same way by that build. |
+
+## Removed order kinds
+
+An order kind a build no longer carries: none of its templates is pinned or in the cancel-only table, so an order under any of
+them is unknown to the build, as above. The builders, the CLI and the web wallet build nothing for it, the indexer lists none
+and drops its reveals from the record log, and a store that holds such orders still opens. Its maker ends such an order with a raw
+transaction that spends the order's own `cancel(sig)` entry, built with the KOB release that placed it; its permissionless
+refund still validates after its expiry.
+
+| Removed kinds | Why |
+|---|---|
+| `KobAskKronD0`, `KobBidKronD0`, `KobCondAskKronD0`, `KobCondBidKronD0`, `KobIfdBidKronD0`, `KobIfdAskKronD0` (the delivery id_type 0 builds of the KRON kinds), with the token program `KForgeToken1785` they served | KRON support covers what exists on mainnet. These builds and the program were testnet-10 only (the mainnet record never listed them), and no order under them was open on the public TN10 index when they were removed. The record-log code bit `0x40` that named them is reserved, and the program's record code 10 is never reused (`profile::RETIRED_RECORD_CODES`). |
 
 ## Lock templates
 
@@ -103,12 +117,12 @@ squash-merge a branch whose record listed a lock template it later dropped.
 `GET /v1/health` reports `template_generation`: the first 16 hex digits of the blake3 hash of the template hashes this build pins
 (`kob_protocol::artifacts::PINNED`, in order, then the automatic creator lock's `kob_protocol::lock_auto::TEMPLATE_HASH_HEX`;
 `kobd::version::template_generation`), and `cancel_only_generations`: the commits
-that retired the templates of the cancel-only table (`acf39cf`, `da35841`, `0714451`, `71a6c32`). The executor's status line ends with the same
+that retired the templates of the cancel-only table (`acf39cf`, `da35841`, `0714451`, `71a6c32`, `9dc6f0f`). The executor's status line ends with the same
 generation (`kobd <version> (commit ...), payload v<n>, templates <generation>`) and the metrics carry it as a label of
-`kob_build_info`. Two executors with the same generation fill the same orders. A different generation means different order
-templates **or** a different lock template: a lock-only re-pin changes it although every order template stays (as the
-KobLockAuto entry did for rc2: no longer `113cd9b8b119cdaf`, with no order template changed), so compare the order pins
-(`deployment.json` `templates`) before reading a mismatch as missed orders. An executor whose order templates are older than the
+`kob_build_info`. Two executors with the same generation fill the same orders. A different generation means a different
+pinned set: a changed order template, a removed order kind or a changed lock template. Only a changed template of a kind both
+builds serve makes an executor miss orders; a lock-only re-pin or a removed kind leaves every remaining order template as it was,
+so compare the order pins (`deployment.json` `templates`) before reading a mismatch as missed orders. An executor whose order templates are older than the
 release's does not see the orders placed under the new templates (it fills none of them until it is upgraded), and an upgraded
 one stops serving the orders of the previous generation (this document): a re-version of the mainnet templates therefore comes
 with a published migration window, and operators compare `template_generation` with the release's before and after it

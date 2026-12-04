@@ -220,11 +220,8 @@ KRON (family `0x02`), same kind codes:
 | `0x09` | `KobCondPair` (token A KRON; the same template) | 579 (legacy 543) | the custody of S (`sExt`) | `46fd3606…8d285e4` |
 | `0x0a` | `KobIfdPair` (token A KRON; the same template) | 936 (legacy 909) | buy-first: the B escrow; sell-first: A, then the B prefund | `59bc8aec…8569e71` |
 
-Codes `0x01` to `0x06` of family `0x02` also name the delivery id_type 0 builds of the KRON kinds (`KobAskKronD0` ..
-`KobIfdAskKronD0`, testnet only: the same state layouts, maker deliveries of KRON id_type 0, for a token program whose holders are
-id_type 0, KForge). A record names the kind, not the build: the build is the one of the token program its state pins
-(`AnyState::template_id`), and a decoder recomputes the output's P2SH under that build. The executor's record log keeps the build
-of a spent order in its template byte (`0x40` set for a `*KronD0` build).
+The executor's record log keeps the template of a spent order in one byte: the kind code, with `0x80` set for the KRON kinds.
+Bit `0x40` is reserved: a code with it names no template of this build, and its reveal is dropped.
 
 Full hashes: see `kob_protocol::artifacts::PINNED` (the artifacts in `contracts/artifacts`, also the `templates` list of
 the golden vectors). "Legacy" is the state length of the same kind before the delivery block (*The delivery block* above):

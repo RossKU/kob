@@ -286,8 +286,10 @@ would list none of the orders the new wallets place.
    orders it still serves for their makers' cancel). Compare them with the release:
    `curl -s https://<indexer>/v1/health | jq '{version, commit, payload_version, template_generation}'`. The executor's status
    line ends with the same facts (`kobd 0.1.0 (commit ...), payload v4, templates ...`), and the metrics carry them as the labels
-   of `kob_build_info`. An executor whose `template_generation` differs from the release's does not see the orders placed under
-   the release's templates: upgrade it. It skips those orders, and a later upgrade does not bring back what it skipped,
+   of `kob_build_info`. A different `template_generation` means a different pinned set: a changed order template, a removed
+   order kind or a changed lock template. Only a changed template of a kind both builds serve makes an executor miss orders
+   (compare the order pins, `deployment.json` `templates`). An executor whose `template_generation` differs from the release's
+   may not see the orders placed under the release's templates: upgrade it. It skips those orders, and a later upgrade does not bring back what it skipped,
    so roll the public index and every executor **before** anyone places orders on the new templates.
 
    **Template re-versions.** A release that changes order templates (a new
