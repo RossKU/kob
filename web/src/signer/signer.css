@@ -53,19 +53,20 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 /* no opacity on disabled buttons: the visibility check (IntersectionObserver v2) counts the opacity of what it observes */
 button:disabled { color: var(--muted); background: var(--bg); border-color: var(--border); cursor: default; }
 /* a table: label, number, unit. Every row shares the table's columns (subgrid), so the numbers align on the right and the units on the left. The unit column has the same least width in every table of the frame, so the units of Details line up with those above */
+/* every observed part (a label, a number, a unit, a sub line) keeps at least 3 CSS px from its neighbours: margins and gaps, never padding, which is inside the box the visibility check measures; with a fractional device pixel ratio a smaller gap becomes an overlap and the part counts as covered */
 .lines { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(5.5em, auto); }
-.line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--border); }
-.line dt { grid-column: 1; color: var(--muted); min-width: 0; padding-right: 12px; overflow-wrap: anywhere; }
+.line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; row-gap: 3px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.line dt { grid-column: 1; color: var(--muted); min-width: 0; margin-right: 12px; overflow-wrap: anywhere; }
 .line dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .line dd.num { grid-column: 2; text-align: right; white-space: nowrap; }
-.line dd.unit { grid-column: 3; text-align: left; padding-left: 0.3em; white-space: nowrap; }
+.line dd.unit { grid-column: 3; text-align: left; margin-left: 0.3em; white-space: nowrap; }
 /* a row whose value is a sentence or a time lays out on its own (label left, value right), so it does not widen the number and unit columns; a value wider than 70% of the row breaks */
-.line.text-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
-.line.text-row dt { flex: 1 1 0; padding-right: 0; }
+.line.text-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; }
+.line.text-row dt { flex: 1 1 0; margin-right: 0; }
 .line.text-row dd { flex: 0 0 auto; max-width: 70%; text-align: right; }
 .line.text-row dd.sub { flex: 1 0 100%; max-width: 100%; }
 /* a row with a label only (a note) */
-.line > dt:only-child { grid-column: 1 / -1; padding-right: 0; }
+.line > dt:only-child { grid-column: 1 / -1; margin-right: 0; }
 /* a whole id or key: the label above, the value below over the full width, broken anywhere */
 .line.mono dt, .line dd.mono { grid-column: 1 / -1; }
 .line dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; text-align: left; word-break: break-all; }

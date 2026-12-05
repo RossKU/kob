@@ -362,14 +362,17 @@ test.describe('the private-key signer', () => {
     await expect(page.getByTestId('signer-overlay')).toBeVisible();
     const receipt = await readReceipt(page);
     expect(receipt.from).toBe('signer');
-    // the lines say "token A" / "token B"; both ids are named in full above them
+    // the lines say "token A" / "token B"; both tokens are named above them by their first and last
+    // 8 hex, and in full under Details
     expect(receipt.orders[0]!.rows).toMatchObject({
       Pair: 'sells token A for token B (prices in token B per token A)',
       'Base tokens locked in the order': '2 token A',
       'Limit price': '0.0515 token B per token A',
     });
-    expect(receipt.orders[0]!.token).toContain(`token A: ${base}`);
-    expect(receipt.orders[0]!.token).toContain(`token B: ${QUOTE}`);
+    const short = (id: string) => `${id.slice(0, 8)}…${id.slice(-8)}`;
+    expect(receipt.orders[0]!.token).toContain(`token A: ${short(base)}`);
+    expect(receipt.orders[0]!.token).toContain(`token B: ${short(QUOTE)}`);
+    expect((await frame.getByTestId('signer-token-id').allTextContents()).sort()).toEqual([base, QUOTE].sort());
     await expect(frame.getByTestId('signer-problems')).toHaveCount(0);
     await confirmReceipt(page);
     const placed = await placedBy(mock, await waitSubmitted(page));

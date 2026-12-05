@@ -439,7 +439,7 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   // transactions.
   const fee = valueCells(s.fee, { 'data-testid': 'signer-fee' });
   fee.forEach((dd, j) => cells.text.set(`fee${j ? ':unit' : ''}`, dd));
-  list.append(el('div', { class: 'line fee' }, el('dt', {}, t(req.session ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
+  list.append(el('div', { class: `line fee${rowClass(fee)}` }, el('dt', {}, t(req.session ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
   // a take's token, its name over its short id, on its own under the fee
   s.lines.forEach((l, i) => l.afterFee && list.append(lineView(l, i, cells)));
   // The KAS of the order UTXOs, custodies and strays this transaction spends is not covered by the
