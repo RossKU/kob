@@ -102,10 +102,11 @@ describe('the decimals the app gives are labelled, and an order that does not fi
   const limitSell = () => planCase('limit sell').built!;
   const tokenOf = (b: BuiltTx) => decode(b).orders[0]!.description.tokenCovId;
 
-  it('a listed token is named by its whole id, with its ticker and decimals from the pinned token table', () => {
+  it('a listed token is named by its ticker from the pinned token table over its id, the whole id under Details', () => {
     const b = limitSell();
     const s = summarize(kob, b, MAKER_PK, [{ covenantId: tokenOf(b), ticker: 'GOLD', decimals: 8 }]);
-    expect(s.orders[0]!.token).toMatch(/^[0-9a-f]{64} \(GOLD, 8 decimals, from the pinned token table\)$/);
+    expect(s.orders[0]!.token).toMatch(/^GOLD [0-9a-f]{8}…[0-9a-f]{8}$/);
+    expect(s.lines.find((l) => l.id === 'tokenWholeId')!.value).toBe(tokenOf(b));
   });
 
   it('the same order under another decimals hint is refused (the order quotes its price per 10^8 units)', () => {
@@ -127,27 +128,32 @@ describe('the decimals the app gives are labelled, and an order that does not fi
     const b = limitSell();
     const cov = tokenOf(b);
     const table = [{ covenantId: cov, ticker: 'GOLD', decimals: 8 }];
+    const honestAmount = summarize(kob, b, MAKER_PK, table).orders[0]!.rows.find((r) => /^Amount/.test(r.label))!.value;
     for (const decimals of [0, 2, 6, 9, 18]) {
       const lie = [{ covenantId: cov, ticker: 'GOLD', decimals }];
       const pinned = frame(MAKER_SK, undefined, tableHash(table));
       const req = pinned.send({ type: 'sign', id: 'g7', built: b, tokens: lie, registry: table })!;
-      expect(req.summary.orders[0]!.token, `decimals ${decimals}`).toMatch(/^[0-9a-f]{64} \(GOLD, 8 decimals, from the pinned token table\)$/);
+      expect(req.summary.orders[0]!.token, `decimals ${decimals}`).toMatch(/^GOLD [0-9a-f]{8}…[0-9a-f]{8}$/);
+      expect(req.summary.orders[0]!.rows.find((r) => /^Amount/.test(r.label))!.value, `decimals ${decimals}`).toBe(honestAmount);
       expect(req.summary.problems).toBe(0);
       const bare = frame(MAKER_SK);
       const shown = bare.send({ type: 'sign', id: 'g7', built: b, tokens: lie, registry: table })!;
-      expect(shown.summary.orders[0]!.token, `decimals ${decimals}, no pin`).toMatch(/^[0-9a-f]{64} \(8 decimals, from its price scale\)$/);
+      expect(shown.summary.orders[0]!.token, `decimals ${decimals}, no pin`).toMatch(/^[0-9a-f]{8}…[0-9a-f]{8} \(8 decimals, from its price scale\)$/);
     }
   });
 
-  it('a lied scale that agrees with a lied hint (9 for an 8-decimal token) is what the label is for: the hint is the app\'s word', () => {
+  it('a lied scale that agrees with a lied hint (9 for an 8-decimal token) passes the scale check alone, and the frame reads the decimals from the pinned table', () => {
     const p = planCase('limit sell');
     const bad = mutate(p, { scale: '1000000000' });
     const cov = tokenOf(bad);
     const s = summarize(kob, bad, MAKER_PK, [{ covenantId: cov, ticker: 'GOLD', decimals: 9 }]);
-    // consistent with itself, so it is not refused by the check; the frame says whose word the 9
-    // decimals are
-    expect(s.orders[0]!.token).toContain('GOLD, 9 decimals, from the pinned token table');
+    // consistent with itself, so the scale check alone does not refuse it
+    expect(s.problemCodes).not.toContain('token-scale');
     expect(s.orders[0]!.rows.find((r) => /^Amount/.test(r.label))!.value).toBe('0.5 GOLD');
+    // in the frame a hint without a source is the pinned table's row, never the app's 9
+    const table = [{ covenantId: cov, ticker: 'GOLD', decimals: 8 }];
+    const req = frame(MAKER_SK, undefined, tableHash(table)).send({ type: 'sign', id: 'g9', built: bad, tokens: [{ covenantId: cov, ticker: 'GOLD', decimals: 9 }], registry: table })!;
+    expect(req.summary.problemCodes).toContain('token-scale');
   });
 
   it('a token the app marks assumed, issued or from a program default keeps its own labels and is not held to the standard scale', () => {

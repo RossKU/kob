@@ -1,7 +1,7 @@
 // The signer's numbers at a reader's precision: exact when short, a few significant digits
 // otherwise, and a bound never rounded the kind way.
 import { describe, expect, it } from 'vitest';
-import { decimalText, kasPerTokenWords, kasWords, tokenWords, tokensPerKasWords, untilWords } from './words';
+import { decimalText, kasPerTokenWords, kasWords, tokenWords, tokensPerKasWords, untilWords, valueParts } from './words';
 
 describe('decimalText', () => {
   it('keeps short values exact and cuts long ones to significant digits, grouped', () => {
@@ -48,5 +48,16 @@ describe('untilWords', () => {
     expect(untilWords(1000n + 3000n, 1000n, words)).toBe('in 5 min');
     expect(untilWords(1000n + 36_000n * 3n, 1000n, words)).toBe('in 3 h');
     expect(untilWords(1000n + 864_000n * 12n, 1000n, words)).toBe('in 12 d');
+  });
+});
+
+describe('valueParts', () => {
+  it('splits a number and its unit, and leaves any other value whole', () => {
+    expect(valueParts('−100.331748 KAS')).toEqual({ num: '−100.331748', unit: 'KAS' });
+    expect(valueParts('+2.18452982 TUSD')).toEqual({ num: '+2.18452982', unit: 'TUSD' });
+    expect(valueParts('2.5 KAS per EXKCC')).toEqual({ num: '2.5', unit: 'KAS per EXKCC' });
+    expect(valueParts('1,234.5 TUSD per KAS')).toEqual({ num: '1,234.5', unit: 'TUSD per KAS' });
+    expect(valueParts('−9000')).toEqual({ num: '−9000', unit: '' });
+    for (const v of ['3 UTXOs into 1: 6 TUSD in total, unchanged', 'up to 18.159 EXKCC at the limit price', 'DAA score 400000000', '0'.repeat(64), 'at most 3', '10 KAS to the public key ab']) expect(valueParts(v), v).toBeNull();
   });
 });

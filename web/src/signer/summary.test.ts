@@ -57,10 +57,11 @@ describe('signer summary: order terms', () => {
     expect(price(cheap.orders[0]!)).not.toBe(price(fair.orders[0]!));
   });
 
-  it('names the order, its side and its token by its whole covenant id, and nests an if-done exit', () => {
+  it('names the order, its side and its token, the whole covenant id under Details, and nests an if-done exit', () => {
     const s = summarize(kob, build('create.ask'), MAKER_PK, HINTS);
     expect(s.orders[0]!.title.toLowerCase()).toContain('sell');
-    expect(s.orders[0]!.token).toContain(TOKEN_COV_ID);
+    expect(s.orders[0]!.token).toContain(`${TOKEN_COV_ID.slice(0, 8)}…${TOKEN_COV_ID.slice(-8)}`);
+    expect(s.lines.find((l) => l.id === 'tokenWholeId')).toMatchObject({ value: TOKEN_COV_ID, tier: 'details' });
     expect(s.lines.find((l) => l.label.startsWith(TOKEN_COV_ID))?.label).toContain('EXKCC');
     const ifd = summarize(kob, build('create.ifdBid'), MAKER_PK, HINTS);
     expect(ifd.orders).toHaveLength(1);
@@ -154,11 +155,12 @@ describe('signer summary: a token without a hint', () => {
   it('says its amounts and prices in whole tokens on the scale its order names, as the ticket did (TN10 2026-10-15)', () => {
     const s = summarize(kob, build('create.ask'), MAKER_PK, []);
     const rows = s.orders[0]!.rows;
-    // the unit is the plain word "token"; the token is named once, by its whole id, above
+    // the unit is the plain word "token"; the token is named above, its whole id under Details
     expect(rows.find((r) => /amount/i.test(r.label))?.value).toBe('10 token');
     const price = rows.find((r) => /limit price/i.test(r.label))?.value ?? '';
     expect(price).toMatch(/KAS per token$/);
-    expect(s.orders[0]!.token).toMatch(/^[0-9a-f]{64} \(3 decimals, from its price scale\)$/);
+    expect(s.orders[0]!.token).toMatch(/^[0-9a-f]{8}…[0-9a-f]{8} \(3 decimals, from its price scale\)$/);
+    expect(s.lines.find((l) => l.id === 'tokenWholeId')!.value).toMatch(/^[0-9a-f]{64}$/);
     expect(rows.map((r) => r.value).join(' ')).not.toMatch(/base unit/);
     // with the decimals known the price stays per whole token
     const known = summarize(kob, build('create.ask'), MAKER_PK, HINTS).orders[0]!.rows.find((r) => /limit price/i.test(r.label))?.value ?? '';
@@ -183,7 +185,7 @@ describe('signer summary: prices that cannot be misread, the flipped view in its
     const s = summarize(kob, plan({ ...form('market', 'buy', { amount: '20' }), kas: true }), FIXTURE_MAKER, hint(true));
     const o = s.orders[0]!;
     expect(o.title).toBe('Sell KAS · market (auction)');
-    expect(o.token).toMatch(/^[0-9a-f]{64} \(TUSD, .+\) · on chain: Buy market order \(auction\)$/);
+    expect(o.token).toMatch(/^TUSD [0-9a-f]{8}…[0-9a-f]{8} · on chain: Buy market order \(auction\)$/);
     const r = rows(o);
     expect(r['You sell']).toMatch(/^up to (19[.]\d\d|20[.]00) KAS$/);
     expect(r['You receive']).toMatch(/^7[.]\d+ TUSD$/);

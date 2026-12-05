@@ -47,17 +47,18 @@ import { t } from '../i18n';
 
 export type FrameShape = 'send' | 'place' | 'take' | 'end' | 'continue';
 
-export interface ShapeLine { label: string; value: string; dir: 'in' | 'out' | null; mono?: boolean }
+/** A line of a shape. `id` names what it says, for the frame's tier (summary.ts `DETAIL_LINE_IDS`). */
+export interface ShapeLine { id: string; label: string; value: string; dir: 'in' | 'out' | null; mono?: boolean }
 export type ShapeVerdict = { ok: true; shape: FrameShape; lines: ShapeLine[] } | { ok: false; reason: string };
 
 const refuse = (reason: string): ShapeVerdict => ({ ok: false, reason });
 
 /**
  * Who an output pays: the recipient's whole public key (never shortened in the middle: a key with a
- * chosen head and tail is cheap to grind), said to be a key. The frame does not encode an address,
- * because the network prefix would be the app's word; a script it cannot read is said so.
+ * chosen head and tail is cheap to grind), said to be a public key. The frame does not encode an
+ * address, because the network prefix would be the app's word. A script it cannot read is said so.
  */
-const recipientOf = (o: DecodedOutput): string => (o.recipient ? t('signer.shape.key', { key: o.recipient }) : t('signer.net.unknownScript'));
+const recipientOf = (o: DecodedOutput): string => (o.recipient ? t('signer.shape.publicKey', { key: o.recipient }) : t('signer.net.unknownScript'));
 
 /**
  * The first unsigned KRON token input that is not the wallet's own holding, in a transaction that
@@ -303,15 +304,11 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
   const badCustody = s.outputs.find((o) => o.kind === 'custody' && !createdIds.has(custodyOf(o) ?? '') && !continuedIds.has(custodyOf(o) ?? ''));
   if (badCustody) return refuse(t('signer.shape.custodyElsewhere', { output: badCustody.index }));
   const lines: ShapeLine[] = [];
-  // set by a take: whether some filled order ends here (its payout then also returns what it held)
-  let someEnds = false;
+  // A payment of KAS to another key, named by its whole public key. The covenant's own payout to
+  // the maker of a filled order is no line: it is checked above to pay that maker's key, and the
+  // wallet's KAS and token rows carry what it costs.
   const paid = (os: readonly DecodedOutput[]) => {
-    for (const o of os) {
-      if (o.token && o.kind !== 'fill-payout') continue;
-      // tokens delivered to a maker of an order this fills: their amount, from the bound output state
-      if (o.token) lines.push({ label: t('signer.shape.delivers'), value: t('signer.shape.deliversValue', { amount: fmt(o.token.ref.covenantId, o.token.amount), to: recipientOf(o) }), dir: 'out', mono: true });
-      else if (o.value > 0n) lines.push({ label: t('signer.shape.pays'), value: t(o.kind === 'fill-payout' ? (someEnds ? 'signer.shape.paysMakerEndsValue' : 'signer.shape.paysMakerValue') : 'signer.shape.paysValue', { amount: `${formatKas(o.value)} KAS`, to: recipientOf(o) }), dir: 'out', mono: true });
-    }
+    for (const o of os) if (!o.token && o.value > 0n) lines.push({ id: 'paid', label: t('signer.shape.paidRecipient'), value: t('signer.shape.toValue', { amount: `${formatKas(o.value)} KAS`, to: recipientOf(o) }), dir: 'out', mono: true });
   };
 
   if (others.length) {
@@ -322,7 +319,8 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
     // - a true continuation of a filled order (its binding authorised by that order's input and not
     //   the genesis id of its outpoint) stays in that order: its own remainder, funded by its inputs;
     // - a token output owned by such a continuing order is its remaining custody;
-    // - an output paying a filled order's maker (P2PK) is a payment, named with the whole key;
+    // - an output paying a filled order's maker (P2PK) is that order's payout, which the wallet's KAS
+    //   and token rows and the average price carry;
     // - anything else under a fill is refused, never a line.
     const taken = new Set(others.map((d) => d.index));
     const continuingTaken = new Set<string>();
@@ -340,21 +338,25 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
       else staysKas += o.value;
     }
     for (const o of fillOuts.filter((x) => x.kind === 'fill-payout')) if (!o.recipient) return refuse(t('signer.shape.unknownOutput'));
-    someEnds = others.some((d) => !tx.outputs.some((x) => x.covenant?.authorizingInput === d.index && !isGenesisBinding(kob, tx, d.index, x.covenant.covenantId)));
-    paid(fillOuts.filter((x) => x.kind === 'fill-payout'));
     paid(payments);
     // what moves between a filled order's inputs and its own continuation is not the wallet's: said
     // apart, with no direction
-    if (staysKas > 0n) lines.push({ label: t('signer.shape.stays'), value: `${formatKas(staysKas)} KAS`, dir: null });
-    for (const [tok, v] of staysTokens) lines.push({ label: t('signer.shape.staysTokens'), value: fmt(tok, v), dir: null });
-    // the fills' amount is the app's word (claimed arguments): it must be what the bound outputs give
-    // the wallet, and the price line is the wallet's bound net, fee included
+    if (staysKas > 0n) lines.push({ id: 'stays', label: t('signer.shape.stays'), value: `${formatKas(staysKas)} KAS`, dir: null });
+    for (const [tok, v] of staysTokens) lines.push({ id: 'staysTokens', label: t('signer.shape.staysTokens'), value: fmt(tok, v), dir: null });
+    // The fills' amount is the app's word (claimed arguments). It must be what the bound outputs
+    // give the wallet. The average price is the wallet's bound KAS without the fee, per token at the
+    // take's scale, rounded against the wallet.
     if (s.take) {
       const tok = s.net.tokens.find((x) => x.ref.covenantId === s.take!.ref.covenantId);
       const got = tok ? (tok.walletDelta < 0n ? -tok.walletDelta : tok.walletDelta) : 0n;
       if (got !== s.take.amount) return refuse(t('signer.shape.takeMismatch'));
-      const kas = s.net.kas.walletDelta;
-      lines.push({ label: t(kas < 0n ? 'signer.shape.takeNet' : 'signer.shape.takeNetIn'), value: t('signer.shape.takeNetValue', { kas: `${formatKas(kas < 0n ? -kas : kas)} KAS`, tokens: fmt(s.take.ref.covenantId, got) }), dir: kas < 0n ? 'out' : 'in' });
+      const buys = s.take.side === 'buy';
+      const kas = buys ? -s.net.kas.walletDelta - s.net.kas.fee : s.net.kas.walletDelta + s.net.kas.fee;
+      if (kas > 0n && got > 0n) {
+        const n = kas * s.take.scale;
+        const price = buys ? (n + got - 1n) / got : n / got;
+        lines.push({ id: 'avgPrice', label: t('signer.shape.avgPrice'), value: `${formatKas(price)} KAS`, dir: null });
+      }
     }
     return { ok: true, shape: 'take', lines };
   }

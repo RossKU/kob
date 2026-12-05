@@ -15,7 +15,7 @@ import { longId, parseRegistry, type ExtensionReference, type TokenInfo, type To
 import { loadKobNode } from '../../kob/wasm.node';
 import type { ActionRequest, BuiltTx, Hex, TokenProgram } from '../../kob/types';
 import { decimalsOfScale, formatTokenAmount } from '../../kob/units';
-import { summarize } from '../../signer/summary';
+import { shortId, summarize } from '../../signer/summary';
 import { MAKER, goldenRequest, nodeFactsOf, tradableRegistryJson } from '../../testing/chain-fixtures';
 import { MockNode } from '../../testing/mock-node';
 import type { WalletAdapter } from '../../wallet/types';
@@ -119,25 +119,27 @@ describe('the confirmation table of a pair whose tokens have no ticker', () => {
   it('names the quote by its covenant id, never an empty name', () => {
     const hints = signerTokenHints(kob, built, MAKER.pk, empty, NET);
     expect(hints.find((h) => h.covenantId === B)).toMatchObject({ ticker: '', source: 'assumed' });
-    // the lines say "token A" / "token B"; both ids are named in full above them
+    // the lines say "token A" / "token B"; both ids are named above them, in full under Details
     expect(rowOf(hints, 'pairPair').value).toContain('token A');
     expect(rowOf(hints, 'pairPair').value).toContain('token B');
     expect(rowOf(hints, 'pairTotal').value).toContain('token B');
     const token = summarize(kob, built, MAKER.pk, hints).orders[0]!.token;
-    expect(token).toContain(`token A: ${A}`);
-    expect(token).toContain(`token B: ${B}`);
+    expect(token).toContain(`token A: ${shortId(A)}`);
+    expect(token).toContain(`token B: ${shortId(B)}`);
+    // both whole ids, under Details
+    expect(summarize(kob, built, MAKER.pk, hints).lines.filter((l) => l.id === 'tokenWholeId').map((l) => l.value).sort()).toEqual([A, B].sort());
   });
 
   it('reads each token on the scale the order names: the whole token the ticket used', () => {
     const s = summarize(kob, built, MAKER.pk, signerTokenHints(kob, built, MAKER.pk, empty, NET));
-    expect(s.orders[0]!.token).toContain(`token A: ${A} (${decimalsOfScale(pair.base.scale)} decimals, from its price scale)`);
+    expect(s.orders[0]!.token).toContain(`token A: ${shortId(A)} (${decimalsOfScale(pair.base.scale)} decimals, from its price scale)`);
     const held = pair.custodies[0]!.amount;
     expect(s.orders[0]!.rows.find((r) => r.id === 'pairEscrowA')!.value).toBe(`${formatTokenAmount(held, decimalsOfScale(pair.base.scale)!, { group: ',' })} token A`);
   });
 
   it('a declared or program-default decimals hint comes first, as on the ticket', () => {
     const s = summarize(kob, built, MAKER.pk, [{ covenantId: A, ticker: 'AAA', decimals: decimalsOfScale(pair.base.scale)!, source: 'declared' }]);
-    expect(s.orders[0]!.token).toContain('AAA');
-    expect(s.orders[0]!.token).toContain('AAA, 3 decimals, declared on chain'.replace('3', String(decimalsOfScale(pair.base.scale))));
+    // a token the frame vouches for: its ticker and whole id, with no caveat
+    expect(s.orders[0]!.token).toContain(`token A: AAA ${shortId(A)} · `);
   });
 });

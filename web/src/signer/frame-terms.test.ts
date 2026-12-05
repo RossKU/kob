@@ -152,8 +152,10 @@ describe('the screen says when anyone may refund', () => {
   it('a set expiry is followed by what a refund leaves to the refunder, the time being unchecked', () => {
     const r = rows(built('create.bid', () => {}));
     const i = r.findIndex((x) => x.id === 'expiry');
+    // a standing term of every order with an expiry: the frame folds it under Details
     expect(r[i + 1]).toEqual({
       id: 'refundOpen',
+      tier: 'details',
       label: 'Refund by anyone',
       value: 'from the expiry above, keeping up to 0.038 KAS. This signer cannot check the time: if that expiry has passed, anyone may refund the order as soon as it is on chain.',
     });

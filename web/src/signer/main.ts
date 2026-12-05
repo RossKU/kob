@@ -20,8 +20,8 @@ import { createSignerCore, SignerKeyError, type PendingRequest, type SignerCore 
 import { noteSentences } from './notes';
 import { fromParent, parseAppMessage, toApp, type SignerToApp } from './protocol';
 import { SeenTracker, visibilityCheckSupported } from './seen';
-import { unsignedNote, type SignerSummary, type SummaryOrder } from './summary';
-import { DAA_PER_SECOND, untilWords } from './words';
+import { unsignedNote, unsignedNoteTier, type SignerSummary, type SummaryLine, type SummaryOrder } from './summary';
+import { DAA_PER_SECOND, untilWords, valueParts } from './words';
 import { privateKeySigningAllowed, showFrameGuard } from '../app/mirror';
 
 /** The origin of this page's URL, the app's. This document's own origin is opaque ("null"). */
@@ -249,40 +249,93 @@ function fillTime(dd: HTMLElement, daa: bigint, value: string): void {
 }
 
 /**
+ * One row of the summary. A row with a `sub` shows it small under the row, over the full width: a
+ * token's whole covenant id, broken over lines and never cut.
+ */
+function lineView(l: SummaryLine, i: number, cells: Cells): HTMLElement {
+  // a whole id or key: monospace, broken over lines, never cut
+  const values = l.value === '' ? [] : l.mono ? [el('dd', { class: 'mono', ...(l.id === 'tokenWholeId' ? { 'data-testid': 'signer-token-id' } : {}) }, l.value)] : valueCells(l.value);
+  values.forEach((dd, j) => cells.text.set(`l:${i}${j ? ':unit' : ''}`, dd));
+  const sub = l.sub ? [el('dd', { class: 'sub', 'data-testid': 'signer-token-id-short' }, l.sub)] : [];
+  if (sub[0]) cells.text.set(`l:${i}:sub`, sub[0]);
+  const cls = `line ${l.dir ?? ''}${l.mono ? ' mono' : rowClass(values)}`;
+  return el('div', { class: cls }, el('dt', {}, l.short ?? l.label), ...values, ...sub);
+}
+
+/**
+ * The value cells of a row. A number with its unit is two cells, so that the numbers align on the
+ * right and the units on the left, each in its own column. Any other value is one cell over both.
+ */
+function valueCells(value: string, attrs: Record<string, string> = {}): HTMLElement[] {
+  const parts = valueParts(value);
+  if (!parts) return [el('dd', { ...attrs, class: 'text' }, value)];
+  // a raw amount has no unit, and an empty cell would be an empty part for the visibility check
+  return [el('dd', { ...attrs, class: 'num' }, parts.num), ...(parts.unit ? [el('dd', { class: 'unit' }, parts.unit)] : [])];
+}
+
+/**
+ * The class of a row whose value is a sentence or a time. Such a row lays out on its own, so a long
+ * value does not widen the number and unit columns of the table.
+ */
+const rowClass = (values: HTMLElement[]): string => (values.length === 1 && !values[0]!.classList.contains('num') ? ' text-row' : '');
+
+/** The texts of a value by its cell keys, as `valueCells` draws it. */
+function valueTexts(out: Map<string, { value: string; daa?: string }>, key: string, value: string): void {
+  const parts = valueParts(value);
+  out.set(key, { value: parts ? parts.num : value });
+  if (parts?.unit) out.set(`${key}:unit`, { value: parts.unit });
+}
+
+/**
  * One order the request creates or amends, with its title, token and terms. An if-done entry's
  * committed exit is nested below.
  */
-function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string): HTMLElement {
+function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, folded: { title: string; rows: HTMLElement[] }[]): HTMLElement {
   const rows = el('dl', { class: 'lines' });
+  const fold: HTMLElement[] = [];
   o.rows.forEach((r, j) => {
     const k = `${key}:r:${j}`;
-    const dd = r.daa ? timeCell(cells, k, r.value, r.daa) : el('dd', {}, r.value);
-    if (!r.daa) cells.text.set(k, dd);
-    rows.append(el('div', { class: 'line' }, el('dt', {}, r.label), dd));
+    const value = r.shown ?? r.value;
+    const values = r.daa ? [timeCell(cells, k, r.value, r.daa)] : valueCells(value);
+    if (!r.daa) values.forEach((dd, j) => cells.text.set(`${k}${j ? ':unit' : ''}`, dd));
+    // the row's complete label and value, as the model holds them, and the order a folded row belongs to
+    const attrs = { class: `line${rowClass(values)}`, 'data-label': r.label, 'data-value': r.value, ...(r.tier === 'details' ? { 'data-order': testid } : {}) };
+    const row = el('div', attrs, el('dt', {}, r.short ?? r.label), ...values);
+    if (r.tier === 'details') fold.push(row);
+    else rows.append(row);
   });
-  const h2 = el('h2', {}, o.title);
-  const token = el('p', { class: 'muted token' }, o.token);
-  cells.text.set(`${key}:title`, h2);
-  cells.text.set(`${key}:token`, token);
-  return el('section', { class: 'order', 'data-testid': testid }, h2, token, rows, ...(o.exit ? [orderView(o.exit, `${testid}-exit`, cells, `${key}:x`)] : []));
+  if (fold.length) folded.push({ title: o.heading ?? o.title, rows: fold });
+  // The heading names the ticker when a row above names the token in full, and the order does not
+  // repeat its id.
+  const title = el('span', {}, o.title);
+  const h2 = el('h2', {}, title, ...(o.heading ? [el('span', { class: 'h-token' }, o.heading.slice(o.title.length))] : []));
+  cells.text.set(`${key}:title`, title);
+  const token = o.tokenAbove ? [] : [el('p', { class: 'muted token' }, o.token)];
+  if (token[0]) cells.text.set(`${key}:token`, token[0]);
+  return el('section', { class: 'order', 'data-testid': testid, 'data-token': o.token }, h2, ...token, rows, ...(o.exit ? [orderView(o.exit, `${testid}-exit`, cells, `${key}:x`, folded)] : []));
 }
 
 /** The shape of a table. An update of the same shape is filled in place, any other drawn anew. */
 const shapeOf = (s: SignerSummary): string => {
-  const order = (o: SummaryOrder): string => `[${o.rows.map((r) => `${r.label}${r.daa ? '@' : ''}`).join('|')}${o.exit ? order(o.exit) : ''}]`;
-  return [s.lines.map((l) => `${l.label}/${l.dir ?? ''}`).join('|'), s.problems, ...s.orders.map(order)].join('#');
+  const kind = (v: string): string => { const p = valueParts(v); return v === '' ? 'e' : p ? (p.unit ? 'nu' : 'n') : 't'; };
+  const order = (o: SummaryOrder): string => `[${o.heading ?? ''}/${o.tokenAbove ? 'a' : ''}/${o.rows.map((r) => `${r.short ?? r.label}/${r.tier ?? ''}${r.daa ? '@' : kind(r.shown ?? r.value)}`).join('|')}${o.exit ? order(o.exit) : ''}]`;
+  return [s.lines.map((l) => `${l.label}/${l.dir ?? ''}/${l.tier ?? ''}/${l.afterFee ? 'f' : ''}/${l.sub ? 's' : ''}/${l.mono ? 'm' : kind(l.value)}`).join('|'), s.problems, kind(s.fee), ...s.orders.map(order)].join('#');
 };
 
 /** The texts of a table by the keys of `Cells`. */
 function textsOf(s: SignerSummary): Map<string, { value: string; daa?: string }> {
   const out = new Map<string, { value: string; daa?: string }>();
   out.set('title', { value: s.title });
-  s.lines.forEach((l, i) => out.set(`l:${i}`, { value: l.value }));
-  out.set('fee', { value: s.fee });
+  s.lines.forEach((l, i) => {
+    if (l.mono) out.set(`l:${i}`, { value: l.value });
+    else valueTexts(out, `l:${i}`, l.value);
+    if (l.sub) out.set(`l:${i}:sub`, { value: l.sub });
+  });
+  valueTexts(out, 'fee', s.fee);
   const order = (o: SummaryOrder, key: string) => {
     out.set(`${key}:title`, { value: o.title });
     out.set(`${key}:token`, { value: o.token });
-    o.rows.forEach((r, j) => out.set(`${key}:r:${j}`, r.daa ? { value: r.value, daa: r.daa } : { value: r.value }));
+    o.rows.forEach((r, j) => (r.daa ? out.set(`${key}:r:${j}`, { value: r.value, daa: r.daa }) : valueTexts(out, `${key}:r:${j}`, r.shown ?? r.value)));
     if (o.exit) order(o.exit, `${key}:x`);
   };
   s.orders.forEach((o, i) => order(o, `o:${i}`));
@@ -344,23 +397,26 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   stopVisibility();
   const s = req.summary;
   const cells: Cells = { text: new Map(), times: [] };
+  // The primary rows, always shown, and the rows under the closed "Details" element (summary.ts
+  // `DETAIL_LINE_IDS`). Details is native: it opens without script, and only this frame fills it.
   const list = el('dl', { class: 'lines', 'data-testid': 'signer-summary' });
-  s.lines.forEach((l, i) => {
-    // a whole id or key: monospace, broken over lines, never cut
-    const dd = el('dd', l.mono ? { class: 'mono' } : {}, l.value);
-    cells.text.set(`l:${i}`, dd);
-    list.append(el('div', { class: `line ${l.dir ?? ''}${l.mono ? ' mono' : ''}` }, el('dt', {}, l.label), dd));
-  });
-  const fee = el('dd', { 'data-testid': 'signer-fee' }, s.fee);
-  cells.text.set('fee', fee);
-  list.append(el('div', { class: 'line fee' }, el('dt', {}, t('signer.fee')), fee));
+  const detailList = el('dl', { class: 'lines', 'data-testid': 'signer-details-lines' });
+  s.lines.forEach((l, i) => !l.afterFee && (l.tier === 'details' ? detailList : list).append(lineView(l, i, cells)));
+  // The KAS row is the wallet's net, so the fee is in it. A session's fee is a cap over its
+  // transactions.
+  const fee = valueCells(s.fee, { 'data-testid': 'signer-fee' });
+  fee.forEach((dd, j) => cells.text.set(`fee${j ? ':unit' : ''}`, dd));
+  list.append(el('div', { class: 'line fee' }, el('dt', {}, t(req.session ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
+  // a take's token, its ticker over its whole id, on its own under the fee
+  s.lines.forEach((l, i) => l.afterFee && list.append(lineView(l, i, cells)));
   // The KAS of the order UTXOs, custodies and strays this transaction spends is not covered by the
   // wallet's signature. The frame reads no node. It is checked against the previous transaction the
   // app gives for an input, and otherwise it is the app's report. The KAS lines and the fee are
   // computed with it, and an understated input makes the real fee larger than shown, so the line
-  // says which inputs are checked and which are the app's word.
+  // says which inputs are checked and which are the app's word. A note that rests on the app's word
+  // is a primary row.
   const unsigned = unsignedNote(s);
-  if (unsigned) list.append(el('div', { class: 'line fee muted', 'data-testid': 'signer-unsigned-kas' }, el('dt', {}, unsigned)));
+  if (unsigned) (unsignedNoteTier(s) === 'details' ? detailList : list).append(el('div', { class: 'line fee muted', 'data-testid': 'signer-unsigned-kas' }, el('dt', {}, unsigned)));
   const reject = el('button', { type: 'button', 'data-testid': 'signer-reject' }, t('signer.reject'));
   // On a merge session's screen, Allow opens the session and that click signs nothing. The fixed
   // line says what still asks.
@@ -376,7 +432,14 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   const shownAt = performance.now();
   const title = el('h1', { 'data-testid': 'signer-title' }, s.title);
   cells.text.set('title', title);
-  const orders = s.orders.map((o, i) => orderView(o, `signer-order-${i}`, cells, `o:${i}`));
+  // The order rows folded under Details, after the summary's own, each order's under its heading
+  // when there is more than one group.
+  const folded: { title: string; rows: HTMLElement[] }[] = [];
+  const orders = s.orders.map((o, i) => orderView(o, `signer-order-${i}`, cells, `o:${i}`, folded));
+  const groups = (detailList.childElementCount ? 1 : 0) + folded.length;
+  for (const g of folded) detailList.append(...(groups > 1 ? [el('div', { class: 'line group' }, el('dt', {}, g.title))] : []), ...g.rows);
+  const detailsSummary = el('summary', { 'data-testid': 'signer-details-toggle' }, t('signer.details'));
+  const details = detailList.childElementCount ? [el('details', { class: 'details', 'data-testid': 'signer-details' }, detailsSummary, detailList)] : [];
   const problems = s.problems > 0 ? [el('p', { class: 'error', 'data-testid': 'signer-problems' }, t(s.problems === 1 ? 'signer.problems.one' : 'signer.problems.other', { count: s.problems, codes: s.problemCodes.join(', ') }))] : [];
   if (!visibilityCheckSupported()) problems.push(el('p', { class: 'error', 'data-testid': 'signer-unsupported' }, t('signer.unsupported')));
   // The app's hints go under the signer's own rows and orders, muted. They are never part of what
@@ -411,7 +474,9 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   // covered by the next one, which would keep Approve disabled. The label and value sit inside the
   // row's padding, so only a real overlay covers them, and every word must still show.
   const cellsOf = (root: Element): Element[] => [...root.querySelectorAll(':scope > .line > dt, :scope > .line > dd')];
-  const parts: Element[] = [title, ...cellsOf(list), ...orders.flatMap((o) => [...o.querySelectorAll('h2, p.token'), ...o.querySelectorAll('.line > dt, .line > dd')]), ...sessionNote, ...problems];
+  // Of the closed Details element, its toggle is watched. Its rows are folded by design, and no
+  // problem, refusal or caveat is among them.
+  const parts: Element[] = [title, ...cellsOf(list), ...orders.flatMap((o) => [...o.querySelectorAll('h2, p.token'), ...o.querySelectorAll('.line > dt, .line > dd')]), ...(details.length ? [detailsSummary] : []), ...sessionNote, ...problems];
   stopVisibility = watchRequest(
     parts,
     actions,
@@ -448,10 +513,10 @@ function requestView(core: SignerCore, req: PendingRequest): void {
     idleView(core);
   });
   onScreen = { id: req.id, shape: shapeOf(s), cells, hold };
-  // Which network this is, under the title. Mainnet says that the funds are real.
+  // Which network this is, under the title, as the app names it. Mainnet stands out.
   const net = networkOf();
-  const netLine = net ? [el('p', { class: net === 'mainnet' ? 'net net-main' : 'net', 'data-testid': 'signer-network', 'data-network': net }, t(net === 'mainnet' ? 'signer.network.mainnetFrame' : 'signer.network.otherFrame', { network: net }))] : [];
-  show(title, ...netLine, list, ...orders, ...hintsView, ...sessionNote, ...problems, actions, waitWhy);
+  const netLine = net ? [el('p', { class: net === 'mainnet' ? 'net net-main' : 'net', 'data-testid': 'signer-network', 'data-network': net }, net)] : [];
+  show(title, ...netLine, list, ...orders, ...details, ...hintsView, ...sessionNote, ...problems, actions, waitWhy);
 }
 
 // --- Boot ---

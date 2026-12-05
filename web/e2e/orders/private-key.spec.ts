@@ -118,9 +118,9 @@ test('connect with a private key in the signer frame, place and cancel an order 
   // the mock registry is not the table this bundle pins (registry/tokens.json, signer/table.ts):
   // the frame does not take its ticker or decimals from the app: it names the token by its covenant
   // id and reads it on the scale the order itself names
-  // the unit is the plain word "token"; the token is named once, by its whole id
+  // the unit is the plain word "token"; the token is named once, by its first and last 8 hex (the whole id is under Details)
   expect(shown.orders[0]!.rows).toMatchObject({ Amount: '2 token', 'Limit price': '0.027 KAS per token' });
-  expect(shown.orders[0]!.token).toMatch(/^[0-9a-f]{64} [(]8 decimals, from its price scale[)]/);
+  expect(shown.orders[0]!.token).toMatch(/^[0-9a-f]{8}…[0-9a-f]{8} [(]8 decimals, from its price scale[)]/);
   const placed = await placedBy(mock, await waitSubmitted(page));
   expect(shown.fee).toBe(feeText(placed.submission.fee));
   expect(placed.views[0].contract).toBe('KobAsk');
@@ -236,7 +236,7 @@ test('the frame has the palette and theme of the app; a change reaches it withou
   await sellTicket(page);
   await clickPlace(page);
   // the frame names the network on each request (the fragment it is framed with), the theme kept
-  await expect(signer(page).getByTestId('signer-network')).toHaveText('Network: testnet-10, as the app says (the transaction names none). Test funds.');
+  await expect(signer(page).getByTestId('signer-network')).toHaveText('testnet-10');
   await expect(signer(page).getByTestId('signer-network')).toHaveAttribute('data-network', 'testnet-10');
   await approveInFrame(page, { title: 'Place order', lines: { 'Locked in orders': '2 KAS' }, orderTitles: ['Sell limit order'] });
   await waitSubmitted(page);

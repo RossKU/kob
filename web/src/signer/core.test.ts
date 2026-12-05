@@ -186,7 +186,7 @@ describe('signer summary: decoded in the frame, net effect, order terms and fee'
     const token = s.lines.find((l) => l.label.startsWith('7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table)'))!;
     expect(token.value).toBe('−90 EXKCC'); // 9000 base units at 2 decimals
     expect(token.dir).toBe('out');
-    expect(s.lines.find((l) => l.label === '7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table) to other keys')?.value).toMatch(/^90 EXKCC to the key [0-9a-f]{64}$/); // the recipient is named, its whole key
+    expect(s.lines.find((l) => l.label === '7070707070707070707070707070707070707070707070707070707070707070 (EXKCC, 2 decimals, from the pinned token table) to other keys')?.value).toMatch(/^90 EXKCC to the public key [0-9a-f]{64}$/); // the recipient is named, its whole public key
     expect(s.fee).toMatch(/ KAS$/);
   });
 

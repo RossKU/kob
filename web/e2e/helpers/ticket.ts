@@ -159,19 +159,34 @@ const SIGNER_IDS: TableIds = { title: 'signer-title', summary: 'signer-summary',
 const readTable = (root: Element, ids: TableIds) => {
   const text = (e: Element | null | undefined) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const byId = (id: string) => root.querySelector(`[data-testid="${id}"]`);
+  // the frame draws a number and its unit in two cells, and a token's id in a small cell under them
+  const valueOf = (line: Element) => [...line.querySelectorAll(':scope > dd:not(.sub)')].map(text).join(' ');
   const lines: { label: string; value: string }[] = [];
-  for (const el of byId(ids.summary)?.querySelectorAll(ids.line) ?? []) if (!el.classList.contains(ids.feeLine)) lines.push({ label: text(el.querySelector('dt')), value: text(el.querySelector('dd')) });
+  for (const el of byId(ids.summary)?.querySelectorAll(ids.line) ?? []) if (!el.classList.contains(ids.feeLine)) lines.push({ label: text(el.querySelector('dt')), value: valueOf(el) });
   const order = (el: Element): { title: string; token: string; rows: Record<string, string>; exit: unknown } => {
     const rows: Record<string, string> = {};
     // a start or an expiry is said from the clock ("in 28 s" over its DAA score): read as the DAA
     // score it carries, as the row says it without a clock
-    const value = (dd: Element | null) => (dd?.getAttribute('data-daa') ? 'DAA score ' + dd.getAttribute('data-daa') : text(dd));
-    for (const l of el.querySelectorAll(':scope > dl > ' + ids.line)) rows[text(l.querySelector('dt'))] = value(l.querySelector('dd'));
+    // The frame keeps each row's complete label and value as `data-label` and `data-value`, and
+    // shows a short form. Its standing rows are under Details, marked with their order's test id.
+    const value = (l: Element) => {
+      const dd = l.querySelector('dd');
+      return dd?.getAttribute('data-daa') ? 'DAA score ' + dd.getAttribute('data-daa') : (l.getAttribute('data-value') ?? valueOf(l));
+    };
+    const id = el.getAttribute('data-testid');
+    const folded = id ? [...root.querySelectorAll(`[data-order="${id}"]`)] : [];
+    for (const l of [...el.querySelectorAll(':scope > dl > ' + ids.line), ...folded]) rows[l.getAttribute('data-label') ?? text(l.querySelector('dt'))] = value(l);
     const exit = el.querySelector(':scope > section');
-    return { title: text(el.querySelector(':scope > ' + ids.head)), token: text(el.querySelector(':scope > ' + ids.token)), rows, exit: exit ? order(exit) : null };
+    // the frame's heading may add the ticker after the title, and an order whose token a row above
+    // names carries it as `data-token` instead of a token line
+    const head = el.querySelector(':scope > ' + ids.head);
+    const token = el.querySelector(':scope > ' + ids.token);
+    return { title: text(head?.querySelector(':scope > span:first-child') ?? head), token: token ? text(token) : (el.getAttribute('data-token') ?? ''), rows, exit: exit ? order(exit) : null };
   };
   const orders = [...root.querySelectorAll(`[data-testid^="${ids.order}"]`)].filter((e) => !(e as HTMLElement).dataset.testid!.endsWith('-exit') && !(e as HTMLElement).dataset.testid!.endsWith('problems')).map(order);
-  return { title: text(byId(ids.title)), lines, fee: text(byId(ids.fee)), orders, problems: !!byId(ids.problems) };
+  const fee = byId(ids.fee);
+  const unit = fee?.nextElementSibling?.classList.contains('unit') ? fee.nextElementSibling : null;
+  return { title: text(byId(ids.title)), lines, fee: [fee, unit].filter((e) => e).map(text).join(' '), orders, problems: !!byId(ids.problems) };
 };
 
 type Table = ReturnType<typeof readTable>;

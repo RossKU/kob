@@ -88,8 +88,8 @@ test('a market of 6 decimals with nothing on chain stating them: the final confi
   await waitReviewable(page);
   await clickPlaceOnly(page);
   const receipt = await readReceipt(page);
-  // the signing screen names the token once by its whole id; its unit is the plain word
-  expect(receipt.orders[0]!.token).toBe(`${'84'.repeat(32)} (6 decimals, from its price scale)`);
+  // the signing screen names the token once: the app's popup by its whole id, the private-key frame by its first and last 8 hex
+  expect(receipt.orders[0]!.token).toMatch(new RegExp(`^(${'84'.repeat(32)}|84848484…84848484) \\(6 decimals, from its price scale\\)$`));
   expect(receipt.orders[0]!.rows).toMatchObject({ Amount: '2 token', 'Limit price': '10 KAS per token' });
   await cancelReceipt(page);
 });

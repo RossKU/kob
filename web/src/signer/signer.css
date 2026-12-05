@@ -52,21 +52,30 @@ button { padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px;
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
 /* no opacity on disabled buttons: the visibility check (IntersectionObserver v2) counts the opacity of what it observes */
 button:disabled { color: var(--muted); background: var(--bg); border-color: var(--border); cursor: default; }
-.lines { margin: 0; }
-.line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
-.line dt { color: var(--muted); flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-/* the value keeps its own width (a long label wraps instead of squeezing a number into "-10" / "0"); only a value wider than 70% of the row breaks */
-.line dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; flex: 0 0 auto; max-width: 70%; }
+/* a table: label, number, unit. Every row shares the table's columns (subgrid), so the numbers align on the right and the units on the left. The unit column has the same least width in every table of the frame, so the units of Details line up with those above */
+.lines { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(5.5em, auto); }
+.line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.line dt { grid-column: 1; color: var(--muted); min-width: 0; padding-right: 12px; overflow-wrap: anywhere; }
+.line dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.line dd.num { grid-column: 2; text-align: right; white-space: nowrap; }
+.line dd.unit { grid-column: 3; text-align: left; padding-left: 0.3em; white-space: nowrap; }
+/* a row whose value is a sentence or a time lays out on its own (label left, value right), so it does not widen the number and unit columns; a value wider than 70% of the row breaks */
+.line.text-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
+.line.text-row dt { flex: 1 1 0; padding-right: 0; }
+.line.text-row dd { flex: 0 0 auto; max-width: 70%; text-align: right; }
+.line.text-row dd.sub { flex: 1 0 100%; max-width: 100%; }
+/* a row with a label only (a note) */
+.line > dt:only-child { grid-column: 1 / -1; padding-right: 0; }
 /* a whole id or key: the label above, the value below over the full width, broken anywhere */
-.line.mono { flex-direction: column; gap: 2px; }
-.line.mono dt { flex: none; }
-.line dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; text-align: left; word-break: break-all; max-width: 100%; flex: none; }
+.line.mono dt, .line dd.mono { grid-column: 1 / -1; }
+.line dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; text-align: left; word-break: break-all; }
 .line.out dd { color: var(--bad); }
 .line.in dd { color: var(--ok); }
 .line.fee { border-bottom: 0; }
 .order { margin-top: 10px; padding-top: 6px; border-top: 2px solid var(--border); }
 .order h2 { font-size: 0.95rem; margin: 0 0 2px; }
-.order .token { margin: 0 0 4px; overflow-wrap: anywhere; }
+/* the order's token: its ticker and the first and last 8 hex of its covenant id, small (the whole id is under Details) */
+.order .token { margin: 0 0 4px; font-size: 0.78em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
 .order .order { margin-left: 10px; }
 .line dd .rel { display: block; }
 .line dd .daa { display: block; color: var(--muted); font-size: 0.8em; }
@@ -86,3 +95,13 @@ button:disabled { color: var(--muted); background: var(--bg); border-color: var(
 /* the network of a request (main.ts `networkOf`): small, and bold on mainnet */
 .net { margin: -4px 0 8px; font-size: 0.85rem; color: var(--muted); }
 .net-main { color: var(--bad); font-weight: 700; }
+/* under a token row, small and muted: the first and last 8 hex of its covenant id, and any caveat (the whole id is under Details) */
+.line dd.sub, .line.in dd.sub, .line.out dd.sub { grid-column: 1 / -1; text-align: left; color: var(--muted); font-size: 0.78em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+/* the closed "Details" fold: secondary facts only, never a problem */
+.details { margin-top: 8px; }
+.details > summary { cursor: pointer; color: var(--muted); font-size: 0.85em; padding: 2px 0; }
+/* the heading of one order's rows in Details */
+.details .line.group dt { color: var(--fg); font-weight: 600; padding-top: 4px; }
+/* the order heading's ticker */
+.order h2 .h-token { font-weight: 400; color: var(--muted); }
+.details .line:last-child { border-bottom: 0; }

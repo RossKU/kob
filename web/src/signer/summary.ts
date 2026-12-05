@@ -55,7 +55,36 @@ export interface SummaryLine {
   mono?: boolean;
   /** `out` leaves this key and `in` comes to it. */
   dir: 'in' | 'out' | null;
+  /** What the line says, as a stable name such as `kas`, `token` or `paidSeller`. */
+  id?: string;
+  /**
+   * The frame's tier for the line. `details` puts it under the closed "Details" element. Unset is a
+   * primary row, always visible. Only the frame's summary (`summarize`) sets it.
+   */
+  tier?: 'details';
+  /** The frame's short label for the row, such as the ticker. `label` stays the complete name. */
+  short?: string;
+  /**
+   * A small line under the row in the frame: the token's whole covenant id, and a caveat where the
+   * frame does not vouch for its decimals or ticker. It is a primary fact, shown with the row.
+   */
+  sub?: string;
+  /** The frame draws the row after the fee: the token's identity under a take's pay and receive rows. */
+  afterFee?: boolean;
 }
+
+/**
+ * The lines the frame folds under "Details". They are secondary facts:
+ * - what stays in the orders a take fills, which is theirs and not the wallet's,
+ * - the count of filled orders,
+ * - each token's whole covenant id, which the primary rows name by its first and last 8 hex.
+ *
+ * No problem, refusal, warning, payment to another key or caveat of the app's word is among them.
+ */
+export const DETAIL_LINE_IDS: ReadonlySet<string> = new Set(['stays', 'staysTokens', 'note:take-fills', 'tokenWholeId']);
+
+/** The lines with the frame's tier set. A details line loses its colour. */
+const tiered = (lines: SummaryLine[]): SummaryLine[] => lines.map((l) => (l.id && DETAIL_LINE_IDS.has(l.id) ? { ...l, tier: 'details' as const, dir: null } : l));
 
 /**
  * One order the transaction creates or amends, described from its decoded state. An if-done entry
@@ -63,7 +92,10 @@ export interface SummaryLine {
  */
 export interface SummaryOrder {
   title: string;
-  /** The token of the order, as its ticker hint and 8 + 8 hex of the covenant id. */
+  /**
+   * The token of the order. In the frame it is the whole covenant id, with where its decimals come
+   * from unless the frame vouches for them.
+   */
   token: string;
   /**
    * The rows of the order.
@@ -72,8 +104,66 @@ export interface SummaryOrder {
    * - `daa` is the DAA score of a start or an expiry the row names. Where a clock is known, it is
    *   said from it, as in "in 28 s".
    */
-  rows: { id?: string; label: string; value: string; daa?: string }[];
+  rows: OrderRow[];
   exit: SummaryOrder | null;
+  /** The frame's heading: the title and the token's ticker, as in "Sell limit order · EXKCC". */
+  heading?: string;
+  /**
+   * Set in the frame when a row above already names the order's token by its whole id, the same
+   * text, so the order does not repeat it.
+   */
+  tokenAbove?: boolean;
+}
+
+/**
+ * One row of an order.
+ * - `id` is the confirmation row it comes from (confirm-model.ts `orderRows`).
+ * - `daa` is the DAA score of a start or an expiry the row names.
+ * - `tier`, `short` and `shown` are the frame's: the row under Details, and the label and value as
+ *   the frame draws them. `label` and `value` stay the complete row.
+ */
+export interface OrderRow {
+  id?: string;
+  label: string;
+  value: string;
+  daa?: string;
+  tier?: 'details';
+  short?: string;
+  shown?: string;
+}
+
+/**
+ * The order rows the frame folds under "Details". They are standing terms of every order of their
+ * kind, said for each one:
+ * - the minimum fill,
+ * - that anyone may refund the order from its expiry, keeping up to its refund tip,
+ * - the refund tip,
+ * - the KAS on the order output, which "Locked in orders" carries.
+ *
+ * A refund tip above what the frame signs is refused (terms.ts `termsOverCap`), and that refusal is
+ * primary.
+ */
+export const DETAIL_ORDER_ROW_IDS: ReadonlySet<string> = new Set(['minFill', 'refundOpen', 'refundTip', 'value']);
+
+/**
+ * An order row as the frame draws it. A price of KAS per the order's token reads as "2.5 KAS", and
+ * "per token" goes to the label where the label does not name a price.
+ */
+function frameRow(r: OrderRow): OrderRow {
+  const tier = r.id && DETAIL_ORDER_ROW_IDS.has(r.id) ? { tier: 'details' as const } : {};
+  const m = /^(\S+ KAS) per \S+$/.exec(r.value);
+  if (!m) return { ...r, ...tier };
+  const short = /price/i.test(r.label) ? r.label : / per token \(([^)]*)\)$/.test(r.label) ? r.label.replace(/ per token \(([^)]*)\)$/, ' (per token, $1)') : / per token$/.test(r.label) ? r.label.replace(/ per token$/, ' (per token)') : `${r.label} (per token)`;
+  return { ...r, ...tier, short, shown: m[1]! };
+}
+
+/**
+ * Marks the orders whose token a row above names by the same text, so the frame shows it once, and
+ * gives them the ticker in the heading.
+ */
+function withTokenAbove(o: SummaryOrder, above: ReadonlySet<string>, ticker: string): SummaryOrder {
+  const exit = o.exit ? withTokenAbove(o.exit, above, ticker) : null;
+  return above.has(o.token) ? { ...o, exit, heading: `${o.title} · ${ticker}`, tokenAbove: true } : { ...o, exit };
 }
 
 /** The count and the distinct codes of the findings the frame shows as one problems note. */
@@ -171,6 +261,12 @@ const verifiedTicker = (h: TokenHint | undefined): string | null => (h && h.tick
  * the app gives it that the frame cannot vouch for, said to be the app's.
  */
 function frameTokenName(covenantId: Hex, h: TokenHint | undefined): string {
+  const { known, appName } = frameTokenFacts(h);
+  return `${covenantId} (${known})${appName}`;
+}
+
+/** What the frame knows of a token and from where, and the name the app gives it, said so. */
+function frameTokenFacts(h: TokenHint | undefined): { known: string; appName: string } {
   const known = !h || h.source === 'assumed'
     ? t('signer.token.assumed')
     : h.source === 'scale'
@@ -184,7 +280,43 @@ function frameTokenName(covenantId: Hex, h: TokenHint | undefined): string {
             : t('signer.token.listed', { ticker: h.ticker, decimals: h.decimals });
   const named = h?.appName ?? (h && h.ticker && !verifiedTicker(h) ? h.ticker : null);
   const appName = named ? ` ${t('signer.token.appCalls', { ticker: named })}` : '';
-  return `${covenantId} (${known})${appName}`;
+  return { known, appName };
+}
+
+/** A token's short name in the frame: the ticker the frame vouches for, else the word "Token". */
+function frameTokenShort(h: TokenHint | undefined): string {
+  const v = verifiedTicker(h);
+  return v && !tickerNeedsId(v) ? v : t('signer.token.label');
+}
+
+/**
+ * A token as the frame shows it under its ticker: its whole covenant id. A token whose ticker and
+ * decimals the frame vouches for (declared on chain, or the pinned table) needs nothing more. Any
+ * other keeps where its decimals come from, which is a caveat. A name the app gives it is said to
+ * be the app's. `ticker` puts a vouched ticker first, where no row label names it.
+ */
+function frameTokenText(covenantId: Hex, h: TokenHint | undefined, ticker = false): string {
+  const { known, appName } = frameTokenFacts(h);
+  const v = verifiedTicker(h);
+  if (!v || tickerNeedsId(v)) return `${shortId(covenantId)} (${known})${appName}`;
+  return `${ticker ? `${v} ` : ''}${shortId(covenantId)}${appName}`;
+}
+
+/**
+ * A covenant id in the frame's primary rows: its first and last 8 hex with an ellipsis between. The
+ * whole id is a "Token id" row under Details (`wholeIdLines`).
+ */
+export const shortId = (h: Hex): string => (h.length > 16 ? `${h.slice(0, 8)}…${h.slice(-8)}` : h);
+
+/** The "Token id" rows of the tokens the frame names: each whole id, never cut, under Details. */
+function wholeIdLines(covs: readonly Hex[], hints: readonly TokenHint[]): SummaryLine[] {
+  const ids = [...new Set(covs)];
+  return ids.map((cov) => {
+    const h = hints.find((x) => x.covenantId === cov);
+    const v = verifiedTicker(h);
+    const label = ids.length === 1 ? t('signer.token.wholeId') : t('signer.token.wholeIdOf', { token: v && !tickerNeedsId(v) ? v : shortId(cov) });
+    return { id: 'tokenWholeId', label, value: cov, dir: null, mono: true, tier: 'details' as const };
+  });
 }
 
 /**
@@ -252,7 +384,7 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   const f: Fmt = { tr: t, ref: refOfHint(d.tokenCovId, hints, terms, d.pair ? 'A' : undefined), clock: null, time: (unix) => formatRowTime(Number(unix) * 1000, 0), registry };
   const exit = d.entry?.exit ? orderSummary(d.entry.exit, { value: null, locked: null, deadline: null }, hints, registry, terms) : null;
   // a pair order names both its tokens in full, in the order its lines use them (token A, token B)
-  const pairToken = terms && d.pair ? t('signer.token.pair', { a: frameTokenName(d.pair.base.covId, hints.find((h) => h.covenantId === d.pair!.base.covId)), b: frameTokenName(d.pair.quote.covId, hints.find((h) => h.covenantId === d.pair!.quote.covId)) }) : null;
+  const pairToken = terms && d.pair ? t('signer.token.pair', { a: frameTokenText(d.pair.base.covId, hints.find((h) => h.covenantId === d.pair!.base.covId), true), b: frameTokenText(d.pair.quote.covId, hints.find((h) => h.covenantId === d.pair!.quote.covId), true) }) : null;
   const rows: SummaryOrder['rows'] = orderRows(d, extra, f).map((r) => ({ id: r.id, label: r.label, value: r.detail && terms && SIGNED_TERM_DETAIL.has(r.id) ? `${r.value} (${r.detail})` : r.value, ...timeOf(r, d) }));
   // The frame has no clock of its own, so it cannot tell whether a set expiry has passed. It says
   // below the expiry what a refund then leaves to the refunder. An expiry of 0 says so in its own
@@ -261,8 +393,8 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   if (terms && at >= 0 && d.expiryDaa > 0n && d.expiryDaa < 1n << 60n) rows.splice(at + 1, 0, { id: 'refundOpen', label: t('signer.order.refundOpen'), value: t('signer.order.refundOpenValue', { tip: `${formatKas(d.refundTip)} KAS` }) });
   return {
     title: orderTitle(d, extra.deadline, f),
-    token: pairToken ?? f.ref.display,
-    rows,
+    token: pairToken ?? (terms ? frameTokenText(d.tokenCovId, hints.find((h) => h.covenantId === d.tokenCovId), true) : f.ref.display),
+    rows: terms ? rows.map(frameRow) : rows,
     exit: exit ? { ...exit, title: t('confirm.exitOf', { title: exit.title }) } : null,
   };
 }
@@ -566,7 +698,14 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   const lines: SummaryLine[] = [];
   const k = s.net.kas;
   const kas = (v: bigint) => `${formatKas(v)} KAS`;
-  lines.push({ label: t('signer.net.kas'), value: signed(k.walletDelta, kas), dir: k.walletDelta < 0n ? 'out' : k.walletDelta > 0n ? 'in' : null });
+  lines.push({ id: 'kas', label: t('signer.net.kas'), value: signed(k.walletDelta, kas), dir: k.walletDelta < 0n ? 'out' : k.walletDelta > 0n ? 'in' : null });
+  // In the frame a token row shows the short name, with its id and any caveat under it. Each token
+  // named gets its whole id under Details.
+  const named: Hex[] = [];
+  const tokenParts = (cov: Hex, hint: TokenHint | undefined, short: (name: string) => string): Pick<SummaryLine, 'short' | 'sub'> =>
+    terms ? (named.push(cov), { short: short(frameTokenShort(hint)), sub: frameTokenText(cov, hint) }) : {};
+  // The frame says a recipient's key is a public key (shapes.ts `recipientOf`).
+  const recipient = (key: Hex) => t(terms ? 'signer.shape.publicKey' : 'signer.shape.key', { key });
   // Every token figure carries its unit, as in "−2 EXKCC". A token nothing names has none to
   // carry. That is an assumed one, whose amount is raw and whose label is its covenant id.
   // In the frame the unit is a ticker the frame vouches for, else the word "token" (the token is
@@ -577,27 +716,36 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // middle: a chosen head and tail is cheap to grind), and an output to a
   // script the decoder could not read as such.
   const to = (outs: readonly DecodedOutput[], amount: string): string => {
-    const keys = [...new Set(outs.flatMap((o) => (o.recipient ? [t('signer.shape.key', { key: o.recipient })] : [])))];
+    const keys = [...new Set(outs.flatMap((o) => (o.recipient ? [recipient(o.recipient)] : [])))];
     if (outs.some((o) => !o.recipient)) keys.push(t('signer.net.unknownScript'));
     return keys.length ? t('signer.net.toKeysValue', { amount, keys: keys.join(', ') }) : amount;
   };
+  // The frame's label of a line to other keys: "to the recipient", or "recipients" for several.
+  // A line that also pays a script the frame cannot read keeps "to other keys".
+  const toWhom = (outs: readonly DecodedOutput[], one: string, many: string, params: Record<string, string> = {}): Pick<SummaryLine, 'short'> =>
+    terms && outs.every((o) => o.recipient) ? { short: t(new Set(outs.map((o) => o.recipient)).size > 1 ? many : one, params) } : {};
   for (const tok of s.net.tokens) {
     const hint = hints.find((h) => h.covenantId === tok.ref.covenantId);
     const label = tokenName(tok.ref.covenantId, hint, terms);
+    const cov = tok.ref.covenantId;
     const amount = (v: bigint) => `${formatTokenAmount(v, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
-    if (tok.walletDelta !== 0n) lines.push({ label, value: signed(tok.walletDelta, amount), dir: tok.walletDelta < 0n ? 'out' : 'in' });
-    if (tok.toOthers > 0n) lines.push({ label: t('signer.net.tokensToOthers', { token: label }), value: to(s.outputs.filter((o) => o.kind === 'token-out' && o.token?.ref.covenantId === tok.ref.covenantId), amount(tok.toOthers)), dir: 'out', mono: true });
+    if (tok.walletDelta !== 0n) lines.push({ id: 'token', label, value: signed(tok.walletDelta, amount), dir: tok.walletDelta < 0n ? 'out' : 'in', ...tokenParts(cov, hint, (n) => n) });
+    if (tok.toOthers > 0n) {
+      const outs = s.outputs.filter((o) => o.kind === 'token-out' && o.token?.ref.covenantId === cov);
+      const parts = tokenParts(cov, hint, (n) => t('signer.net.tokensToOthers', { token: n }));
+      lines.push({ id: 'tokensToOthers', label: t('signer.net.tokensToOthers', { token: label }), value: to(outs, amount(tok.toOthers)), dir: 'out', mono: true, ...parts, ...toWhom(outs, 'signer.net.tokensToRecipient', 'signer.net.tokensToRecipients', { token: terms ? frameTokenShort(hint) : '' }) });
+    }
     // An unlock says what the wallet's creator lock held. The line above says it comes to this key.
-    if (tok.unlocked > 0n) lines.push({ label: t('signer.net.unlocked', { token: label }), value: amount(tok.unlocked), dir: null });
+    if (tok.unlocked > 0n) lines.push({ id: 'unlocked', label: t('signer.net.unlocked', { token: label }), value: amount(tok.unlocked), dir: null, ...tokenParts(cov, hint, (n) => t('signer.net.unlocked', { token: n })) });
   }
   const merged = mergedTokens(s);
   for (const m of merged ?? []) {
     const hint = hints.find((h) => h.covenantId === m.ref.covenantId);
     const amount = `${formatTokenAmount(m.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
-    lines.push({ label: t('signer.net.merged', { token: tokenName(m.ref.covenantId, hint, terms) }), value: t('signer.net.mergedValue', { inCount: m.inCount, outCount: m.outCount, amount }), dir: null });
+    lines.push({ id: 'merged', label: t('signer.net.merged', { token: tokenName(m.ref.covenantId, hint, terms) }), value: t('signer.net.mergedValue', { inCount: m.inCount, outCount: m.outCount, amount }), dir: null, ...tokenParts(m.ref.covenantId, hint, (n) => t('signer.net.merged', { token: n })) });
   }
-  if (k.locked.total > 0n) lines.push({ label: t('signer.net.locked'), value: kas(k.locked.total), dir: null });
-  if (k.released > 0n) lines.push({ label: t('signer.net.released'), value: kas(k.released), dir: null });
+  if (k.locked.total > 0n) lines.push({ id: 'locked', label: t('signer.net.locked'), value: kas(k.locked.total), dir: null });
+  if (k.released > 0n) lines.push({ id: 'released', label: t('signer.net.released'), value: kas(k.released), dir: null });
   // Which of the wallet's orders a cancel closes, by 8 + 8 hex of its covenant id as the token is
   // named. A hostile indexer can only swap one of the user's own orders for another, and this
   // makes the swap visible.
@@ -622,12 +770,12 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
         ...(terms ? changedTerms(d, n) : []),
       ].filter((x): x is string => !!x);
       const terms0 = `${d.kind}, ${d.side}${parts.length ? `; ${parts.join('; ')}` : ''}`;
-      lines.push({ label: t('signer.net.changes'), value: terms ? t('signer.net.orderTerms', { id: sp.covenantId!, terms: terms0 }) : `${sp.covenantId!}: ${terms0}`, dir: null, mono: true });
+      lines.push({ id: 'changes', label: t('signer.net.changes'), value: terms ? t('signer.net.orderTerms', { id: sp.covenantId!, terms: terms0 }) : `${sp.covenantId!}: ${terms0}`, dir: null, mono: true });
       continue;
     }
     // the whole covenant id (never shortened in the middle)
     const value = terms && d ? t('signer.net.orderTerms', { id: sp.covenantId!, terms: `${d.kind}, ${d.side}` }) : sp.covenantId!;
-    lines.push({ label: t(sp.action === 'sweep' ? 'signer.net.sweeps' : sp.retired ? 'signer.net.closesRetired' : 'signer.net.closes'), value, dir: null, mono: true });
+    lines.push({ id: 'closes', label: t(sp.action === 'sweep' ? 'signer.net.sweeps' : sp.retired ? 'signer.net.closesRetired' : 'signer.net.closes'), value, dir: null, mono: true });
   }
   // A claim (bid-delivery-spec §7) says what the order bought, where it goes and the carrier added
   // to the order.
@@ -637,27 +785,30 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     if (!token) continue;
     const hint = hints.find((h) => h.covenantId === token);
     const amount = (v: bigint) => `${formatTokenAmount(v, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`;
-    if (sp.action === 'claim') lines.push({ label: t('signer.net.claims'), value: sp.covenantId!, dir: null, mono: true });
-    lines.push({ label: t('signer.net.claimed', { token: tokenName(token, hint, terms) }), value: amount(b.amount), dir: null });
+    if (sp.action === 'claim') lines.push({ id: 'claims', label: t('signer.net.claims'), value: sp.covenantId!, dir: null, mono: true });
+    lines.push({ id: 'claimed', label: t('signer.net.claimed', { token: tokenName(token, hint, terms) }), value: amount(b.amount), dir: null, ...tokenParts(token, hint, (n) => t('signer.net.claimed', { token: n })) });
     if (b.toYou !== undefined && b.toOrder !== undefined) {
       const to = b.toOrder === 0n ? t('signer.net.claimToYou') : b.toYou === 0n ? t('signer.net.claimToOrder') : t('signer.net.claimSplit', { order: amount(b.toOrder), you: amount(b.toYou) });
-      lines.push({ label: t('signer.net.claimTo'), value: to, dir: null });
+      lines.push({ id: 'claimTo', label: t('signer.net.claimTo'), value: to, dir: null });
     }
     const cont = s.orders.find((o) => o.claimedFrom === sp.input);
     const was = s.inputs[sp.input]?.amount;
-    if (cont && was !== undefined && cont.value > was) lines.push({ label: t('signer.net.claimCarrier'), value: kas(cont.value - was), dir: null });
+    if (cont && was !== undefined && cont.value > was) lines.push({ id: 'claimCarrier', label: t('signer.net.claimCarrier'), value: kas(cont.value - was), dir: null });
   }
-  if (k.toOthers > 0n) lines.push({ label: t('signer.net.toOthers'), value: to(s.outputs.filter((o) => ['payment-out', 'token-out', 'unknown-covenant', 'unknown'].includes(o.kind)), kas(k.toOthers)), dir: 'out', mono: true });
+  if (k.toOthers > 0n) {
+    const outs = s.outputs.filter((o) => ['payment-out', 'token-out', 'unknown-covenant', 'unknown'].includes(o.kind));
+    lines.push({ id: 'toOthers', label: t('signer.net.toOthers'), value: to(outs, kas(k.toOthers)), dir: 'out', mono: true, ...toWhom(outs, 'signer.net.toRecipient', 'signer.net.toRecipients') });
+  }
   // A take says the resting orders it fills at their own prices, and the average price.
   if (s.take) {
     const tk = s.take;
     const hint = hints.find((h) => h.covenantId === tk.ref.covenantId);
     const unit = hint && hint.source !== 'assumed' && hint.ticker ? signUnit(hint.ticker, hint.covenantId) : t('signer.token.unit');
-    lines.push({ label: t('signer.take.fills'), value: t('signer.take.fillsValue', { orders: tk.fills.length, amount: `${formatTokenAmount(tk.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)} ${unit}` }), dir: null });
-    if (tk.avgPrice !== null) lines.push({ label: t('signer.take.price'), value: t('signer.take.priceValue', { price: formatKas(tk.avgPrice), unit }), dir: null });
+    lines.push({ id: 'takeFills', label: t('signer.take.fills'), value: t('signer.take.fillsValue', { orders: tk.fills.length, amount: `${formatTokenAmount(tk.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)} ${unit}` }), dir: null });
+    if (tk.avgPrice !== null) lines.push({ id: 'takePrice', label: t('signer.take.price'), value: t('signer.take.priceValue', { price: formatKas(tk.avgPrice), unit }), dir: null });
   }
   const fromTokens = freedFromTokens(s);
-  if (fromTokens > 0n) lines.push({ label: t('signer.net.fromTokens'), value: kas(fromTokens), dir: null });
+  if (fromTokens > 0n) lines.push({ id: 'fromTokens', label: t('signer.net.fromTokens'), value: kas(fromTokens), dir: null });
   const registry = hintRegistry(hints, terms);
   const orders = s.orders.filter((o) => o.sweptFrom === undefined && o.claimedFrom === undefined).map((o) => {
     const chain = orderSummary(o.description, { value: o.value, locked: o.locked, deadline: o.deadline, fills: marketFillsOf(o, kob) }, hints, registry, terms);
@@ -666,22 +817,29 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     // order) is shown as the chain holds it, and the screen says so instead of reading as the other
     // side of what the user pressed.
     const native = hint?.inverted ? { ...chain, token: t('signer.flip.native', { token: chain.token }) } : chain;
-    return withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints);
+    const sum = withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints);
+    // the delivery rows withDelivery adds are terms of this order, shown as the frame draws rows
+    const framed = terms ? { ...sum, rows: sum.rows.map((r) => (r.tier || r.shown ? r : frameRow(r))), exit: sum.exit ? { ...sum.exit, rows: sum.exit.rows.map((r) => (r.tier || r.shown ? r : frameRow(r))) } : null } : sum;
+    // a plain order's token, named in full by a token row above
+    const d0 = o.description;
+    if (terms) for (let d: OrderDescription | null | undefined = d0; d; d = d.entry?.exit) named.push(...(d.pair ? [d.pair.base.covId, d.pair.quote.covId] : [d.tokenCovId]));
+    const above = new Set(terms && !o.description.pair ? s.net.tokens.filter((x) => x.ref.covenantId === o.description.tokenCovId && x.walletDelta !== 0n).map((x) => frameTokenText(x.ref.covenantId, hint, true)) : []);
+    return above.size ? withTokenAbove(framed, above, frameTokenShort(hint)) : framed;
   });
   const flippedTokens = new Set(hints.filter((h) => h.inverted).map((h) => h.covenantId));
   const nativePrices = (s.take && flippedTokens.has(s.take.ref.covenantId)) || s.orders.some((o) => o.amendedFrom !== undefined && flippedTokens.has(o.description.tokenCovId));
-  if (nativePrices) lines.push({ label: t('signer.flip.nativeLabel'), value: t('signer.flip.nativeValue'), dir: null });
+  if (nativePrices) lines.push({ id: 'orientation', label: t('signer.flip.nativeLabel'), value: t('signer.flip.nativeValue'), dir: null });
   const found: { code: string }[] = [...s.blocking.filter((b) => !SHOWN_AS_LINES.has(b.code)), ...(terms ? scaleMismatches(s, hints) : [])];
   // The decoder's info findings are said in the frame too (a swept order's KAS, strays swept), as
   // the app's confirmation shows them.
   // (a note that only repeats a line above, the tokens or KAS a sweep or cancel returns, is left out:
   // its raw amount would read worse than the line)
-  if (terms) for (const f of s.info) if (!['strays-swept', 'other-strays-swept', 'kas-released'].includes(f.code)) lines.push({ label: t('signer.info'), value: issueText(f), dir: null });
+  if (terms) for (const f of s.info) if (!['strays-swept', 'other-strays-swept', 'kas-released'].includes(f.code)) lines.push({ id: `note:${f.code}`, label: t('signer.info'), value: issueText(f), dir: null });
   // The facts of the inputs the wallet does not sign come first. A claim their previous
   // transactions contradict refuses, and the shapes judged on that claim are not asked.
   if (facts && !facts.ok) {
     found.push({ code: 'frame-prev-tx' });
-    lines.push({ label: t('signer.shape.refused'), value: facts.reason, dir: null, mono: true });
+    lines.push({ id: 'refused', label: t('signer.shape.refused'), value: facts.reason, dir: null, mono: true });
   } else if (terms && kob && built) {
     // the frame signs only its closed list of shapes, judged on bound data (signer/shapes.ts)
     // token amounts as the token lines above name them: scaled with their stated source, else in
@@ -696,20 +854,54 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     const overCap = v.ok ? termsOverCap(s) : null;
     if (!v.ok) {
       found.push({ code: 'frame-shape' });
-      lines.push({ label: t('signer.shape.refused'), value: v.reason, dir: null });
+      lines.push({ id: 'refused', label: t('signer.shape.refused'), value: v.reason, dir: null });
     } else if (overCap) {
       found.push({ code: 'frame-terms' });
-      lines.push({ label: t('signer.shape.refused'), value: overCap, dir: null });
+      lines.push({ id: 'refused', label: t('signer.shape.refused'), value: overCap, dir: null });
     } else {
       // a take's claimed fills and price give way to the bound lines of its shape
-      if (v.shape === 'take') for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.label === t('signer.take.fills') || lines[i]!.label === t('signer.take.price')) lines.splice(i, 1);
+      if (v.shape === 'take') for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.id === 'takeFills' || lines[i]!.id === 'takePrice') lines.splice(i, 1);
       lines.push(...v.lines);
+      if (v.shape === 'take') payReceive(lines, s, hints);
     }
   }
   // The maker's cancel of an order under an older contract version, from the cancel-only table, is
   // titled as such, with what returns to the wallet.
   const retiredCancel = (s.kind === 'cancel' || s.kind === 'cancel-position') && s.spends.some((x) => x.retired);
-  return { title: t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...(facts?.ok && s.inputs.length > s.signatures ? { unsignedChecked: { verified: facts.verified, unverified: facts.unverified } } : {}), ...problemsOf(found), decoded: s };
+  return { title: t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), lines: terms ? tiered([...lines, ...wholeIdLines(named, hints)]) : lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...(facts?.ok && s.inputs.length > s.signatures ? { unsignedChecked: { verified: facts.verified, unverified: facts.unverified } } : {}), ...problemsOf(found), decoded: s };
+}
+
+/**
+ * Says a take of one token as "You pay" and "You receive", without signs, in place of its KAS and
+ * token rows, when one leaves the wallet and the other comes to it. The token's identity, its
+ * ticker over its whole id, follows the fee. Any other take keeps its signed rows.
+ */
+function payReceive(lines: SummaryLine[], s: SigningSummary, hints: readonly TokenHint[]): void {
+  const kasAt = lines.findIndex((l) => l.id === 'kas');
+  const tokens = lines.filter((l) => l.id === 'token');
+  const net = s.net.tokens.filter((x) => x.walletDelta !== 0n);
+  const kas = s.net.kas.walletDelta;
+  if (kasAt < 0 || tokens.length !== 1 || net.length !== 1 || kas === 0n || (kas < 0n) === (net[0]!.walletDelta < 0n)) return;
+  const token = tokens[0]!;
+  const tokenAt = lines.indexOf(token);
+  const unsigned = (v: string) => v.replace(/^[+−]/, '');
+  const kasRow: SummaryLine = { id: kas < 0n ? 'youPay' : 'youReceive', label: t(kas < 0n ? 'signer.take.youPay' : 'signer.take.youReceive'), value: unsigned(lines[kasAt]!.value), dir: kas < 0n ? 'out' : 'in' };
+  const tokenRow: SummaryLine = { id: kas < 0n ? 'youReceive' : 'youPay', label: t(kas < 0n ? 'signer.take.youReceive' : 'signer.take.youPay'), value: unsigned(token.value), dir: kas < 0n ? 'in' : 'out' };
+  const identity: SummaryLine = { id: 'tokenId', label: token.label, value: '', dir: null, afterFee: true, short: token.short ?? frameTokenShort(hints.find((h) => h.covenantId === net[0]!.ref.covenantId)), ...(token.sub ? { sub: token.sub } : {}) };
+  const [first, second] = kas < 0n ? [kasRow, tokenRow] : [tokenRow, kasRow];
+  lines.splice(tokenAt, 1);
+  lines.splice(kasAt, 1, first, second);
+  lines.push(identity);
+}
+
+/**
+ * The tier of the unsigned-inputs note. A note whose every input is checked against its previous
+ * transaction is a details fact. One that rests on the app's report is a caveat and stays primary.
+ */
+export function unsignedNoteTier(s: Pick<SignerSummary, 'unsignedKas' | 'unsignedChecked'>): 'primary' | 'details' | null {
+  if (!s.unsignedKas) return null;
+  const c = s.unsignedChecked;
+  return c && c.verified.length > 0 && c.unverified.length === 0 ? 'details' : 'primary';
 }
 
 /**
@@ -835,13 +1027,13 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
     const tip = BigInt(String(s.tip));
     const units = (v: bigint) => `${formatTokenAmount(v, decl.decimals!)} ${decl.symbol ?? ''}`.trim();
     curveLines = [
-      { label: t('signer.declare.curve'), value: t('signer.declare.curveValue', { levels: table.length, first: formatKas(table[0] ?? 0n), last: formatKas(table[table.length - 1] ?? 0n) }), dir: null },
-      { label: t('signer.declare.curveLevelSize'), value: units(BigInt(String(s.levelSize))), dir: null },
-      { label: t('signer.declare.curveAverage'), value: `${formatKas(n.average)} KAS`, dir: null },
-      { label: t('signer.declare.curveTotal'), value: `${formatKas(n.total)} KAS`, dir: null },
-      { label: t('signer.declare.curveTip'), value: `${formatKas(tip)} KAS`, dir: null },
-      { label: t('signer.declare.curveMinFill'), value: units(BigInt(String(s.minFill))), dir: null },
-      { label: t('signer.declare.curveTable'), value: tablePreview(table, (p) => formatKas(p)), dir: null },
+      { id: 'declare.curve', label: t('signer.declare.curve'), value: t('signer.declare.curveValue', { levels: table.length, first: formatKas(table[0] ?? 0n), last: formatKas(table[table.length - 1] ?? 0n) }), dir: null },
+      { id: 'declare.curveLevelSize', label: t('signer.declare.curveLevelSize'), value: units(BigInt(String(s.levelSize))), dir: null },
+      { id: 'declare.curveAverage', label: t('signer.declare.curveAverage'), value: `${formatKas(n.average)} KAS`, dir: null },
+      { id: 'declare.curveTotal', label: t('signer.declare.curveTotal'), value: `${formatKas(n.total)} KAS`, dir: null },
+      { id: 'declare.curveTip', label: t('signer.declare.curveTip'), value: `${formatKas(tip)} KAS`, dir: null },
+      { id: 'declare.curveMinFill', label: t('signer.declare.curveMinFill'), value: units(BigInt(String(s.minFill))), dir: null },
+      { id: 'declare.curveTable', label: t('signer.declare.curveTable'), value: tablePreview(table, (p) => formatKas(p)), dir: null },
     ];
   }
   if (claim) {
@@ -867,31 +1059,31 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
   const lockCoin = g.decoded.outputs.filter((o) => o.kind === 'lock-coin').reduce((a, o) => a + o.value, 0n);
   const kas = (v: bigint) => `${formatKas(v)} KAS`;
   const lines: SummaryLine[] = [
-    { label: t('signer.declare.name'), value: decl.name ?? '', dir: null },
-    { label: t('signer.declare.symbol'), value: decl.symbol ?? '', dir: null },
-    { label: t('signer.declare.decimals'), value: decl.decimals === null ? '' : String(decl.decimals), dir: null },
-    { label: t('signer.declare.steps'), value: t('signer.declare.stepsValue'), dir: null },
+    { id: 'declare.name', label: t('signer.declare.name'), value: decl.name ?? '', dir: null },
+    { id: 'declare.symbol', label: t('signer.declare.symbol'), value: decl.symbol ?? '', dir: null },
+    { id: 'declare.decimals', label: t('signer.declare.decimals'), value: decl.decimals === null ? '' : String(decl.decimals), dir: null },
+    { id: 'declare.steps', label: t('signer.declare.steps'), value: t('signer.declare.stepsValue'), dir: null },
     // The program and the extension commitment of the token output scripts, as the outputs were
     // checked against them. Without them, two creations that differ only there would look the same.
     ...(claim
       ? [
-          { label: t('signer.declare.program'), value: claim.program, dir: null },
-          { label: t('signer.declare.extension'), value: wholeId(claim.extensionCommitment), dir: null },
+          { id: 'declare.program', label: t('signer.declare.program'), value: claim.program, dir: null },
+          { id: 'declare.extension', label: t('signer.declare.extension'), value: wholeId(claim.extensionCommitment), dir: null },
         ]
       : []),
     ...(claim && decl.decimals !== null
       ? [
-          { label: t('signer.declare.supply'), value: `${formatTokenAmount(supply, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null },
-          { label: t('signer.declare.toYou'), value: `+${formatTokenAmount(toMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'in' as const },
-          ...(onCurve > 0n ? [{ label: t('signer.declare.onCurve'), value: `${formatTokenAmount(onCurve, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
-          ...(lockedToMaker > 0n ? [{ label: t(lock!.kind === 'auto' ? 'signer.declare.lockedAuto' : 'signer.declare.locked', { date: formatRowDate(Number(lock!.until)) }), value: `${formatTokenAmount(lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
-          ...(supply > toMaker + onCurve + lockedToMaker ? [{ label: t('signer.declare.toOthers'), value: `${formatTokenAmount(supply - toMaker - onCurve - lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'out' as const }] : []),
+          { id: 'declare.supply', label: t('signer.declare.supply'), value: `${formatTokenAmount(supply, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null },
+          { id: 'declare.toYou', label: t('signer.declare.toYou'), value: `+${formatTokenAmount(toMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'in' as const },
+          ...(onCurve > 0n ? [{ id: 'declare.onCurve', label: t('signer.declare.onCurve'), value: `${formatTokenAmount(onCurve, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
+          ...(lockedToMaker > 0n ? [{ id: 'declare.locked', label: t(lock!.kind === 'auto' ? 'signer.declare.lockedAuto' : 'signer.declare.locked', { date: formatRowDate(Number(lock!.until)) }), value: `${formatTokenAmount(lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: null }] : []),
+          ...(supply > toMaker + onCurve + lockedToMaker ? [{ id: 'declare.toOthers', label: t('signer.declare.toOthers'), value: `${formatTokenAmount(supply - toMaker - onCurve - lockedToMaker, decl.decimals)} ${decl.symbol ?? ''}`.trim(), dir: 'out' as const }] : []),
           ...curveLines,
         ]
       : []),
-    { label: t('signer.net.kas'), value: signed(delta, kas), dir: delta < 0n ? 'out' : delta > 0n ? 'in' : null },
+    { id: 'kas', label: t('signer.net.kas'), value: signed(delta, kas), dir: delta < 0n ? 'out' : delta > 0n ? 'in' : null },
     // an automatic lock's coin: this key's KAS, locked until the release (not an order's)
-    ...(lockCoin > 0n ? [{ label: t('signer.declare.lockCoin'), value: kas(lockCoin), dir: null }] : []),
+    ...(lockCoin > 0n ? [{ id: 'declare.lockCoin', label: t('signer.declare.lockCoin'), value: kas(lockCoin), dir: null }] : []),
     ...g.lines.slice(1).filter((l) => !(lockCoin > 0n && l.label === t('signer.net.locked'))),
   ];
   // The token outputs checked against the claim are not "unknown scripts". Every other finding
@@ -929,10 +1121,11 @@ export function sessionSummary(terms: Pick<SessionTermsView, 'covenantId' | 'lin
   const raw = !hint || hint.source === 'assumed';
   const amount = raw ? t('signer.session.rawAmount', { amount: formatTokenAmount(terms.amount, RAW_TOKEN_DECIMALS) }) : `${formatTokenAmount(terms.amount, hint.decimals)}${unit}`;
   const lines: SummaryLine[] = [
-    { label: t('signer.session.token'), value: tokenName(terms.covenantId, hint, true), dir: null },
-    { label: t('signer.session.what'), value: t('signer.session.whatValue', { utxos: terms.utxos, outputs: terms.outputs, amount }), dir: null },
-    { label: t('signer.session.txs'), value: t('signer.session.txsValue', { count: terms.links.length }), dir: null },
-    { label: t('signer.session.valid'), value: t('signer.session.validValue', { time: durationWords(terms.ttlMs) }), dir: null },
+    { id: 'session.token', label: t('signer.session.token'), value: frameTokenShort(hint), sub: frameTokenText(terms.covenantId, hint), dir: null },
+    { id: 'session.what', label: t('signer.session.what'), value: t('signer.session.whatValue', { utxos: terms.utxos, outputs: terms.outputs, amount }), dir: null },
+    { id: 'session.txs', label: t('signer.session.txs'), value: t('signer.session.txsValue', { count: terms.links.length }), dir: null },
+    { id: 'session.valid', label: t('signer.session.valid'), value: t('signer.session.validValue', { time: durationWords(terms.ttlMs) }), dir: null },
+    ...wholeIdLines([terms.covenantId], hints),
   ];
   const title = hint && hint.source !== 'assumed' && hint.ticker ? t('signer.session.title', { ticker: signUnit(hint.ticker, hint.covenantId) }) : t('signer.session.titleToken');
   return {

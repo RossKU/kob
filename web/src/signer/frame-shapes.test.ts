@@ -150,19 +150,21 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
     }
   });
 
-  it('a take lists each payment to a maker and the bound net, not the claimed fills', () => {
+  it('a take lists the bound average price, not the claimed fills, and no row for the payout to the maker', () => {
     const s = frame(takeOf('buy'));
     expect(s.problems).toBe(0);
-    expect(s.lines.some((l) => l.label === 'Pays')).toBe(true);
-    expect(s.lines.some((l) => l.label === 'You pay, with the fee')).toBe(true);
+    expect(s.lines.some((l) => l.id === 'paid' || /public key/.test(l.value))).toBe(false);
+    expect(s.lines.some((l) => l.label === 'Average price')).toBe(true);
     expect(s.lines.some((l) => l.label === 'Fill price')).toBe(false);
     expect(s.lines.some((l) => l.label === refusedLabel)).toBe(false);
   });
 
-  it('a sell take lists the tokens it delivers to each maker', () => {
+  it('a sell take shows no row for the tokens delivered to the maker, and its bound average price', () => {
     const s = frame(takeOf('sell'));
     expect(s.problems).toBe(0);
-    expect(s.lines.some((l) => l.label === 'Delivers')).toBe(true);
+    expect(s.lines.some((l) => /public key/.test(l.value))).toBe(false);
+    // 4.986756 KAS received plus the 0.013244 KAS fee, for 2 tokens
+    expect(s.lines.find((l) => l.label === 'Average price')!.value).toBe('2.5 KAS');
   });
 
   it('a cancel names the order with its bound terms; a send names the key it pays', () => {
@@ -252,15 +254,14 @@ describe('the decoder\'s info findings are shown in the frame', () => {
 });
 
 describe('a take explains where the wallet\'s KAS goes, from bound data (no "script this signer cannot read")', () => {
-  it('a partial take of an ask: a payment to the maker by its whole key, the order\'s own remainder apart, scaled token units', () => {
+  it('a partial take of an ask: the order\'s own remainder apart, the average price per whole token', () => {
     const s = frame(takeOf('buy'));
     expect(s.problems).toBe(0);
     expect(s.lines.some((l) => /cannot read/.test(l.value))).toBe(false);
-    const pay = s.lines.find((l) => l.label === 'Pays')!;
-    expect(pay.value).toContain(OTHER_PK);
-    expect(pay.mono).toBe(true);
-    expect(s.lines.some((l) => /^Stays in the orders you fill/.test(l.label))).toBe(true);
-    expect(s.lines.find((l) => l.label === 'You pay, with the fee')!.value).not.toMatch(/ \d{6,}$/);
+    expect(s.lines.some((l) => l.value.includes(OTHER_PK))).toBe(false);
+    expect(s.lines.some((l) => /^Stays in the filled orders/.test(l.label))).toBe(true);
+    // 5.011188 KAS paid less the 0.011188 KAS fee, for 2 tokens
+    expect(s.lines.find((l) => l.label === 'Average price')!.value).toBe('2.5 KAS');
   });
 });
 
@@ -304,13 +305,14 @@ it('the frame lines of each action', async () => {
   fs.writeFileSync(out, text.join('\n'));
 });
 
-describe('a token the frame cannot name: the unit is "token", the token is named once in full (TN10 TUSD)', () => {
+describe('a token the frame cannot name: the unit is "token", the token is named once, in full under Details (TN10 TUSD)', () => {
   it('a market buy with a scale hint and the app\'s name', () => {
     const b = build('create.bid.market');
     const cov = (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { state: { tokenCovId: string } }).state?.tokenCovId ?? (kob.recoverOrders(b.tx)[0]!.order.state as unknown as { tokenCovId: string }).tokenCovId;
     const s = summarize(kob, b, MAKER.pk, [{ covenantId: cov, ticker: '', decimals: 8, source: 'scale', appName: 'TUSD' }]);
     const o = s.orders[0]!;
-    expect(o.token).toBe(`${cov} (8 decimals, from its price scale) the app calls it TUSD (not verified by this signer)`);
+    expect(o.token).toBe(`${cov.slice(0, 8)}…${cov.slice(-8)} (8 decimals, from its price scale) the app calls it TUSD (not verified by this signer)`);
+    expect(s.lines.find((l) => l.id === 'tokenWholeId')).toMatchObject({ value: cov, tier: 'details' });
     const values = o.rows.map((r) => r.value).join(' | ');
     expect(values).toMatch(/KAS per token/);
     expect(values).not.toMatch(/[0-9a-f]{8}…[0-9a-f]{8}/);

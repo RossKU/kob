@@ -114,3 +114,12 @@ export function untilWords(target: bigint, now: bigint, words: { now: string; s(
   if (sec < 36 * 3600) return words.h(Math.round(sec / 3600));
   return words.d(Math.round(sec / 86400));
 }
+
+/**
+ * A value the frame draws in two columns: the signed number, and its unit, such as "KAS" or
+ * "KAS per TUSD". It is null for any other value, such as a sentence, an id or a time.
+ */
+export function valueParts(value: string): { num: string; unit: string } | null {
+  const m = /^([−+-]?\d{1,3}(?:,\d{3})*(?:\.\d+)?|[−+-]?\d{1,24}(?:\.\d+)?)(?: ([^\s\d]\S*(?: per \S+)?))?$/.exec(value);
+  return m ? { num: m[1]!, unit: m[2] ?? '' } : null;
+}
