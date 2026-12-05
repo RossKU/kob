@@ -12,7 +12,7 @@
 // effect. A plain order of a KAS market that the app shows inverted (KAS/TOKEN) is said first as
 // the user placed it, for example sell KAS for tokens. Its chain-side terms follow. Every price
 // reads "X per Y", never as a pair notation.
-import { decodeSigning, type DecodedOrder, type DecodedOutput, type SigningKind, type SigningSummary, type TokenRef } from '../kob/decode';
+import { FEE_ABSOLUTE_MAX, decodeSigning, type DecodedOrder, type DecodedOutput, type SigningKind, type SigningSummary, type TokenRef } from '../kob/decode';
 import { spendsPreparation } from '../kob/issue';
 import { curveNumbersOfState, curveProblems, tablePreview } from '../kob/curve';
 import { decodeDeclaration } from '../kob/kcc23';
@@ -750,6 +750,7 @@ export function summarize(kob: KobWasm, built: BuiltTx, maker: Hex, hints: Token
  * - Every output of the preparation pays this key by P2PK with no covenant. These are the genesis
  *   funding and the change.
  * - The preparation's payload is a KCC-23 declaration.
+ * - The preparation's fee is at most `FEE_ABSOLUTE_MAX` (0.5 KAS).
  * - Every genesis input with a previous transaction in `prev.txs` matches it, and with
  *   `prev.required` every genesis input this key does not sign has one (signer/input-facts.ts).
  *
@@ -784,7 +785,9 @@ export function creationSummary(kob: KobWasm, prep: BuiltTx, built: BuiltTx, mak
   const prepIn = prep.tx.inputs.reduce((a, i) => a + BigInt(i.utxo.amount), 0n);
   const prepOut = prep.tx.outputs.reduce((a, o) => a + BigInt(o.value), 0n);
   const prepFee = prepIn - prepOut;
-  if (prepFee < 0n || prepFee !== BigInt(prep.fee.fee)) throw new Error('fee');
+  // The preparation's fee is inputs minus outputs, as the builder reports it, and at most the
+  // absolute fee ceiling every other transaction this frame signs is held to.
+  if (prepFee < 0n || prepFee !== BigInt(prep.fee.fee) || prepFee > FEE_ABSOLUTE_MAX) throw new Error('fee');
   const g = summaryLines(
     decodeSigning({ kob, built, maker, registry: null, ...(lock?.kind === 'auto' && program ? { autoLocks: [{ until: lock.until, key: lock.key, program }] } : {}) }),
     hints, kob, true, undefined, facts,

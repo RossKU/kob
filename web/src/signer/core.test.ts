@@ -7,7 +7,7 @@ import { tableHash, type RegistryRow } from './table';
 import { loadKaspaSdkNode } from '../data/kaspa-sdk.node';
 import { MAKER_PK, MAKER_SK, OTHER_SK, TOKEN_COV_ID, sendTokensRequest } from '../testing/token-fixtures';
 import { assertConsensusValid, buildCancel, buildSend, kob } from '../testing/wallet-fixtures';
-import { decodeSigning } from '../kob/decode';
+import { FEE_ABSOLUTE_MAX, decodeSigning } from '../kob/decode';
 import type { BuiltTx } from '../kob/types';
 import type { PrevTxs } from '../kob/prev-tx';
 import { goldenRequest } from '../testing/golden';
@@ -449,5 +449,32 @@ describe('signer core: the previous transactions of a token creation', () => {
       expect(b.core.pending()).toBeNull();
       expect(b.sent.some((m) => m.type === 'signed')).toBe(false);
     }
+  });
+});
+
+describe('signer core: the preparation fee of a token creation', () => {
+  it('a preparation paying FEE_ABSOLUTE_MAX is shown; one sompi more refuses the creation', async () => {
+    const { defaultSaleForm } = await import('../kob/curve');
+    const { emptyIssueForm, planIssue } = await import('../kob/issue');
+    const { genesisClaimOf } = await import('../wallet/create');
+    const utxo = { transactionId: '07'.repeat(32), index: 1, amount: (500n * 100_000_000n).toString(), blockDaaScore: '5000', pubkey: MAKER_PK };
+    const plan = planIssue(kob, { ...emptyIssueForm(), name: 'Fee Coin', ticker: 'FEEC', decimals: 8, supply: '1000000', sale: { ...defaultSaleForm(), mode: 'keep' } } as never, { funding: [utxo], maker: MAKER_PK, network: 'testnet-10' });
+    const claim = genesisClaimOf(plan.token);
+    const change = plan.prep.fee.changeOutput;
+    expect(change).not.toBeNull();
+    // The same preparation with its change lowered so that its fee is `fee`.
+    const paying = (fee: bigint): BuiltTx => {
+      const p = JSON.parse(JSON.stringify(plan.prep)) as BuiltTx;
+      const out = p.tx.outputs[change as number]!;
+      out.value = String(BigInt(out.value) + BigInt(p.fee.fee) - fee);
+      p.fee.fee = fee.toString();
+      return p;
+    };
+    expect(creationSummary(kob, paying(FEE_ABSOLUTE_MAX), plan.built, MAKER_PK, [], claim).problems).toBe(0);
+    expect(() => creationSummary(kob, paying(FEE_ABSOLUTE_MAX + 1n), plan.built, MAKER_PK, [], claim)).toThrow('fee');
+    const b = setup();
+    b.core.importKey(MAKER_SK);
+    expect(b.send({ type: 'sign' as const, id: 'c1', built: plan.built, prep: paying(FEE_ABSOLUTE_MAX + 1n), genesis: claim, tokens: [], registry: TABLE })).toBeNull();
+    expect(b.sent.at(-1)).toEqual({ p: P, type: 'rejected', id: 'c1', reason: 'invalid' });
   });
 });
