@@ -158,11 +158,13 @@ const FULL = 0.98;
  * the buttons are visible now (seen.ts). So a page that clips the frame down to its buttons gets
  * no approval.
  */
-function watchRequest(parts: Element[], buttons: Element, onChange: (ready: boolean) => void, onWhy?: (why: Why | null) => void): () => void {
+function watchRequest(initial: Element[], buttons: Element, onChange: (ready: boolean) => void, onWhy?: (why: Why | null) => void): Watch {
   if (!visibilityCheckSupported()) {
     onChange(false); // no visibility check in this browser: never approvable (the app does not offer the private key here)
-    return () => undefined;
+    return Object.assign(() => undefined, { watch: () => undefined, unwatch: () => undefined });
   }
+  // the parts required now: the initial ones, and the rows of the Details element while it is open
+  const parts = [...initial];
   // What the browser last reported per element, only to say why Approve waits. It is display only,
   // and the decision is the tracker's.
   const last = new Map<Element, { visible: boolean | undefined; ratio: number }>();
@@ -181,6 +183,10 @@ function watchRequest(parts: Element[], buttons: Element, onChange: (ready: bool
   };
   const ids = new Map<Element, string>(parts.map((p, i) => [p, `part-${i}`]));
   const tracker = new SeenTracker([...ids.values()]);
+  const idOf = (e: Element): string => {
+    if (!ids.has(e)) ids.set(e, `part-${ids.size}`);
+    return ids.get(e)!;
+  };
   const now = () => performance.now();
   const io = new IntersectionObserver(
     (entries) => {
@@ -203,10 +209,37 @@ function watchRequest(parts: Element[], buttons: Element, onChange: (ready: bool
     onChange(ready);
     onWhy?.(ready ? null : why());
   }, 100);
-  return () => {
+  const stop = () => {
     io.disconnect();
     clearInterval(timer);
   };
+  return Object.assign(stop, {
+    watch: (els: Element[]) => {
+      const added = els.filter((e) => !parts.includes(e));
+      parts.push(...added);
+      tracker.require(added.map(idOf));
+      for (const e of added) io.observe(e);
+      onChange(tracker.ready(now()));
+    },
+    unwatch: (els: Element[]) => {
+      for (const e of els) {
+        const i = parts.indexOf(e);
+        if (i >= 0) parts.splice(i, 1);
+        io.unobserve(e);
+      }
+      tracker.release(els.map(idOf), now());
+    },
+  });
+}
+
+/**
+ * A request's visibility watch: calling it stops it. `watch` requires more parts to have been seen
+ * before Approve, and `unwatch` stops requiring them.
+ */
+interface Watch {
+  (): void;
+  watch(els: Element[]): void;
+  unwatch(els: Element[]): void;
 }
 
 let stopVisibility: () => void = () => undefined;
@@ -250,7 +283,7 @@ function fillTime(dd: HTMLElement, daa: bigint, value: string): void {
 
 /**
  * One row of the summary. A row with a `sub` shows it small under the row, over the full width: a
- * token's whole covenant id, broken over lines and never cut.
+ * token's short id and any caveat. A "Token id" row holds the whole id, under Details.
  */
 function lineView(l: SummaryLine, i: number, cells: Cells): HTMLElement {
   // a whole id or key: monospace, broken over lines, never cut
@@ -319,7 +352,7 @@ function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, f
 const shapeOf = (s: SignerSummary): string => {
   const kind = (v: string): string => { const p = valueParts(v); return v === '' ? 'e' : p ? (p.unit ? 'nu' : 'n') : 't'; };
   const order = (o: SummaryOrder): string => `[${o.heading ?? ''}/${o.tokenAbove ? 'a' : ''}/${o.rows.map((r) => `${r.short ?? r.label}/${r.tier ?? ''}${r.daa ? '@' : kind(r.shown ?? r.value)}`).join('|')}${o.exit ? order(o.exit) : ''}]`;
-  return [s.lines.map((l) => `${l.label}/${l.dir ?? ''}/${l.tier ?? ''}/${l.afterFee ? 'f' : ''}/${l.sub ? 's' : ''}/${l.mono ? 'm' : kind(l.value)}`).join('|'), s.problems, kind(s.fee), ...s.orders.map(order)].join('#');
+  return [s.lines.map((l) => `${l.label}/${l.short ?? ''}/${l.dir ?? ''}/${l.tier ?? ''}/${l.afterFee ? 'f' : ''}/${l.sub ? 's' : ''}/${l.mono ? 'm' : kind(l.value)}`).join('|'), s.problems, kind(s.fee), ...s.orders.map(order)].join('#');
 };
 
 /** The texts of a table by the keys of `Cells`. */
@@ -407,7 +440,7 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   const fee = valueCells(s.fee, { 'data-testid': 'signer-fee' });
   fee.forEach((dd, j) => cells.text.set(`fee${j ? ':unit' : ''}`, dd));
   list.append(el('div', { class: 'line fee' }, el('dt', {}, t(req.session ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
-  // a take's token, its ticker over its whole id, on its own under the fee
+  // a take's token, its name over its short id, on its own under the fee
   s.lines.forEach((l, i) => l.afterFee && list.append(lineView(l, i, cells)));
   // The KAS of the order UTXOs, custodies and strays this transaction spends is not covered by the
   // wallet's signature. The frame reads no node. It is checked against the previous transaction the
@@ -474,10 +507,10 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   // covered by the next one, which would keep Approve disabled. The label and value sit inside the
   // row's padding, so only a real overlay covers them, and every word must still show.
   const cellsOf = (root: Element): Element[] => [...root.querySelectorAll(':scope > .line > dt, :scope > .line > dd')];
-  // Of the closed Details element, its toggle is watched. Its rows are folded by design, and no
+  // Of the Details element, its toggle is watched, and its rows while it is open (below). No
   // problem, refusal or caveat is among them.
   const parts: Element[] = [title, ...cellsOf(list), ...orders.flatMap((o) => [...o.querySelectorAll('h2, p.token'), ...o.querySelectorAll('.line > dt, .line > dd')]), ...(details.length ? [detailsSummary] : []), ...sessionNote, ...problems];
-  stopVisibility = watchRequest(
+  const watch = watchRequest(
     parts,
     actions,
     (v) => {
@@ -497,6 +530,11 @@ function requestView(core: SignerCore, req: PendingRequest): void {
       } else if (!waitWhy.hidden) waitWhy.style.visibility = 'hidden';
     },
   );
+  stopVisibility = watch;
+  // While Details is open its rows are parts like the primary ones, so a page cannot cover the
+  // open fold with rows of its own. Closed, only its toggle is required.
+  const fold = details[0];
+  if (fold) fold.addEventListener('toggle', () => (fold.open ? watch.watch(cellsOf(detailList)) : watch.unwatch(cellsOf(detailList))));
   approve.addEventListener('click', (e) => {
     // Only a real user click on this button signs. The app cannot click into this cross-origin
     // frame, and synthetic events are not trusted.

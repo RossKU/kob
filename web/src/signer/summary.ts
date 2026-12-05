@@ -65,8 +65,9 @@ export interface SummaryLine {
   /** The frame's short label for the row, such as the ticker. `label` stays the complete name. */
   short?: string;
   /**
-   * A small line under the row in the frame: the token's whole covenant id, and a caveat where the
-   * frame does not vouch for its decimals or ticker. It is a primary fact, shown with the row.
+   * A small line under the row in the frame: the first and last 8 hex of the token's covenant id,
+   * and a caveat where the frame does not vouch for its decimals or ticker. It is a primary fact,
+   * shown with the row. The whole id is a "Token id" row under Details.
    */
   sub?: string;
   /** The frame draws the row after the fee: the token's identity under a take's pay and receive rows. */
@@ -93,8 +94,9 @@ const tiered = (lines: SummaryLine[]): SummaryLine[] => lines.map((l) => (l.id &
 export interface SummaryOrder {
   title: string;
   /**
-   * The token of the order. In the frame it is the whole covenant id, with where its decimals come
-   * from unless the frame vouches for them.
+   * The token of the order. In the frame it is the ticker and the first and last 8 hex of its
+   * covenant id (`frameTokenText`), with what is known of it and from where unless the frame
+   * vouches for it. Outside the frame it is the whole id.
    */
   token: string;
   /**
@@ -109,8 +111,8 @@ export interface SummaryOrder {
   /** The frame's heading: the title and the token's ticker, as in "Sell limit order · EXKCC". */
   heading?: string;
   /**
-   * Set in the frame when a row above already names the order's token by its whole id, the same
-   * text, so the order does not repeat it.
+   * Set in the frame when a token row above names the order's token by the same text, so the order
+   * does not repeat it.
    */
   tokenAbove?: boolean;
 }
@@ -141,20 +143,35 @@ export interface OrderRow {
  * - the KAS on the order output, which "Locked in orders" carries.
  *
  * A refund tip above what the frame signs is refused (terms.ts `termsOverCap`), and that refusal is
- * primary.
+ * primary. A refund tip above the program's default, or one whose default the frame cannot tell,
+ * stays primary (`withRefundTipTier`).
  */
 export const DETAIL_ORDER_ROW_IDS: ReadonlySet<string> = new Set(['minFill', 'refundOpen', 'refundTip', 'value']);
 
 /**
- * An order row as the frame draws it. A price of KAS per the order's token reads as "2.5 KAS", and
- * "per token" goes to the label where the label does not name a price.
+ * An order row as the frame draws it, with its tier. A price of KAS per the order's token reads as
+ * "2.5 KAS", and "per token" goes to the label where the label does not name a price. A pair
+ * order's prices keep their unit, which names the token they are per.
  */
-function frameRow(r: OrderRow): OrderRow {
+function frameRow(r: OrderRow, pair: boolean): OrderRow {
   const tier = r.id && DETAIL_ORDER_ROW_IDS.has(r.id) ? { tier: 'details' as const } : {};
-  const m = /^(\S+ KAS) per \S+$/.exec(r.value);
+  const m = pair ? null : /^(\S+ KAS) per \S+$/.exec(r.value);
   if (!m) return { ...r, ...tier };
   const short = /price/i.test(r.label) ? r.label : / per token \(([^)]*)\)$/.test(r.label) ? r.label.replace(/ per token \(([^)]*)\)$/, ' (per token, $1)') : / per token$/.test(r.label) ? r.label.replace(/ per token$/, ' (per token)') : `${r.label} (per token)`;
   return { ...r, ...tier, short, shown: m[1]! };
+}
+
+/**
+ * Keeps the refund tip row primary when the tip is above the program's default refund tip
+ * (`defaultTip`), or when the frame cannot tell the default (null). Anyone may refund an order once
+ * its expiry has passed and keep that tip, and the frame cannot check the expiry.
+ */
+function withRefundTipTier(rows: OrderRow[], tip: bigint, defaultTip: bigint | null): OrderRow[] {
+  return rows.map((r) => {
+    if (r.id !== 'refundTip' || (defaultTip !== null && tip <= defaultTip)) return r;
+    const { tier: _folded, ...primary } = r;
+    return primary;
+  });
 }
 
 /**
@@ -257,8 +274,9 @@ const tokenName = (covenantId: Hex, hint: TokenHint | undefined, frame = false):
 const verifiedTicker = (h: TokenHint | undefined): string | null => (h && h.ticker && (!h.source || h.source === 'declared') ? h.ticker : null);
 
 /**
- * A token in the frame: its whole covenant id, then what is known of it and from where, and a name
- * the app gives it that the frame cannot vouch for, said to be the app's.
+ * A token's complete name in the frame's model (a line's `label`): its whole covenant id, then
+ * what is known of it and from where, and a name the app gives it that the frame cannot vouch for,
+ * said to be the app's. The frame draws the short form (`frameTokenShort`, `frameTokenText`).
  */
 function frameTokenName(covenantId: Hex, h: TokenHint | undefined): string {
   const { known, appName } = frameTokenFacts(h);
@@ -283,22 +301,39 @@ function frameTokenFacts(h: TokenHint | undefined): { known: string; appName: st
   return { known, appName };
 }
 
-/** A token's short name in the frame: the ticker the frame vouches for, else the word "Token". */
-function frameTokenShort(h: TokenHint | undefined): string {
+/**
+ * The shape of a ticker the frame uses as a row label, a heading or a unit. A ticker is any
+ * printable text its creator chose, so one with spaces or that starts with a digit could read as
+ * the frame's own words ("You receive 5000 KAS").
+ */
+const LABEL_TICKER = /^[A-Za-z][A-Za-z0-9._-]{0,23}$/;
+
+/**
+ * The ticker the frame shows as a word of its own: one it vouches for (`verifiedTicker`), that
+ * does not read as KAS and has the shape of `LABEL_TICKER`. Else null, and the frame says "Token"
+ * or "token".
+ */
+const frameTicker = (h: TokenHint | undefined): string | null => {
   const v = verifiedTicker(h);
-  return v && !tickerNeedsId(v) ? v : t('signer.token.label');
+  return v && !tickerNeedsId(v) && LABEL_TICKER.test(v) ? v : null;
+};
+
+/** A token's short name in the frame: `frameTicker`, else the word "Token". */
+function frameTokenShort(h: TokenHint | undefined): string {
+  return frameTicker(h) ?? t('signer.token.label');
 }
 
 /**
- * A token as the frame shows it under its ticker: its whole covenant id. A token whose ticker and
- * decimals the frame vouches for (declared on chain, or the pinned table) needs nothing more. Any
- * other keeps where its decimals come from, which is a caveat. A name the app gives it is said to
- * be the app's. `ticker` puts a vouched ticker first, where no row label names it.
+ * A token as the frame shows it under its name: the first and last 8 hex of its covenant id (the
+ * whole id is under Details). A token whose ticker and decimals the frame vouches for, with a
+ * ticker of the label shape, needs nothing more. Any other keeps what is known of it and from
+ * where, which is a caveat. A name the app gives it is said to be the app's. `ticker` puts the
+ * ticker first, where no row label names it.
  */
 function frameTokenText(covenantId: Hex, h: TokenHint | undefined, ticker = false): string {
   const { known, appName } = frameTokenFacts(h);
-  const v = verifiedTicker(h);
-  if (!v || tickerNeedsId(v)) return `${shortId(covenantId)} (${known})${appName}`;
+  const v = frameTicker(h);
+  if (!v) return `${shortId(covenantId)} (${known})${appName}`;
   return `${ticker ? `${v} ` : ''}${shortId(covenantId)}${appName}`;
 }
 
@@ -313,8 +348,7 @@ function wholeIdLines(covs: readonly Hex[], hints: readonly TokenHint[]): Summar
   const ids = [...new Set(covs)];
   return ids.map((cov) => {
     const h = hints.find((x) => x.covenantId === cov);
-    const v = verifiedTicker(h);
-    const label = ids.length === 1 ? t('signer.token.wholeId') : t('signer.token.wholeIdOf', { token: v && !tickerNeedsId(v) ? v : shortId(cov) });
+    const label = ids.length === 1 ? t('signer.token.wholeId') : t('signer.token.wholeIdOf', { token: frameTicker(h) ?? shortId(cov) });
     return { id: 'tokenWholeId', label, value: cov, dir: null, mono: true, tier: 'details' as const };
   });
 }
@@ -327,7 +361,7 @@ function wholeIdLines(covs: readonly Hex[], hints: readonly TokenHint[]): Summar
  */
 function refOfHint(covenantId: Hex, hints: TokenHint[], frame = false, role?: 'A' | 'B'): TokenRef {
   const h = hints.find((x) => x.covenantId === covenantId);
-  const ticker = frame ? (verifiedTicker(h) ?? (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : h ? (h.ticker || (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : null;
+  const ticker = frame ? (frameTicker(h) ?? (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : h ? (h.ticker || (role ? t('signer.token.unitRole', { role }) : t('signer.token.unit'))) : null;
   return { covenantId, ticker, decimals: h?.decimals ?? null, display: tokenName(covenantId, h, frame), inRegistry: false, tradable: false };
 }
 
@@ -364,7 +398,7 @@ function withOrderScales(s: SigningSummary, hints: readonly TokenHint[]): TokenH
  */
 function hintRegistry(hints: TokenHint[], frame = false): TokenRegistry {
   // a pair order's quote token B: in the frame its unit is a vouched ticker or "token B"
-  const tickerOf = (h: TokenHint) => (frame ? (verifiedTicker(h) ?? t('signer.token.unitRole', { role: 'B' })) : h.ticker || t('signer.token.unitRole', { role: 'B' }));
+  const tickerOf = (h: TokenHint) => (frame ? (frameTicker(h) ?? t('signer.token.unitRole', { role: 'B' })) : h.ticker || t('signer.token.unitRole', { role: 'B' }));
   const byCovenantId = new Map(hints.map((h) => [h.covenantId, { covenantId: h.covenantId, ticker: tickerOf(h), decimals: h.decimals, tradable: false, ...(frame ? { openList: true } : {}) } as unknown as TokenInfo]));
   return { network: '', templates: [], templateChecks: [], tokens: [], byCovenantId };
 }
@@ -394,7 +428,7 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   return {
     title: orderTitle(d, extra.deadline, f),
     token: pairToken ?? (terms ? frameTokenText(d.tokenCovId, hints.find((h) => h.covenantId === d.tokenCovId), true) : f.ref.display),
-    rows: terms ? rows.map(frameRow) : rows,
+    rows: terms ? rows.map((r) => frameRow(r, !!d.pair)) : rows,
     exit: exit ? { ...exit, title: t('confirm.exitOf', { title: exit.title }) } : null,
   };
 }
@@ -438,7 +472,7 @@ function flippedSummary(o: DecodedOrder, hint: TokenHint | undefined, kob: KobWa
   const d = o.description;
   const kind = baseKind(d.kind);
   if (!hint?.inverted || d.pair || d.entry || (kind !== 'KobAsk' && kind !== 'KobBid') || d.scale <= 0n || d.price <= 0n) return null;
-  const T = hint.ticker ? signUnit(hint.ticker, d.tokenCovId) : t('signer.token.unit');
+  const T = terms ? (frameTicker(hint) ?? t('signer.token.unit')) : hint.ticker ? signUnit(hint.ticker, d.tokenCovId) : t('signer.token.unit');
   const dec = hint.decimals;
   const scale = d.scale;
   // A price that decays to 0 is still a decay. Its bound is 0 KAS, and the summary says so.
@@ -711,7 +745,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // In the frame the unit is a ticker the frame vouches for, else the word "token" (the token is
   // named in full in the line's label): never the app's ticker, never an id fragment.
   const unitOf = (hint: TokenHint | undefined): string =>
-    terms ? (hint && hint.source !== 'assumed' ? ` ${verifiedTicker(hint) ?? t('signer.token.unit')}` : '') : hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
+    terms ? (hint && hint.source !== 'assumed' ? ` ${frameTicker(hint) ?? t('signer.token.unit')}` : '') : hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
   // Whom a payment or transfer to other keys goes to: each WHOLE key (never shortened in the
   // middle: a chosen head and tail is cheap to grind), and an output to a
   // script the decoder could not read as such.
@@ -803,7 +837,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   if (s.take) {
     const tk = s.take;
     const hint = hints.find((h) => h.covenantId === tk.ref.covenantId);
-    const unit = hint && hint.source !== 'assumed' && hint.ticker ? signUnit(hint.ticker, hint.covenantId) : t('signer.token.unit');
+    const unit = terms ? (hint && hint.source !== 'assumed' ? (frameTicker(hint) ?? t('signer.token.unit')) : t('signer.token.unit')) : hint && hint.source !== 'assumed' && hint.ticker ? signUnit(hint.ticker, hint.covenantId) : t('signer.token.unit');
     lines.push({ id: 'takeFills', label: t('signer.take.fills'), value: t('signer.take.fillsValue', { orders: tk.fills.length, amount: `${formatTokenAmount(tk.amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)} ${unit}` }), dir: null });
     if (tk.avgPrice !== null) lines.push({ id: 'takePrice', label: t('signer.take.price'), value: t('signer.take.priceValue', { price: formatKas(tk.avgPrice), unit }), dir: null });
   }
@@ -819,7 +853,23 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     const native = hint?.inverted ? { ...chain, token: t('signer.flip.native', { token: chain.token }) } : chain;
     const sum = withDelivery(flippedSummary(o, hint, kob, chain, terms) ?? native, o, hints);
     // the delivery rows withDelivery adds are terms of this order, shown as the frame draws rows
-    const framed = terms ? { ...sum, rows: sum.rows.map((r) => (r.tier || r.shown ? r : frameRow(r))), exit: sum.exit ? { ...sum.exit, rows: sum.exit.rows.map((r) => (r.tier || r.shown ? r : frameRow(r))) } : null } : sum;
+    const pair = !!o.description.pair;
+    // The program's default refund tip of this order (a pair order: the pair table). An if-done
+    // exit's default is not looked up, so its refund tip row stays primary.
+    let defaultTip: bigint | null = null;
+    try {
+      defaultTip = kob ? BigInt(kob.tipsFor(o.state as never).refundTip) : null;
+    } catch {
+      defaultTip = null;
+    }
+    const exitTip = o.description.entry?.exit?.refundTip ?? 0n;
+    const framed = terms
+      ? {
+          ...sum,
+          rows: withRefundTipTier(sum.rows.map((r) => frameRow(r, pair)), o.description.refundTip, defaultTip),
+          exit: sum.exit ? { ...sum.exit, rows: withRefundTipTier(sum.exit.rows.map((r) => frameRow(r, pair)), exitTip, null) } : null,
+        }
+      : sum;
     // a plain order's token, named in full by a token row above
     const d0 = o.description;
     if (terms) for (let d: OrderDescription | null | undefined = d0; d; d = d.entry?.exit) named.push(...(d.pair ? [d.pair.base.covId, d.pair.quote.covId] : [d.tokenCovId]));
@@ -850,7 +900,12 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
       if (hint && hint.source !== 'assumed') return `${formatTokenAmount(v, hint.decimals)}${unitOf(hint)}`;
       return t('signer.shape.rawUnitsShort', { amount: String(v) });
     };
-    const v = frameShape(s, built, s.maker, kob, fmtToken);
+    // decimals a hint gives, not those an order's own scale implies (its maker chose that scale)
+    const decimalsOf = (cov: Hex): number | null => {
+      const hint = hints.find((h) => h.covenantId === cov);
+      return hint && hint.source !== 'assumed' && hint.source !== 'scale' ? hint.decimals : null;
+    };
+    const v = frameShape(s, built, s.maker, kob, fmtToken, decimalsOf);
     const overCap = v.ok ? termsOverCap(s) : null;
     if (!v.ok) {
       found.push({ code: 'frame-shape' });
@@ -874,7 +929,8 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
 /**
  * Says a take of one token as "You pay" and "You receive", without signs, in place of its KAS and
  * token rows, when one leaves the wallet and the other comes to it. The token's identity, its
- * ticker over its whole id, follows the fee. Any other take keeps its signed rows.
+ * name over the first and last 8 hex of its id, follows the fee. Any other take keeps its signed
+ * rows.
  */
 function payReceive(lines: SummaryLine[], s: SigningSummary, hints: readonly TokenHint[]): void {
   const kasAt = lines.findIndex((l) => l.id === 'kas');
@@ -1114,7 +1170,7 @@ function durationWords(ms: number): string {
  */
 export function sessionSummary(terms: Pick<SessionTermsView, 'covenantId' | 'links' | 'utxos' | 'outputs' | 'amount' | 'feeMax' | 'plannedFee' | 'ttlMs'>, hints: TokenHint[], decoded: SigningSummary): SignerSummary {
   const hint = hints.find((h) => h.covenantId === terms.covenantId);
-  const unit = hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
+  const unit = hint && hint.source !== 'assumed' ? ` ${frameTicker(hint) ?? t('signer.token.unit')}` : '';
   // Nothing this frame can check states the decimals. No pinned table lists the token, and no
   // declaration or convention was hinted. So the amount is in base units and says so, never as a
   // bare integer.
@@ -1127,7 +1183,8 @@ export function sessionSummary(terms: Pick<SessionTermsView, 'covenantId' | 'lin
     { id: 'session.valid', label: t('signer.session.valid'), value: t('signer.session.validValue', { time: durationWords(terms.ttlMs) }), dir: null },
     ...wholeIdLines([terms.covenantId], hints),
   ];
-  const title = hint && hint.source !== 'assumed' && hint.ticker ? t('signer.session.title', { ticker: signUnit(hint.ticker, hint.covenantId) }) : t('signer.session.titleToken');
+  const ticker = frameTicker(hint);
+  const title = ticker ? t('signer.session.title', { ticker }) : t('signer.session.titleToken');
   return {
     title, lines, orders: [],
     fee: t('signer.session.feeValue', { max: formatKas(terms.feeMax), planned: formatKas(terms.plannedFee) }),

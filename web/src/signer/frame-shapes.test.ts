@@ -20,10 +20,12 @@ import { withPrevTxs } from '../testing/prev-tx-fixtures';
 const kob = loadKobNode();
 const build = (name: string): BuiltTx => kob.build(goldenRequest(name, MAKER.pk) as never);
 /** The frame on a request that is honest about its inputs, given their previous transactions. */
-const frame = (b: BuiltTx) => {
+const frame = (b: BuiltTx, hints: Parameters<typeof summarize>[3] = []) => {
   const bound = withPrevTxs(kob, b);
-  return summarize(kob, bound.built, MAKER.pk, [], undefined, undefined, { txs: bound.prevTxs });
+  return summarize(kob, bound.built, MAKER.pk, hints, undefined, undefined, { txs: bound.prevTxs });
 };
+/** The decimals of the fixtures' token, declared on chain. */
+const DECLARED = [{ covenantId: '70'.repeat(32), ticker: 'EXKCC', decimals: 3, source: 'declared' as const }];
 /**
  * The golden fills of a resting order. `goldenRequest` gives the resting order's maker and the
  * taker the same key, which makes each a fill of the wallet's own order, and no app flow builds
@@ -151,16 +153,18 @@ describe('the honest shapes the app sends pass in the frame, with their lines', 
   });
 
   it('a take lists the bound average price, not the claimed fills, and no row for the payout to the maker', () => {
-    const s = frame(takeOf('buy'));
+    const s = frame(takeOf('buy'), DECLARED);
     expect(s.problems).toBe(0);
     expect(s.lines.some((l) => l.id === 'paid' || /public key/.test(l.value))).toBe(false);
     expect(s.lines.some((l) => l.label === 'Average price')).toBe(true);
+    // without hinted decimals the order's own scale (its maker's choice) gives no price
+    expect(frame(takeOf('buy')).lines.some((l) => l.id === 'avgPrice')).toBe(false);
     expect(s.lines.some((l) => l.label === 'Fill price')).toBe(false);
     expect(s.lines.some((l) => l.label === refusedLabel)).toBe(false);
   });
 
   it('a sell take shows no row for the tokens delivered to the maker, and its bound average price', () => {
-    const s = frame(takeOf('sell'));
+    const s = frame(takeOf('sell'), DECLARED);
     expect(s.problems).toBe(0);
     expect(s.lines.some((l) => /public key/.test(l.value))).toBe(false);
     // 4.986756 KAS received plus the 0.013244 KAS fee, for 2 tokens
@@ -255,7 +259,7 @@ describe('the decoder\'s info findings are shown in the frame', () => {
 
 describe('a take explains where the wallet\'s KAS goes, from bound data (no "script this signer cannot read")', () => {
   it('a partial take of an ask: the order\'s own remainder apart, the average price per whole token', () => {
-    const s = frame(takeOf('buy'));
+    const s = frame(takeOf('buy'), DECLARED);
     expect(s.problems).toBe(0);
     expect(s.lines.some((l) => /cannot read/.test(l.value))).toBe(false);
     expect(s.lines.some((l) => l.value.includes(OTHER_PK))).toBe(false);

@@ -110,6 +110,14 @@ test('connect with a private key in the signer frame, place and cancel an order 
   // fee; no popup of the app
   await sellTicket(page);
   await clickPlace(page);
+  // what the frame draws, beyond the model texts the receipt reads: the price as a number and its
+  // unit under the short label, and the token's first and last 8 hex
+  const drawn = signer(page);
+  const price = drawn.locator('[data-label="Limit price"]');
+  await expect(price.locator('dt')).toHaveText('Limit price');
+  await expect(price.locator('dd.num')).toHaveText('0.027');
+  await expect(price.locator('dd.unit')).toHaveText('KAS');
+  await expect(drawn.getByTestId('signer-token-id-short').first()).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8} [(]8 decimals, from its price scale[)]/);
   const shown = await approveInFrame(page, {
     title: 'Place order',
     lines: { 'Locked in orders': '2 KAS' },

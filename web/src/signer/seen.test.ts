@@ -56,3 +56,37 @@ describe('visibilityCheckSupported', () => {
     expect(visibilityCheckSupported({})).toBe(false);
   });
 });
+
+describe('signer: the rows of an opened Details element', () => {
+  it('while required they must have been seen like any part; released, they no longer hold Approve', () => {
+    const s = new SeenTracker(['toggle']);
+    s.part('toggle', true, 0);
+    s.buttons(true, 0);
+    expect(s.ready(SEEN_MIN_MS)).toBe(true);
+    // Details opened: its rows are required
+    s.require(['row-0', 'row-1']);
+    expect(s.ready(SEEN_MIN_MS)).toBe(false);
+    expect(s.missing(SEEN_MIN_MS)).toEqual(['row-0', 'row-1']);
+    s.part('row-0', true, 1_000);
+    s.part('row-1', true, 1_000);
+    expect(s.ready(1_000 + SEEN_MIN_MS - 1)).toBe(false);
+    expect(s.ready(1_000 + SEEN_MIN_MS)).toBe(true);
+    // closed again: not required
+    s.release(['row-0', 'row-1'], 2_000);
+    expect(s.missing(2_000)).toEqual([]);
+    // opened again: rows seen before stay seen
+    s.require(['row-0', 'row-1']);
+    expect(s.ready(2_000)).toBe(true);
+  });
+
+  it('an opened Details whose rows a page covers keeps Approve disabled', () => {
+    const s = new SeenTracker(['toggle']);
+    s.part('toggle', true, 0);
+    s.buttons(true, 0);
+    s.require(['row-0']);
+    // the row is covered: the observer never reports it fully visible
+    s.part('row-0', false, 100);
+    expect(s.ready(10_000)).toBe(false);
+    expect(s.missing(10_000)).toEqual(['row-0']);
+  });
+});

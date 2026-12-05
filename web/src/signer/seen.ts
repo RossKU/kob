@@ -49,6 +49,25 @@ export class SeenTracker {
     }
   }
 
+  /**
+   * Requires more parts from now on, such as the rows of the Details element while it is open. A
+   * part already seen stays seen.
+   */
+  require(ids: readonly string[]): void {
+    for (const id of ids) if (!this.since.has(id)) this.since.set(id, null);
+  }
+
+  /**
+   * Stops requiring parts, such as the rows of the Details element once it is closed again. A part
+   * seen by `now` stays seen if it is required again.
+   */
+  release(ids: readonly string[], now: number): void {
+    for (const id of ids) {
+      if (this.partSeen(id, now)) this.seen.add(id);
+      this.since.delete(id);
+    }
+  }
+
   /** Records that the buttons became fully visible or stopped being so. */
   buttons(fully: boolean, now: number): void {
     if (fully) this.buttonsSince ??= now;

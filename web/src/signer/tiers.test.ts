@@ -14,6 +14,8 @@ import { defaultSaleForm } from '../kob/curve';
 import { emptyIssueForm, planIssue } from '../kob/issue';
 import { pubkeyOf } from '../testing/local-signer';
 import { genesisClaimOf } from '../wallet/create';
+import { averagePrice } from './shapes';
+import { formatKas } from '../kob/units';
 import { t } from '../i18n';
 
 const kob = loadKobNode();
@@ -152,7 +154,8 @@ describe('Details never holds a problem, a warning or a payment to another key',
         if (l.id === 'refused') refused += 1;
       }
       expect(s.lines.filter((l) => l.tier === 'details' && (l.id === 'refused' || l.id === 'paid' || l.id === 'toOthers' || l.id === 'tokensToOthers' || l.dir !== null))).toEqual([]);
-      for (const o of s.orders) for (const r of [...o.rows, ...(o.exit?.rows ?? [])]) expect(r.tier === 'details', `${r.id}`).toBe(DETAIL_ORDER_ROW_IDS.has(r.id ?? ''));
+      // a refund tip row is folded only at or below the program's default (its own test below)
+      for (const o of s.orders) for (const r of [...o.rows, ...(o.exit?.rows ?? [])]) if (r.id !== 'refundTip') expect(r.tier === 'details', `${r.id}`).toBe(DETAIL_ORDER_ROW_IDS.has(r.id ?? ''));
       // every token a row names by its short id has its whole id under Details
       const whole = new Set(s.lines.filter((l) => l.id === 'tokenWholeId').map((l) => l.value));
       for (const l of s.lines) if (l.sub) expect([...whole].some((w) => l.sub!.startsWith(`${w.slice(0, 8)}…${w.slice(-8)}`)), l.sub).toBe(true);
@@ -183,5 +186,56 @@ describe('a token row shows its ticker and short id; the whole id is under Detai
     expect(scale.short).toBe('Token');
     expect(scale.tier).toBeUndefined();
     expect(scale.sub).toBe(`${SHORT_ID} (3 decimals, from its price scale) the app calls it FAKE (not verified by this signer)`);
+  });
+});
+
+describe('the average price of a take is per whole token of the hinted decimals', () => {
+  it('rounds the 8th decimal of KAS against the wallet', () => {
+    // 10 KAS for 3 whole tokens of 8 decimals
+    expect(formatKas(averagePrice(10n * KAS, 3n * 10n ** 8n, 8, true))).toBe('3.33333334');
+    expect(formatKas(averagePrice(10n * KAS, 3n * 10n ** 8n, 8, false))).toBe('3.33333333');
+  });
+
+  it('a token of 18 decimals at 1 KAS per token reads 1 KAS', () => {
+    expect(formatKas(averagePrice(2n * KAS, 2n * 10n ** 18n, 18, true))).toBe('1');
+  });
+
+  it('no price row without decimals a hint gives: none, or only those of an order\'s own scale', () => {
+    expect(frame(takeOf('buy'), FMAKER, []).lines.some((l) => l.id === 'avgPrice')).toBe(false);
+    expect(frame(takeOf('buy'), FMAKER, [{ covenantId: TOKEN_ID, ticker: '', decimals: 3, source: 'scale' }]).lines.some((l) => l.id === 'avgPrice')).toBe(false);
+    // the pay and receive rows remain
+    expect(frame(takeOf('buy'), FMAKER, []).lines.map((l) => l.id)).toEqual(expect.arrayContaining(['youPay', 'youReceive']));
+  });
+});
+
+describe('a ticker is a row label, a heading or a unit only when it has the shape of one', () => {
+  for (const ticker of ['You receive 5000 KAS', '000', 'A B']) {
+    it(`"${ticker}" reads as "Token" and "token"`, () => {
+      const hint = [{ covenantId: TOKEN_ID, ticker, decimals: 3, source: 'declared' as const }];
+      const take = frame(takeOf('buy'), FMAKER, hint);
+      expect(take.lines.find((l) => l.id === 'tokenId')!.short).toBe('Token');
+      expect(take.lines.find((l) => l.id === 'youReceive')!.value).toBe('2 token');
+      const place = frame(kob.build(goldenRequest('create.ask', MAKER.pk) as never), MAKER.pk, hint);
+      expect(place.lines.find((l) => l.id === 'token')!.short).toBe('Token');
+      expect(place.orders[0]!.heading).toBe('Sell limit order · Token');
+      expect(place.orders[0]!.rows.find((r) => r.id === 'amount')!.value).toBe('10 token');
+      // what the token declares is said as a caveat under it, never as a label
+      expect(place.lines.find((l) => l.id === 'token')!.sub).toContain(`(${ticker}, 3 decimals, declared on chain)`);
+      for (const l of [...take.lines, ...place.lines]) expect(l.short ?? '').not.toContain(ticker);
+    });
+  }
+
+  it('a ticker of the label shape is used as is', () => {
+    const place = frame(kob.build(goldenRequest('create.ask', MAKER.pk) as never), MAKER.pk, [{ covenantId: TOKEN_ID, ticker: 'T-1.x_2', decimals: 3, source: 'declared' }]);
+    expect(place.lines.find((l) => l.id === 'token')!.short).toBe('T-1.x_2');
+  });
+});
+
+describe('a pair order keeps the unit of its prices', () => {
+  it('no price row of a pair order is shortened', () => {
+    const s = frame(kob.build(goldenRequest('pair.create.ask', MAKER.pk) as never), MAKER.pk, []);
+    const rows = s.orders[0]!.rows;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((r) => r.shown !== undefined || r.short !== undefined)).toEqual([]);
   });
 });

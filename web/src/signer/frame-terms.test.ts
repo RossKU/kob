@@ -183,3 +183,17 @@ describe('the amend line names every term that changes', () => {
     expect(line).toMatch(/KobBid, buy; price [^;]*$/);
   });
 });
+
+describe('the refund tip row', () => {
+  const row = (b: Bound) => frame(b).orders[0]!.rows.find((r) => r.id === 'refundTip')!;
+  it('at the program\'s default refund tip it is under Details', () => {
+    const b = built('create.ask', () => {});
+    expect(row(b).tier).toBe('details');
+  });
+
+  it('above the default it is primary: anyone may keep it once the expiry has passed, and the frame cannot check the time', () => {
+    const b = built('create.ask', (r) => Object.assign(r.order.state, { refundTip: '40000000' }));
+    expect(row(b).value).toBe('0.4 KAS');
+    expect(row(b).tier).toBeUndefined();
+  });
+});

@@ -18,8 +18,9 @@
 // - send: the wallet's own coins and tokens to its own key and to other keys (each on its own line).
 // - place: send plus orders this transaction creates (placement records re-derived as genesis) and
 //   their custodies; payments to other keys are lines.
-// - take: fills of other makers' orders, nothing of the wallet's orders, no new order. Each payment
-//   to a maker is its own line; the price is from the wallet's bound net.
+// - take: fills of other makers' orders, nothing of the wallet's orders, no new order. The payout
+//   to each maker is no line (the wallet's KAS and token rows carry it); the average price is from
+//   the wallet's bound net.
 // - end (cancel one, cancel-all groups, refund, a cancel-replace's cancel half, a claim that ends):
 //   orders of the wallet the wallet signs, none continuing; no payment to another key; what each
 //   held comes back (the decoder's output-side rule), plus new orders for a replace.
@@ -270,7 +271,22 @@ function isOwnRefund(d: DecodedInput, built: BuiltTx): boolean {
 export type TokenFmt = (covenantId: Hex, amount: bigint) => string;
 const rawFmt: TokenFmt = (covenantId, amount) => t('signer.shape.rawUnits', { amount: String(amount), token: covenantId });
 
-export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: KobWasm, fmt: TokenFmt = rawFmt): ShapeVerdict {
+/**
+ * The average price of a take per whole token, in sompi: the wallet's KAS without the fee
+ * (`kas`, in sompi) for `amount` base units of a token of `decimals`. A remainder rounds against
+ * the wallet, up on a buy and down on a sale, so the price keeps 8 decimal places of KAS.
+ */
+export function averagePrice(kas: bigint, amount: bigint, decimals: number, buys: boolean): bigint {
+  const n = kas * 10n ** BigInt(decimals);
+  return buys ? (n + amount - 1n) / amount : n / amount;
+}
+
+/**
+ * Judges a transaction against the frame's shapes. `decimalsOf` gives the decimals of a token the
+ * frame has a hint for that does not come from an order's own scale, else null: a take of such a
+ * token shows no average price.
+ */
+export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: KobWasm, fmt: TokenFmt = rawFmt, decimalsOf: (covenantId: Hex) => number | null = () => null): ShapeVerdict {
   const tx = built.tx;
   const signed = s.inputs.filter((d) => d.willSign);
   const unsigned = s.inputs.filter((d) => !d.willSign);
@@ -344,19 +360,17 @@ export function frameShape(s: SigningSummary, built: BuiltTx, maker: Hex, kob: K
     if (staysKas > 0n) lines.push({ id: 'stays', label: t('signer.shape.stays'), value: `${formatKas(staysKas)} KAS`, dir: null });
     for (const [tok, v] of staysTokens) lines.push({ id: 'staysTokens', label: t('signer.shape.staysTokens'), value: fmt(tok, v), dir: null });
     // The fills' amount is the app's word (claimed arguments). It must be what the bound outputs
-    // give the wallet. The average price is the wallet's bound KAS without the fee, per token at the
-    // take's scale, rounded against the wallet.
+    // give the wallet. The average price is the wallet's bound KAS without the fee, per whole token
+    // of the hinted decimals (`averagePrice`). Without such decimals there is no price row: an
+    // order's own scale is its maker's choice.
     if (s.take) {
       const tok = s.net.tokens.find((x) => x.ref.covenantId === s.take!.ref.covenantId);
       const got = tok ? (tok.walletDelta < 0n ? -tok.walletDelta : tok.walletDelta) : 0n;
       if (got !== s.take.amount) return refuse(t('signer.shape.takeMismatch'));
       const buys = s.take.side === 'buy';
       const kas = buys ? -s.net.kas.walletDelta - s.net.kas.fee : s.net.kas.walletDelta + s.net.kas.fee;
-      if (kas > 0n && got > 0n) {
-        const n = kas * s.take.scale;
-        const price = buys ? (n + got - 1n) / got : n / got;
-        lines.push({ id: 'avgPrice', label: t('signer.shape.avgPrice'), value: `${formatKas(price)} KAS`, dir: null });
-      }
+      const decimals = decimalsOf(s.take.ref.covenantId);
+      if (kas > 0n && got > 0n && decimals !== null) lines.push({ id: 'avgPrice', label: t('signer.shape.avgPrice'), value: `${formatKas(averagePrice(kas, got, decimals, buys))} KAS`, dir: null });
     }
     return { ok: true, shape: 'take', lines };
   }
