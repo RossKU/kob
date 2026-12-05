@@ -768,7 +768,7 @@ fn payer_pages(conn: &Connection, key: u8, token: Option<u8>, side: Option<i64>,
         assert!(p.items.len() <= limit);
         all.extend(p.items);
         match p.next_cursor {
-            Some(c) => before = Some(c.parse().unwrap()),
+            Some(c) => before = Some(parse_payer_cursor(&c).unwrap()),
             None => return (all, pages),
         }
     }
@@ -857,9 +857,52 @@ fn a_payer_read_walks_one_index_range_and_stops_at_its_cap() {
     let t2 = Hash32(tok(2).try_into().unwrap());
     let first = fills_by_payer(&conn, &ctx(), &script, Some(&t2), None, None, 50).unwrap();
     assert!(first.items.is_empty(), "the cap is reached first");
-    let cursor: i64 = first.next_cursor.expect("a short page carries the cursor").parse().unwrap();
+    let cursor = parse_payer_cursor(&first.next_cursor.expect("a short page carries the cursor")).unwrap();
     let second = fills_by_payer(&conn, &ctx(), &script, Some(&t2), None, Some(cursor), 50).unwrap();
     assert_eq!((second.items.iter().map(|e| e.id).collect::<Vec<_>>(), second.next_cursor), (vec![old], None));
     let (all, pages) = payer_pages(&conn, 0xa1, None, None, 200);
     assert_eq!((all.len(), pages), (PAYER_SCAN_MAX + 6, (PAYER_SCAN_MAX + 6).div_ceil(200)));
+}
+
+/// The payer cursor is `<block_seq>:<id>` of the last fill of a page, and the next page holds what
+/// is below it in that order whether that fill is still stored or not: when a reorg or the lean
+/// pruning removes the cursor's fill between two pages (here with import events of block 0 among the
+/// ids), the pages still list every other fill exactly once.
+#[test]
+fn a_payer_cursor_survives_the_removal_of_its_fill() {
+    for limit in 1..=4 {
+        let conn = payer_store();
+        let mut kept = vec![];
+        for i in 0..12i64 {
+            if i % 3 == 0 {
+                conn.execute(
+                    "INSERT INTO order_events (order_id, block_seq, daa, ts, txid, tx_pos, kind, token_id, side) \
+                     VALUES ((SELECT id FROM orders WHERE covenant_id = ?1), 0, 0, 0, randomblob(32), 0, 'create', (SELECT id FROM ids WHERE h = ?1), 1)",
+                    [tok(1)],
+                )
+                .unwrap();
+            }
+            let seq = 10 + i / 2;
+            kept.push((seq, payer_fill(&conn, 1, seq, 1, Some(1))));
+        }
+        let script = payer_script(&[0xa1; 32]).unwrap();
+        let (mut got, mut before) = (vec![], None);
+        loop {
+            let p = fills_by_payer(&conn, &ctx(), &script, None, None, before, limit).unwrap();
+            got.extend(p.items.iter().map(|e| e.id));
+            let Some(c) = p.next_cursor else { break };
+            let (seq, id) = parse_payer_cursor(&c).unwrap();
+            assert_eq!(c, format!("{seq}:{id}"));
+            assert_eq!(p.items.last().map(|e| (e.block_seq, e.id)), Some((seq, id)));
+            // the cursor's fill is gone before the next page is read
+            conn.execute("DELETE FROM order_events WHERE id = ?1", [id]).unwrap();
+            kept.retain(|k| k.1 != id);
+            got.retain(|g| *g != id);
+            before = Some((seq, id));
+        }
+        kept.sort_by(|a, b| b.cmp(a));
+        assert_eq!(got, kept.iter().map(|k| k.1).collect::<Vec<_>>(), "limit {limit}");
+    }
+    assert_eq!(parse_payer_cursor("12"), None, "a bare id is not a payer cursor");
+    assert_eq!(parse_payer_cursor("x:1"), None);
 }

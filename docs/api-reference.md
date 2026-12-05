@@ -148,7 +148,7 @@ lists the omitted ones).
 |---|---|---|---|
 | `/v1/orders` | newest first | `cursor=` | `<genesis block seq>:<covenant id>` of the last item (a short page of a status read: of the last order read) |
 | `/v1/orders/{id}/events` | oldest first | `after=` (an event id) | id of the last event |
-| `/v1/fills` | newest first (with `payer`: by block, then id) | `before=` (an event id) | id of the last fill (a short `payer` page: of the last fill read) |
+| `/v1/fills` | newest first (with `payer`: by block, then id) | `before=` (an event id; with `payer` `<block_seq>:<id>`) | id of the last fill; with `payer` `<block_seq>:<id>` of the last fill (a short page: of the last fill read) |
 | `/v1/trades/{token}` | newest first | `before=` (a trade id) | id of the last trade |
 | `/v1/pairs/{base}/{quote}/fills` | newest first | `before=` (a fill id) | id of the last fill |
 | `/v1/pairs/{base}/{quote}/orders` | newest first | `cursor=` | `<genesis block seq>:<covenant id>` of the last item |
@@ -762,7 +762,7 @@ curl -s "$API/v1/orders/$ORDER/events?after=41"
 { "items": [ { "id": 42, "covenant_id": "<hex32>", "block_seq": 3, "daa": 905, "ts": 1790000000000, "txid": "<hex32>", "tx_pos": 1,
                "kind": "fill", "token": "<hex32>", "side": 1, "amount": "2000", "price": "250000", "payout": "5000",
                "closes": false, "detail": { "k": 1 }, "confirmations": 95, "settled": false,
-               "payer": "<64 hex>" } ],
+               "payer": "<64 hex>", "scale": 1000 } ],
   "next_cursor": null }
 ```
 
@@ -774,11 +774,12 @@ curl -s "$API/v1/orders/$ORDER/events?after=41"
 | `token`, `side` | hex or null, number or null | The order's token and side. |
 | `amount` | string or null | Base units: filled (`fill`), `amountLeft` at creation (`create`), returned (`kill`), left (`refund`, `amend`, `sweep`), merged back (`rearm`). |
 | `price` | string or null | The fill's quote (an auction: at the fill's time argument), the order's limit otherwise. |
-| `payout` | string or null | What the maker was paid, sompi: set on the fill of an ask (the KAS output the fill pays it, carrier included); `null` for a bid fill (the maker receives tokens), a pair-order fill and every other kind. |
+| `payout` | string or null | Set on the fill of an ask (a sell order) only: the exact value, in sompi, of the KAS output at the order's input index of the fill transaction, the output the covenant makes pay the maker (carrier included). It is what the maker received in that output, read from the chain, not computed from `price`. `null` for a bid fill (the maker receives tokens; the event has no exact KAS figure: the tokens are worth about `amount * price / scale` at the fill's quote), a pair-order fill and every other kind. |
 | `closes` | bool | The event ended the order. |
 | `detail` | JSON or null | Event specifics; `arm`, `trail` and the `fill` of a triggered stop carry `detail.evidence` (`input`, `order`, `side`, `price`). |
 | `confirmations`, `settled` | number or null, bool | Section 2.6. |
 | `payer` | hex or null | A `fill`: the public key that funded its transaction (the P2PK script of its first input signed by a lone signature). For a wallet's direct take that is the wallet; for an executor's match, the executor. 64 hex digits (an x-only Schnorr key), or 66 for a compressed ECDSA key. `null` for every other kind, and for a fill whose payer the indexer did not record (fills indexed before it recorded payers, or a transaction with no such input). |
+| `scale` | number or null | The order's scale: how many base units the "whole token" of its `price` is. The KAS of a fill at its quote is about `amount * price / scale` (the covenants round per side). Each order has its own (any power of ten from 1 to 10^9), so a client that did not place the order reads it here. `null` when the indexer has none for the order. |
 
 ### 3.11 `GET /v1/fills`
 
@@ -790,7 +791,7 @@ fill carries no KAS price).
 | `payer` | 64 hex or address | none | Only fills whose transaction this key funded (the item's `payer`): a wallet's own direct takes (it filled resting orders itself and has no order of its own in them), or an executor's matches. A public key in hex (64 digits: x-only Schnorr, as wallets use; 66: compressed ECDSA), or a P2PK address of the indexer's network. `400` for another network's address ("payer address is of another network"), a script-hash address ("payer address must be a P2PK address") or anything else ("payer must be a public key in hex (64 digits, x-only) or a Kaspa P2PK address"). A key that funded no fill is an empty page. |
 | `token` | hex32 | none | Only fills of this token. |
 | `side` | `1`/`ask`/`sell` or `2`/`bid`/`buy` | none | Side of the filled order: 1 an ask (sell) was filled, 2 a bid (buy). Else `400` "side must be 1\|2\|ask\|bid". |
-| `before` | integer | none | Only fills after this one in the page order (the previous page's `next_cursor`). |
+| `before` | string | none | The previous page's `next_cursor`: only fills after it in the page order. Without `payer` an event id (`400` "before must be an integer"). With `payer` `<block_seq>:<id>` of the last fill of that page, nothing else (`400` "before must be <block_seq>:<id> with payer"); it holds even when a reorg or the lean pruning removed that fill. |
 | `limit` | integer | 50 | At most `max_page_size`. |
 
 Every combination of the parameters is accepted. Without `payer` the order is by event `id`. With `payer` it is by block,
@@ -807,11 +808,12 @@ curl -s "$API/v1/fills?payer=kaspatest:qr...&limit=50"      # a wallet's direct 
 { "items": [ { "id": 3903160, "covenant_id": "<hex32>", "block_seq": 14487207, "daa": 615875564, "ts": 1793922436685,
                "txid": "<hex32>", "tx_pos": 8, "kind": "fill", "token": "<hex32>", "side": 1, "amount": "1939",
                "price": "257845044900630", "payout": "4999615421", "closes": false, "detail": { "entry": "settle", "input": 1 },
-               "confirmations": 26, "settled": false, "payer": "<the wallet's 64-hex x-only key>" } ],
-  "next_cursor": "3903160" }
+               "confirmations": 26, "settled": false, "payer": "<the wallet's 64-hex x-only key>",
+               "scale": 100000000 } ],
+  "next_cursor": "14487207:3903160" }
 ```
 
-Response `{"items": [EventView], "next_cursor": "<id>" or null}`; pass `next_cursor` as `before`. The fills of an order
+Response `{"items": [EventView], "next_cursor": "<id>" (with `payer`: "<block_seq>:<id>") or null}`; pass `next_cursor` as `before` unchanged. The fills of an order
 the wallet placed itself are found from its orders (`GET /v1/orders?maker=`, then 3.10); `payer` finds the fills in which
 the wallet was the taker. A fill of the wallet's own order that it also took is in both. On a lean store (`--lean`) the
 fills of pruned closed orders are gone (`history_from`, section 3.1).

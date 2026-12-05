@@ -814,7 +814,7 @@ fn a_payers_fills_are_read_alone() {
     let measure = || -> Vec<(&'static str, u64)> {
         let first = fills_by_payer(&conn, &ctx, &mine, None, None, None, 50).unwrap();
         assert_eq!(first.items.len(), 50);
-        let cursor: i64 = first.next_cursor.unwrap().parse().unwrap();
+        let cursor = parse_payer_cursor(&first.next_cursor.unwrap()).unwrap();
         let (capped, n) = steps(&conn, || fills_by_payer(&conn, &ctx, &mine, Some(&rare_token), None, None, 50).unwrap());
         assert!(capped.items.is_empty() && capped.next_cursor.is_some(), "the cap is reached before the rare fill");
         vec![

@@ -3608,6 +3608,10 @@ pub struct EventView {
     /// taker's wallet for a direct take and the executor for a match. `None` for every other kind,
     /// and for a fill whose payer the store did not record.
     pub payer: Option<String>,
+    /// The order's scale: the base units of the "whole token" its `price` is per, so the KAS of
+    /// `amount` at `price` is `amount * price / scale`. Orders may use any power of ten. `None`
+    /// when the store has none for the order.
+    pub scale: Option<i64>,
 }
 
 /// The columns of an event read.
@@ -3615,7 +3619,7 @@ pub struct EventView {
 /// `e` is the event, `o` its order, `t` its token and `x` the script that funded a fill.
 /// `CROSS JOIN` keeps the events first, in the order the page reads them.
 const EVENT_SELECT: &str = "SELECT e.id, o.covenant_id, e.block_seq, e.daa, e.ts, e.txid, e.tx_pos, e.kind, t.h, e.side, e.amount, e.price, e.payout, e.closes, \
-     kob_dtext(e.detail), x.spk FROM order_events e CROSS JOIN orders o ON o.id = e.order_id LEFT JOIN ids t ON t.id = e.token_id \
+     kob_dtext(e.detail), x.spk, o.scale FROM order_events e CROSS JOIN orders o ON o.id = e.order_id LEFT JOIN ids t ON t.id = e.token_id \
      LEFT JOIN scripts x ON x.id = e.executor_id";
 
 /// The P2PK script (version, then script) of a public key: a 32-byte x-only (Schnorr) key or a
@@ -3661,6 +3665,7 @@ fn event_from_row(r: &Row<'_>, ctx: &ReadCtx) -> rusqlite::Result<EventView> {
         confirmations: ctx.confirmations(daa),
         settled: ctx.settled(daa),
         payer: r.get::<_, Option<Vec<u8>>>(15)?.as_deref().and_then(payer_key),
+        scale: r.get(16)?,
     })
 }
 
@@ -3733,30 +3738,39 @@ pub fn fills(
 pub const PAYER_SCAN_MAX: usize = 10_000;
 
 /// The fills of payer `?1`, newest first, at most `?2`: one range of `order_events_executor`.
-pub(crate) const PAYER_SCAN: &str = "SELECT e.id, e.token_id, e.side FROM order_events e \
+pub(crate) const PAYER_SCAN: &str = "SELECT e.id, e.token_id, e.side, e.block_seq FROM order_events e \
      WHERE e.kind = 'fill' AND e.executor_id = ?1 ORDER BY e.block_seq DESC, e.id DESC LIMIT ?2";
 
 /// [`PAYER_SCAN`] below the cursor: block `?3`, event `?4`.
-pub(crate) const PAYER_SCAN_FROM: &str = "SELECT e.id, e.token_id, e.side FROM order_events e \
+pub(crate) const PAYER_SCAN_FROM: &str = "SELECT e.id, e.token_id, e.side, e.block_seq FROM order_events e \
      WHERE e.kind = 'fill' AND e.executor_id = ?1 AND e.block_seq <= ?3 AND (e.block_seq < ?3 OR e.id < ?4) \
      ORDER BY e.block_seq DESC, e.id DESC LIMIT ?2";
+
+/// The cursor of a [`fills_by_payer`] page, `<block_seq>:<event id>` of the last fill it holds or
+/// read. `None` for any other form.
+pub fn parse_payer_cursor(s: &str) -> Option<(i64, i64)> {
+    let (seq, id) = s.split_once(':')?;
+    Some((seq.parse().ok()?, id.parse().ok()?))
+}
 
 /// The fills whose transaction was funded by the P2PK script `payer` ([`payer_script`]), newest
 /// first: by block, then by event id.
 ///
 /// They are the payer's direct takes (a wallet that filled resting orders itself) and, for an
-/// executor's key, its matches. `token` and `side` narrow them. `before` is the id of the oldest
-/// fill already seen (the `next_cursor` of the page before). The read walks the payer's range of
+/// executor's key, its matches. `token` and `side` narrow them. `before` is the (block, event id)
+/// of the oldest fill already seen (the `next_cursor` of the page before, [`parse_payer_cursor`]);
+/// the page holds the fills strictly below it in that order, so a cursor whose fill a reorg or the
+/// lean pruning removed still continues where it was. The read walks the payer's range of
 /// `order_events_executor (executor_id, block_seq)` from the cursor and reads at most
 /// [`PAYER_SCAN_MAX`] of its fills, so other payers' fills are never read. A payer the store never
-/// recorded, a token it does not know and a cursor with nothing below it are an empty page.
+/// recorded and a token it does not know are an empty page.
 pub fn fills_by_payer(
     conn: &Connection,
     ctx: &ReadCtx,
     payer: &[u8],
     token: Option<&Hash32>,
     side: Option<i64>,
-    before: Option<i64>,
+    before: Option<(i64, i64)>,
     limit: usize,
 ) -> DbResult<Page<EventView>> {
     let empty = || Ok(Page { items: vec![], next_cursor: None });
@@ -3775,37 +3789,23 @@ pub fn fills_by_payer(
             }
         }
     };
-    // The cursor's place in the (block_seq, id) order: the block of the newest event at or below
-    // `before` (the event itself while it is kept).
-    let below = match before {
-        None => None,
-        Some(b) => {
-            let seq: Option<i64> = conn
-                .prepare_cached("SELECT block_seq FROM order_events WHERE id <= ?1 ORDER BY id DESC LIMIT 1")?
-                .query_row([b], |r| r.get(0))
-                .optional()?;
-            match seq {
-                Some(s) => Some((s, b)),
-                None => return empty(),
-            }
-        }
-    };
     let window = PAYER_SCAN_MAX.max(limit + 1) as i64;
+    let cursor = |seq: i64, id: i64| format!("{seq}:{id}");
     let (mut picked, mut read, mut last_read) = (Vec::new(), 0usize, None);
     {
         // Two statements, so that the cursor bounds the index range (`block_seq <= ?3`) rather
         // than filtering it.
-        let mut st = conn.prepare_cached(if below.is_some() { PAYER_SCAN_FROM } else { PAYER_SCAN })?;
-        let mut rows = match below {
+        let mut st = conn.prepare_cached(if before.is_some() { PAYER_SCAN_FROM } else { PAYER_SCAN })?;
+        let mut rows = match before {
             Some((seq, id)) => st.query(rusqlite::params![script, window, seq, id])?,
             None => st.query(rusqlite::params![script, window])?,
         };
         while let Some(r) = rows.next()? {
-            let (id, t, s): (i64, Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let (id, t, s, seq): (i64, Option<i64>, Option<i64>, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             read += 1;
-            last_read = Some(id);
+            last_read = Some((seq, id));
             if token_id.is_none_or(|x| t == Some(x)) && side.is_none_or(|x| s == Some(x)) {
-                picked.push(id);
+                picked.push((seq, id));
                 if picked.len() > limit {
                     break;
                 }
@@ -3814,16 +3814,16 @@ pub fn fills_by_payer(
     }
     let next_cursor = if picked.len() > limit {
         picked.truncate(limit);
-        picked.last().map(i64::to_string)
+        picked.last().map(|&(seq, id)| cursor(seq, id))
     } else if read as i64 == window {
-        last_read.map(|id| id.to_string())
+        last_read.map(|(seq, id)| cursor(seq, id))
     } else {
         None
     };
     if picked.is_empty() {
         return Ok(Page { items: vec![], next_cursor });
     }
-    let ids = picked.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let ids = picked.iter().map(|(_, id)| id.to_string()).collect::<Vec<_>>().join(",");
     let sql = format!("{EVENT_SELECT} WHERE e.id IN ({ids}) ORDER BY e.block_seq DESC, e.id DESC");
     let mut st = conn.prepare(&sql)?;
     let items = st.query_map([], |r| event_from_row(r, ctx))?.collect::<rusqlite::Result<Vec<_>>>()?;

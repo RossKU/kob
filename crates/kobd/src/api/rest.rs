@@ -821,14 +821,19 @@ pub async fn fills(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
         Some("2") | Some("bid") | Some("buy") => Some(2),
         Some(_) => return Err(ApiError::bad_request("side must be 1|2|ask|bid")),
     };
-    let before = opt_i64(&q, "before")?;
     let n = limit(&q, "limit", 50, app.state.cfg.max_page_size)?;
     let ctx = app.ctx();
     if let Some(payer) = payer {
+        // A payer page is ordered by block, then event id: its cursor is `<block_seq>:<id>`.
+        let before = match q.get("before") {
+            None => None,
+            Some(s) => Some(reads::parse_payer_cursor(s).ok_or_else(|| ApiError::bad_request("before must be <block_seq>:<id> with payer"))?),
+        };
         // The key holds the payer's whole script: one payer's page is never another's.
         let key = format!("fills payer {} {token:?} {side:?} {before:?} {n} {:?} {:?}", hex::encode(&payer), ctx.node_daa, ctx.now_unix);
         return cached(&app, key, move |c| reads::fills_by_payer(c, &ctx, &payer, token.as_ref(), side, before, n)).await;
     }
+    let before = opt_i64(&q, "before")?;
     let key = format!("fills {token:?} {side:?} {before:?} {n} {:?} {:?}", ctx.node_daa, ctx.now_unix);
     cached(&app, key, move |c| reads::fills(c, &ctx, token.as_ref(), side, before, n)).await
 }

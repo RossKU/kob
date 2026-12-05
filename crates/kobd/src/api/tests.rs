@@ -737,6 +737,8 @@ async fn fills_by_payer() {
     let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&limit=1")).await;
     assert_eq!(ids(&v), [8]);
     let cur = v["next_cursor"].as_str().unwrap().to_string();
+    let first_id = v["items"][0]["id"].as_i64().unwrap();
+    assert_eq!(cur, format!("8:{first_id}"), "a payer cursor is <block_seq>:<id>");
     let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&limit=1&before={cur}")).await;
     assert_eq!((ids(&v), v["next_cursor"].is_null()), (vec![6], true));
     let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&token={}&side=ask", h(TOKEN))).await;
@@ -770,8 +772,21 @@ async fn fills_by_payer() {
     }
     let (s, _) = get(&app, &format!("/v1/fills?payer={ha}&side=3")).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    let (s, _) = get(&app, &format!("/v1/fills?payer={ha}&before=x")).await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // a payer page takes only its own cursor form, not a bare event id
+    for bad in ["x", "12", "8:", ":12"] {
+        let (s, _) = get(&app, &format!("/v1/fills?payer={ha}&before={bad}")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // every event carries its order's scale, whatever power of ten the order uses
+    e.w.execute("UPDATE orders SET scale = 100000 WHERE covenant_id = ?1", params![cid(6)]).unwrap();
+    e.state.generation.bump();
+    let (_, v) = get(&app, &format!("/v1/fills?token={}", h(TOKEN))).await;
+    let scales: Vec<Option<i64>> = v["items"].as_array().unwrap().iter().map(|x| x["scale"].as_i64()).collect();
+    assert_eq!(scales, [Some(1000), Some(100_000), Some(1000), Some(1000)]);
+    let (_, v) = get(&app, &format!("/v1/fills?payer={hb}")).await;
+    assert_eq!(v["items"][0]["scale"], 100_000);
+    let (_, v) = get(&app, &format!("/v1/orders/{}/events", h(2))).await;
+    assert!(v["items"].as_array().unwrap().iter().all(|x| x["scale"] == 1000), "{v}");
 }
 
 #[tokio::test]
