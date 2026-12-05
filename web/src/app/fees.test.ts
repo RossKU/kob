@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { mergeConfig } from '../config';
 import { buildCancelEnv, buildPlanEnv, readFees } from './env';
-import { feeServiceFor, type Services } from './services';
+import { feeServiceFor, signerFeeCapOf, type Services } from './services';
+import { FEE_FLOOR_OK } from '../kob/decode';
 import { parseRegistry } from '../kob/registry';
 import { MockNode } from '../testing/mock-node';
 import { CLOCK, MAKER_PK, kob } from '../testing/fixtures';
@@ -80,4 +81,32 @@ describe('readFees / buildPlanEnv / buildCancelEnv', () => {
     expect(env.fees).toEqual({ policy: expect.objectContaining({ dynamic: false }), estimate: null });
   });
 
+});
+
+describe('the signing wallet caps the total fee', () => {
+  it('the private-key signer caps it at FEE_FLOOR_OK; an extension wallet or none adds no cap', () => {
+    expect(signerFeeCapOf('local-key')).toBe(FEE_FLOOR_OK);
+    expect(signerFeeCapOf('kasware')).toBeNull();
+    expect(signerFeeCapOf('kaspire')).toBeNull();
+    expect(signerFeeCapOf(null)).toBeNull();
+  });
+
+  it('FeeService.policy and a fee context read earlier follow the wallet connected when they are used', async () => {
+    const node = new MockNode();
+    node.feeEstimate = estimate;
+    const f = feeServiceFor(mergeConfig(), node);
+    let wallet: 'local-key' | 'kasware' | null = 'kasware';
+    f.signerCap = () => signerFeeCapOf(wallet);
+    const ctx = await readFees(services(f, node));
+    expect(ctx.estimate).toEqual(estimate);
+    expect(f.policy.maxFeeSompi).toBe(100_000_000n);
+    expect(ctx.policy.maxFeeSompi).toBe(100_000_000n);
+    wallet = 'local-key';
+    expect(f.policy).toMatchObject({ maxFeeSompi: FEE_FLOOR_OK, signerCap: true, maxRate: 10_000n });
+    expect(ctx.policy).toMatchObject({ maxFeeSompi: FEE_FLOOR_OK, signerCap: true });
+    expect(f.policy).toBe(f.policy);
+    wallet = null;
+    expect(ctx.policy.maxFeeSompi).toBe(100_000_000n);
+    expect(ctx.policy.signerCap).toBeUndefined();
+  });
 });

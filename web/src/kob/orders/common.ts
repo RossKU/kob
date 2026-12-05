@@ -110,6 +110,11 @@ export interface AskParams {
   /** 0 GTC/GTD (default), 1 IOC, 2 FOK */
   tif?: 0 | 1 | 2;
   activeFrom?: bigint;
+  /**
+   * The DAA score a timed order starts at, as the user asked for it, or null / absent for an order
+   * active at once (a market order's short activation delay included).
+   */
+  activatesAt?: bigint | null;
   expiryDaa: bigint;
   /** at least the token program's default (matcher.md §5): a lower value is raised to it */
   refundTip?: bigint;
@@ -132,15 +137,23 @@ export const refundTipFor = (m: Pick<PlanEnv['token'], 'refundTip'>, want?: bigi
   want !== undefined && want > m.refundTip ? want : m.refundTip;
 
 /**
- * The default refund tip of a new order in `env`, from the program's `tips`.
+ * The default refund tip of a new KAS-market order in `env`, from the program's `tips`.
  *
- * It is `tips.refundTip`, raised by `scaledRefundTip` when the planner set `env.refundTipRate` (an
- * order on a KAS market that ends within a minute) and the program's refund fee is known. The floor
- * is the fee policy's. `orderValue` is the KAS the order trades at its own stated price in sompi,
- * rounded down (`orderValueOf`).
+ * An order whose state ends by a kill, `tif` 1 or 2 (IOC or FOK, a single-fill market, streaming or
+ * close order included), and that is active at once (`activatesAt` absent or not in the future) is
+ * killed within a minute of its placement. When the planner set `env.refundTipRate` and the
+ * program's refund fee is known, its tip is `scaledRefundTip` at that rate over the fee policy's
+ * floor. `orderValue` is the KAS the order trades at its own stated price in sompi, rounded down
+ * (`orderValueOf`). Every other order carries `tips.refundTip`.
  */
-export function defaultRefundTipOf(env: Pick<PlanEnv, 'refundTipRate' | 'fees'>, tips: { refundTip: bigint; refundFee?: bigint }, orderValue: bigint): bigint {
-  if (env.refundTipRate === undefined || tips.refundFee === undefined || !env.fees) return tips.refundTip;
+export function defaultRefundTipOf(
+  env: Pick<PlanEnv, 'refundTipRate' | 'fees' | 'clock'>,
+  tips: { refundTip: bigint; refundFee?: bigint },
+  p: Pick<AskParams, 'tif' | 'activatesAt'>,
+  orderValue: bigint,
+): bigint {
+  const byKill = (p.tif === 1 || p.tif === 2) && (p.activatesAt == null || p.activatesAt <= env.clock.daa);
+  if (!byKill || env.refundTipRate === undefined || tips.refundFee === undefined || !env.fees) return tips.refundTip;
   return scaledRefundTip(tips.refundFee, tips.refundTip, env.refundTipRate, floorOf(env.fees.policy), orderValue);
 }
 
@@ -167,7 +180,7 @@ export function makeAsk(env: PlanEnv, p: AskParams): OrderState {
     tif: String(p.tif ?? 0),
     activeFrom: str(p.activeFrom ?? 0n),
     expiryDaa: str(p.expiryDaa),
-    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
+    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, p, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
     interval: str(p.interval ?? 0n),
     maxFill: str(p.maxFill ?? 0n),
     slope: str(p.slope ?? 0n),
@@ -212,7 +225,7 @@ export function makeBid(env: PlanEnv, p: BidParams): OrderState {
     tif: String(p.tif ?? 0),
     activeFrom: str(p.activeFrom ?? 0n),
     expiryDaa: str(p.expiryDaa),
-    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
+    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, p, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
     reserve: str(p.reserve ?? 0n),
     deliveryCarrier: str(p.deliveryCarrier ?? carrierOf(env)),
     interval: str(p.interval ?? 0n),

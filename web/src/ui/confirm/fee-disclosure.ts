@@ -92,7 +92,7 @@ export function feeDisclosure(i: FeeDisclosureInput, tr: Translate = t): FeeDisc
     out.info.push(finding('fee-max-rate', 'info', tr('fees.note.maxRate', { feerate: roundTo(c.bucketFeerate, 2), max: c.cappedFrom !== undefined ? c.cappedFrom.toString() : c.rate.toString(), rate: rate.toString() })));
   }
   if (c.cappedFrom !== undefined) {
-    out.info.push(finding('fee-total-cap', 'info', tr('fees.note.cap', { max: kasText(c.maxFeeSompi), from: c.cappedFrom.toString(), rate: rate.toString() })));
+    out.info.push(finding('fee-total-cap', 'info', tr(c.signerCap ? 'fees.note.capSigner' : 'fees.note.cap', { max: kasText(c.maxFeeSompi), from: c.cappedFrom.toString(), rate: rate.toString() })));
   }
   if (c.overCap) {
     out.warnings.push(finding('fee-over-cap', 'warning', tr('fees.note.overCap', { fee: kasText(c.fee), max: kasText(c.maxFeeSompi), rate: rate.toString() })));

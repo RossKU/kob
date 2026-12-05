@@ -254,9 +254,10 @@ export interface PlanEnv {
   /** Set by the planner: the pick behind `feeRate`, for the disclosure. */
   feePick?: RatePick;
   /**
-   * Set by `planOrder` for a new order on a KAS market that ends within a minute
-   * (`endsWithinAMinute`): the high-urgency rate of `fees` in sompi per gram. The order's refund tip
-   * is sized at it and at the order's value (`scaledRefundTip`). Absent means the default tip.
+   * Set by `planOrder` for a new order on a KAS market that may end by a kill within a minute
+   * (`endsWithinAMinute`): the high-urgency rate of `fees` in sompi per gram. The refund tip
+   * of a state with tif 1 or 2, active at once, is sized at it and at the order's value
+   * (`defaultRefundTipOf`, `scaledRefundTip`). Absent means the default tip.
    */
   refundTipRate?: bigint;
   /** Protocol default for carriers. Tests override it. */

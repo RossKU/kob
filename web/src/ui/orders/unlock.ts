@@ -13,7 +13,7 @@ import { t } from '../../i18n';
 import { PlainError } from '../../i18n/build-error';
 import type { CancelPlan } from '../../kob/cancel';
 import { LOCK_COIN, buildLockCoin, buildRelease, buildUnlock, creatorLock, type CreatorLockInfo } from '../../kob/creator-lock';
-import { pickFor } from '../../kob/fee-policy';
+import { buildWithCap, describeFee, pickFor, rememberFeeChoice } from '../../kob/fee-policy';
 import { KobError } from '../../kob/wasm';
 import { TOKEN_PROGRAMS } from '../../kob/programs.generated';
 import type { BuiltTx, Hex, KeyUtxo, Utxo } from '../../kob/types';
@@ -85,11 +85,20 @@ export async function planUnlock(s: Services, pubkey: Hex, h: LockedHolding, tic
   if (median !== null && median <= h.until) throw new PlainError(t('orders.unlock.notOpen', { minutes: String(minutesBefore(h.until, median)) }));
   const terms = { until: h.until.toString(), key: h.key };
   const locks = [terms];
-  const fee = { feeRate: pickFor(await readFees(s), 'normal').rate.toString() };
+  const fees = await readFees(s);
+  const pick = pickFor(fees, 'normal');
+  const fee = { feeRate: pick.rate.toString() };
+  // The total cap of the fee policy, the signing wallet's own limit included, as every planner
+  // applies it: one rebuild at a lower rate when the fee is above it.
+  const capped = <R extends { fee: { feeRate: string } }>(r: R, build: (q: R) => BuiltTx): BuiltTx => {
+    const { built, rate } = buildWithCap(fees.policy, r, build);
+    rememberFeeChoice(built, describeFee(fees.policy, pick, rate, BigInt(built.fee.fee)));
+    return built;
+  };
   const slots = TOKEN_PROGRAMS.find((p) => p.name === h.program)?.maxTokenInputs ?? 1;
   const tokens = h.utxos.slice(0, slots);
   const unlockStep = (coin: Utxo): FlowStep => {
-    const built = buildUnlock(s.kob, { token: { covenantId: h.token, program: h.program }, lock: terms, tokens, coin, fee, ownKeys: [me] });
+    const built = capped({ token: { covenantId: h.token, program: h.program }, lock: terms, tokens, coin, fee, ownKeys: [me] }, (q) => buildUnlock(s.kob, q));
     return { title: t('orders.unlock.step'), plan: planOf(built), spends: [], toast: t('orders.unlock.submitted', { ticker }) };
   };
   const coins = await coinsAt(s, lock);
@@ -101,7 +110,7 @@ export async function planUnlock(s: Services, pubkey: Hex, h: LockedHolding, tic
   let coinTx: BuiltTx | null = null;
   for (let n = 1; n <= funding.length && !coinTx; n++) {
     try {
-      coinTx = buildLockCoin(s.kob, { lock: terms, funding: funding.slice(0, n), fee, ownKeys: [me] });
+      coinTx = capped({ lock: terms, funding: funding.slice(0, n), fee, ownKeys: [me] }, (q) => buildLockCoin(s.kob, q));
     } catch (e) {
       if (!(e instanceof KobError) || !/insufficient/i.test(e.message) || n === funding.length) throw e;
     }

@@ -17,6 +17,7 @@ export default {
   'fees.note.funds': 'Not enough KAS for the suggested rate: paying the minimum rate ({rate} sompi per gram); may confirm slowly when busy.',
   'fees.note.maxRate': 'The node suggests {feerate} sompi per gram, above your maximum of {max}: paying {rate}; may confirm slower.',
   'fees.note.cap': 'Fee capped at {max} KAS: rate lowered from {from} to {rate} sompi per gram; may confirm slower.',
+  'fees.note.capSigner': 'Fee capped at {max} KAS, the most the private-key signer signs: rate lowered from {from} to {rate} sompi per gram; may confirm slower.',
   'fees.note.overCap': 'The fee of {fee} KAS is above your {max} KAS limit even at the minimum rate ({rate} sompi per gram); it is sent anyway, since the limit never goes below the minimum rate.',
   'settings.dynamicFee': 'Dynamic network fee',
   'settings.dynamicFee.hint': 'Pay the rate the node currently estimates (fast for orders that act now, standard for resting orders, cancels and amends, economy for housekeeping) instead of the relay minimum, so transactions confirm in time when the network is busy. The fee is shown where you approve (the in-page signer lists it as the network fee; an extension wallet shows its own); the rate itself is not shown. Both are capped (config keys fees.maxRate and fees.maxFeeKas); a higher fee limit there also raises the signing screen\'s own fee limit. Off: always the relay minimum.',

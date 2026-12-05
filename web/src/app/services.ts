@@ -3,6 +3,8 @@
 // app/context.tsx, so tests can substitute any part.
 import { indexerKey, type AppConfig } from '../config';
 import { createFeeService, type FeeService } from '../kob/fee-policy';
+import { FEE_FLOOR_OK } from '../kob/decode';
+import type { WalletId } from '../wallet/types';
 import { HttpIndexer, IndexerFeed, type IndexerApi } from '../data/indexer';
 import { IndexerFailover, failoverIndexer, pinnedIndexer } from '../data/indexer-failover';
 import { loadKaspaSdk, spkStringToAddress, type KaspaSdk } from '../data/kaspa-sdk';
@@ -95,6 +97,17 @@ async function loadRegistry(
 export function feeServiceFor(config: Pick<AppConfig, 'fees'>, node: Pick<NodeApi, 'getFeeEstimate'>): FeeService {
   return createFeeService(config.fees, node);
 }
+
+/**
+ * The most a wallet signs as one transaction's fee in sompi, or null for no limit of its own.
+ *
+ * The private-key signer frame decodes without the app's fee policy, so it refuses a fee above
+ * `FEE_FLOOR_OK` (0.1 KAS) that is more than 1% of the KAS the transaction moves (kob/decode.ts).
+ * Plans for it are capped there (`FeeService.signerCap`, `withSignerCap`), so the total-cap
+ * rebuild lowers the rate of any transaction that would pay more. Extension wallets have no limit
+ * of their own.
+ */
+export const signerFeeCapOf = (id: WalletId | null | undefined): bigint | null => (id === 'local-key' ? FEE_FLOOR_OK : null);
 
 /** The further indexers that are not the primary one under another spelling (`indexerKey`). */
 export function independentIndexers(config: Pick<AppConfig, 'indexerUrl' | 'extraIndexerUrls'>): string[] {

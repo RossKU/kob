@@ -15,7 +15,7 @@ import type { BuiltTx } from '../kob/types';
 import { signerRegistryTable, signerTokenHints } from './token-hints';
 import { SignerFrame, type SignerMode } from '../ui/shell/SignerFrame';
 import { privateKeySigningAllowed } from './mirror';
-import type { Services } from './services';
+import { signerFeeCapOf, type Services } from './services';
 import { watchWallet, type WalletNotice } from './wallet-events';
 
 // --- Services ---
@@ -133,6 +133,8 @@ export function WalletProvider(props: { services: Services; children: ComponentC
   // kept in this browser's storage (wallet/prev-tx-store.ts). The index in use is read at each
   // collection.
   const services = props.services;
+  // Every plan's fee policy is capped by the connected wallet's own fee limit, read at plan time.
+  services.fees.signerCap = () => signerFeeCapOf(infoRef.current?.id);
   const prevTxs = useMemo(
     () =>
       createPrevTxSource({

@@ -159,7 +159,7 @@ function place(env: PlanEnv, d: Draft, pre: PlanIssue[]): OrderPlan {
   if (hasError(issues)) return failedPlan(issues);
 
   const common = {
-    minFill, price: d.price, tip: d.tip, tif: d.tif, activeFrom: d.activeFrom, expiryDaa: d.expiryDaa,
+    minFill, price: d.price, tip: d.tip, tif: d.tif, activeFrom: d.activeFrom, activatesAt: d.activatesAt, expiryDaa: d.expiryDaa,
     interval: d.interval, maxFill: d.maxFill, slope: d.slope, priceEnd: d.priceEnd, decayStep: d.decayStep,
   };
   let order: OrderState;

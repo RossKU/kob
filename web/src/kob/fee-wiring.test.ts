@@ -2,7 +2,9 @@
 // the fallback to the floor, the total-fee cap rebuild, the funds fallback and the remembered fee
 // choice. Oracle: the BUILT transaction's own feeRate / fee (kob-wasm), never the planner's claim.
 import { describe, expect, it } from 'vitest';
-import { SCALED_REFUND_TIP_MAX as REFUND_TIP_CAP_KOB, feeChoiceOf, normalizePolicy, scaledRefundTip, type FeeContext, type FeeEstimate, type FeePolicy } from './fee-policy';
+import { SCALED_REFUND_TIP_MAX as REFUND_TIP_CAP_KOB, feeChoiceOf, normalizePolicy, scaledRefundTip, withSignerCap, type FeeContext, type FeeEstimate, type FeePolicy } from './fee-policy';
+import { FEE_FLOOR_OK, decodeSigning } from './decode';
+import { feeDisclosureOf } from '../ui/confirm/fee-disclosure';
 import { planOrder, orderUrgency } from './plan';
 import type { Intent } from './plan';
 import type { PairPlanEnv } from './plan-types';
@@ -187,7 +189,8 @@ describe('the refund tip of a KAS-market order that ends within a minute follows
     { type: 'ioc', side: 'buy', price: 255_000_000n, amount: 2n * TOK },
     { type: 'fok', side: 'buy', price: 255_000_000n, amount: 2n * TOK },
     { type: 'market', side: 'buy', amount: 2n * TOK },
-    { type: 'market', side: 'sell', amount: 2n * TOK, maxFills: 3n },
+    { type: 'market', side: 'sell', amount: 2n * TOK },
+    { type: 'streaming', side: 'buy', amount: 2n * TOK, displayedPrice: 250_000_000n, toleranceBps: 100n },
   ];
 
   it('IOC, FOK and market orders carry scaledRefundTip at the priority rate (1852) and their own value; the KAS locked is unchanged', () => {
@@ -223,10 +226,12 @@ describe('the refund tip of a KAS-market order that ends within a minute follows
     expect(tipOf(large)).toBe(REFUND_TIP_CAP_KOB);
   });
 
-  it('a resting limit, a crossing limit (it rests after its auction) and a TWAP keep the default tip', () => {
+  it('a resting limit, a crossing limit (it rests after its auction), a TWAP, a multi-fill market order (tif 0) and a timed IOC keep the default tip', () => {
     const env = makeEnv();
     const intents: Intent[] = [
       resting,
+      { type: 'market', side: 'sell', amount: 2n * TOK, maxFills: 3n },
+      { type: 'ioc', side: 'sell', price: 300_000_000n, amount: 2n * TOK, activeFrom: { daa: env.clock.daa + 6_000n } },
       { type: 'limit', side: 'buy', price: 255_000_000n, amount: 1n * TOK },
       { type: 'twap', amount: 4n * TOK, sliceAmount: 2n * TOK, interval: { seconds: 60n }, price: 300_000_000n },
     ];
@@ -267,6 +272,50 @@ describe('the refund tip of a KAS-market order that ends within a minute follows
       expect(tipOf(p), intent.type).toBe(BigInt(t.refundTip));
       expect(p.disclosure!.refundTipRaised).toBeUndefined();
     }
+  });
+});
+
+describe('plans for the private-key signer stay within what its frame signs', () => {
+  const intents: [string, Intent][] = [
+    ['IOC sell', { type: 'ioc', side: 'sell', price: 300_000_000n, amount: 2n * TOK }],
+    ['market sell', { type: 'market', side: 'sell', amount: 2n * TOK }],
+    ['resting ask', resting],
+    ['small IOC bid', { type: 'ioc', side: 'buy', price: 255_000_000n, amount: TOK / 2n }],
+  ];
+  for (const rate of [1850, 10_000]) {
+    it(`at ${rate} sompi per gram: at most FEE_FLOOR_OK, and no fee-excessive from the frame's decode; another wallet keeps the full rate`, () => {
+      for (const [name, intent] of intents) {
+        const env = makeEnv({ carrier: null }); // the default 1 KAS carrier
+        const signer = planOrder({ ...env, fees: { policy: withSignerCap(normalizePolicy({}), FEE_FLOOR_OK), estimate: flat(rate) } }, intent);
+        expect(signer.ok, `${name}: ${js(signer.issues)}`).toBe(true);
+        expect(BigInt(signer.built!.fee.fee) <= FEE_FLOOR_OK, name).toBe(true);
+        // the frame decodes without the app's fee policy (signer/summary.ts)
+        const frame = decodeSigning({ kob: env.kob, built: signer.built!, maker: env.maker, registry: null });
+        expect(frame.blocking.map((b) => b.code), name).not.toContain('fee-excessive');
+        const other = planOrder({ ...env, fees: ctx({}, flat(rate)) }, intent);
+        expect(other.ok, `${name}: ${js(other.issues)}`).toBe(true);
+        expect(rateOf(other), name).toBe(BigInt(rate));
+        if (BigInt(other.built!.fee.fee) > FEE_FLOOR_OK) {
+          // lowered for the signer's limit, and the disclosure says so
+          expect(rateOf(signer) < BigInt(rate), name).toBe(true);
+          expect(feeChoiceOf(signer.built!), name).toMatchObject({ signerCap: true, maxFeeSompi: FEE_FLOOR_OK, cappedFrom: BigInt(rate) });
+          expect(feeDisclosureOf(signer.built!).info.map((f) => f.text).join(' '), name).toContain('private-key signer');
+        } else {
+          expect(rateOf(signer), name).toBe(BigInt(rate));
+        }
+      }
+    });
+  }
+  it('at 1850 an IOC sell pays more than FEE_FLOOR_OK for another wallet, so the signer plan is the one lowered', () => {
+    const env = makeEnv({ carrier: null }); // the default 1 KAS carrier
+    const other = planOrder({ ...env, fees: ctx({}, flat(1850)) }, intents[0]![1]);
+    expect(BigInt(other.built!.fee.fee) > FEE_FLOOR_OK).toBe(true);
+    expect(decodeSigning({ kob: env.kob, built: other.built!, maker: env.maker, registry: null }).blocking.map((b) => b.code)).toContain('fee-excessive');
+  });
+  it('a cap the configuration already sets lower is kept, and no cap of its own becomes the signer cap', () => {
+    expect(withSignerCap(normalizePolicy({ maxFeeSompi: 5_000_000n }), FEE_FLOOR_OK).maxFeeSompi).toBe(5_000_000n);
+    expect(withSignerCap(normalizePolicy({ maxFeeSompi: 5_000_000n }), FEE_FLOOR_OK).signerCap).toBeUndefined();
+    expect(withSignerCap(normalizePolicy({ maxFeeSompi: 0n }), FEE_FLOOR_OK)).toMatchObject({ maxFeeSompi: FEE_FLOOR_OK, signerCap: true });
   });
 });
 

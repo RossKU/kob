@@ -154,10 +154,20 @@ const feeModeOf = (s: Pick<Services, 'config'>): { feeMode?: FeeMode } => (s.con
  * estimate. The estimate is a cached read, at most one node call per refresh interval, and never
  * rejects. With the policy off, or on services without one, no call is made and the planners pay
  * the floor.
+ *
+ * The context's `policy` is read from the service at each use, so a plan built from a context read
+ * earlier still has the total cap of the wallet connected when it is built (`FeeService.policy`).
  */
 export async function readFees(s: Pick<Services, 'fees'>): Promise<FeeContext> {
   const f = s.fees;
-  return readFeeContext(f?.policy ?? normalizePolicy({ dynamic: false }), f?.oracle);
+  const ctx = await readFeeContext(f?.policy ?? normalizePolicy({ dynamic: false }), f?.oracle);
+  if (!f) return ctx;
+  return {
+    get policy() {
+      return f.policy;
+    },
+    estimate: ctx.estimate,
+  };
 }
 
 /** Options of the environment builders. */

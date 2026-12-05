@@ -226,7 +226,7 @@ describe('the refund tip row', () => {
     refundTip: 34_800_000n, keeperTip: 0n, expiry: { kind: 'ioc' as const, daa: null, approxUnixSeconds: null, deadlineUnixSeconds: null }, activatesAt: null, notes: [],
   };
   const model = (d: object) => buildDisclosureModel({ ok: true, issues: [], states: [], request: null, built: null, disclosure: d } as unknown as Parameters<typeof buildDisclosureModel>[0], CD)!;
-  it('a raised tip names its value and that it returns unless someone else ends the order; a default tip keeps the usual hint', () => {
+  it('a raised tip names its value and who keeps it when the order does not fill; a default tip keeps the usual hint', () => {
     const raised = row(model({ ...disclosure, refundTipRaised: true }).reserves, 'refundTip');
     expect(raised.value).toBe('0.348 KAS');
     expect(raised.detail).toEqual({ key: 'ticket.disc.refundTipRaised', params: { tip: '0.348 KAS' } });

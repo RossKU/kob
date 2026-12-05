@@ -59,6 +59,20 @@ export interface FeePolicy {
   refreshMs: number;
   /** An estimate older than this is not used, in ms. */
   maxAgeMs: number;
+  /**
+   * True when `maxFeeSompi` is the signing wallet's own limit, lower than the configured one
+   * (`withSignerCap`). The fee disclosure names it.
+   */
+  signerCap?: boolean;
+}
+
+/**
+ * Returns `p` with its total cap at most `cap` sompi, the most the signing wallet signs. A policy
+ * without a total cap (0) gets `cap`. A cap that is already at most `cap` is kept.
+ */
+export function withSignerCap(p: FeePolicy, cap: bigint): FeePolicy {
+  if (p.maxFeeSompi > 0n && p.maxFeeSompi <= cap) return p;
+  return { ...p, maxFeeSompi: cap, signerCap: true };
 }
 
 /** The default policy. */
@@ -386,6 +400,8 @@ export interface FeeChoice {
   overCap: boolean;
   /** The total cap in force in sompi. 0 means none. */
   maxFeeSompi: bigint;
+  /** True when that cap is the signing wallet's own limit (`withSignerCap`). */
+  signerCap?: boolean;
   floor: bigint;
 }
 
@@ -409,6 +425,7 @@ export function describeFee(policy: FeePolicy, pick: RatePick, rate: bigint, fee
     ...(rate < pick.rate ? { cappedFrom: pick.rate } : {}),
     overCap: maxFee > 0n && fee > maxFee,
     maxFeeSompi: maxFee,
+    ...(policy.signerCap ? { signerCap: true } : {}),
     floor: floorOf(policy),
   };
 }
@@ -533,8 +550,17 @@ export function feeChoiceOf(built: object): FeeChoice | null {
  * estimate.
  */
 export interface FeeService {
-  policy: FeePolicy;
+  /**
+   * The policy of a plan made now: the configured one, with the total cap lowered to what the
+   * signing wallet signs while `signerCap` names one (`withSignerCap`).
+   */
+  readonly policy: FeePolicy;
   oracle: FeeOracle | null;
+  /**
+   * The most the connected wallet signs as one transaction's fee in sompi, or null for no limit of
+   * its own. It is read at every `policy` read. The app sets it (app/context.tsx).
+   */
+  signerCap?: () => bigint | null;
 }
 
 // --- The oracle ---
@@ -631,7 +657,17 @@ export function createFeeService(settings: { dynamic: boolean; maxRate: number; 
   const oracle = policy.dynamic
     ? new FeeOracle({ fetch: async () => (node.getFeeEstimate ? await node.getFeeEstimate() : null), refreshMs: policy.refreshMs, maxAgeMs: policy.maxAgeMs, ...(now ? { now } : {}) })
     : null;
-  return { policy, oracle };
+  let capped: { cap: bigint; policy: FeePolicy } | null = null;
+  const service: FeeService = {
+    get policy(): FeePolicy {
+      const cap = service.signerCap?.() ?? null;
+      if (cap === null) return policy;
+      if (capped?.cap !== cap) capped = { cap, policy: withSignerCap(policy, cap) };
+      return capped.policy;
+    },
+    oracle,
+  };
+  return service;
 }
 
 /**

@@ -351,7 +351,10 @@ on a desktop, Chrome on Android), and a phone browser is not told to install an 
   rebuild at a lower rate when the fee would exceed `fees.maxFeeKas` (default 1 KAS per transaction; 0 = no cap). Urgency: HIGH = IOC / FOK / market / streaming / close, a limit that
   crosses the book now and pair IOC / FOK (priority bucket, sub-second); NORMAL = resting orders, schedules, stops, if-done, cancels, amends, refunds, issuance (first normal bucket,
   sub-minute); LOW = housekeeping (first low bucket). No usable estimate (call failed, method missing, malformed, older than 60 s), `fees.dynamic: false`, or a wallet that cannot afford
-  the picked rate = the floor, never an error. The ticket's disclosure shows the rate, its bucket and expected time.
+  the picked rate = the floor, never an error. With the private-key signer the total cap is at most 0.1 KAS (`FEE_FLOOR_OK`, the most its frame signs on a small
+  transaction; `signerFeeCapOf` in `src/app/services.ts`), so the same rebuild keeps its transactions below what the frame refuses. A single-fill IOC / FOK / market / streaming /
+  close order on a KAS market that starts at once carries a refund tip sized from the priority rate (`scaledRefundTip`: at most 5% of its value and 0.5 KAS, never below the
+  program's default); every other order carries the default. The ticket's disclosure shows the rate, its bucket and expected time.
   `fees.dynamic` is also a Settings switch. The mock server answers `GET /node/fee-estimate` with every bucket at the relay floor (100 sompi per gram) after each reset; `POST /mock/fee-estimate {priority, normal, low}` changes it, `{off: true}` makes the route answer 404 (no estimate: the floor).
   Independently, Settings > "Pay the priority fee" (`features.priorityFee`) switches every planner to the storage-inclusive fee MODE (`feeMode: 'priority'`); the issuance
   confirmation screen's technical details show the mode and both masses. Mode and rate are independent.

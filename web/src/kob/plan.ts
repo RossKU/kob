@@ -52,10 +52,13 @@ export function orderUrgency(env: Pick<PlanEnv, 'book'> & { pair?: unknown }, in
 }
 
 /**
- * True when a new order of `intent` ends within a minute of its placement, so a keeper kills it at
- * about the network fee of the moment it is placed. These are the HIGH orders of `orderUrgency`
- * except a limit: IOC, FOK, market, streaming and close. A limit that crosses the book is HIGH as
- * well, but it rests at its limit after its auction and ends with its lifetime.
+ * True when a new order of `intent` may end by a kill within a minute of its placement: the HIGH
+ * orders of `orderUrgency` except a limit (IOC, FOK, market, streaming and close). A limit that
+ * crosses the book is HIGH as well, but it rests at its limit after its auction.
+ *
+ * It is the pre-filter for `refundTipRate`. The order's state decides (orders/common.ts
+ * `defaultRefundTipOf`): only `tif` 1 or 2, active at once, raises the tip, so a multi-fill market
+ * order (tif 0) and a timed IOC or FOK keep the default.
  */
 export function endsWithinAMinute(urgency: Urgency, intent: Pick<Intent, 'type'>): boolean {
   return urgency === 'high' && intent.type !== 'limit';
