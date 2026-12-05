@@ -698,6 +698,82 @@ async fn events_and_fills() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
+/// `GET /v1/fills?payer=`: the fills whose transaction a key funded, by x-only key in hex or by a
+/// P2PK address of the indexer's network, newest first, with `token`, `side` and the cursor. Every
+/// fill item names its payer (null when not recorded). Another network's address, a script-hash
+/// address and a malformed key are a 400; an unknown key is an empty page. Two keys asked within
+/// one second and one data generation get their own pages.
+#[tokio::test]
+async fn fills_by_payer() {
+    use kaspa_addresses::{Address, Prefix, Version};
+    let e = env(|_| {});
+    seed_all(&e.w);
+    // a fill whose payer is not recorded
+    seed_event(&e.w, 3, 7, 900, "fill", 1, W, 250_000);
+    let (a, b) = ([0xa1u8; 32], [0xb2u8; 32]);
+    for (key, blocks) in [(a, &[6i64, 8][..]), (b, &[9][..])] {
+        let script = crate::indexer::activity::intern_script(&e.w, &crate::indexer::reads::payer_script(&key).unwrap()).unwrap();
+        for block in blocks {
+            e.w.execute("UPDATE order_events SET executor_id = ?1 WHERE kind = 'fill' AND block_seq = ?2", params![script, block]).unwrap();
+        }
+    }
+    let app = router(e.state.clone());
+    let ids = |v: &Value| v["items"].as_array().unwrap().iter().map(|x| x["block_seq"].as_i64().unwrap()).collect::<Vec<_>>();
+    let (ha, hb) = (hex::encode(&a), hex::encode(&b));
+
+    let (s, v) = get(&app, &format!("/v1/fills?payer={ha}")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(ids(&v), [8, 6], "newest first");
+    assert!(v["items"].as_array().unwrap().iter().all(|x| x["payer"] == ha && x["kind"] == "fill"));
+    assert!(v["next_cursor"].is_null());
+    // the same key as an address of the indexer's network; another key asked right after
+    let addr = Address::new(Prefix::Testnet, Version::PubKey, &a).to_string();
+    let (s, v) = get(&app, &format!("/v1/fills?payer={addr}")).await;
+    assert_eq!((s, ids(&v)), (StatusCode::OK, vec![8, 6]));
+    let (_, v) = get(&app, &format!("/v1/fills?payer={hb}")).await;
+    assert_eq!(ids(&v), [9]);
+    assert_eq!(v["items"][0]["payer"], hb);
+    // pages and filters
+    let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&limit=1")).await;
+    assert_eq!(ids(&v), [8]);
+    let cur = v["next_cursor"].as_str().unwrap().to_string();
+    let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&limit=1&before={cur}")).await;
+    assert_eq!((ids(&v), v["next_cursor"].is_null()), (vec![6], true));
+    let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&token={}&side=ask", h(TOKEN))).await;
+    assert_eq!(ids(&v), [8, 6]);
+    let (_, v) = get(&app, &format!("/v1/fills?payer={ha}&side=bid")).await;
+    assert_eq!(ids(&v), Vec::<i64>::new());
+    let (_, v) = get(&app, &format!("/v1/fills?payer={hb}&side=bid")).await;
+    assert_eq!(ids(&v), [9]);
+    let (s, v) = get(&app, &format!("/v1/fills?payer={ha}&token={}", h(0x55))).await;
+    assert_eq!((s, ids(&v)), (StatusCode::OK, vec![]));
+    // an unknown key
+    let (s, v) = get(&app, &format!("/v1/fills?payer={}", h(0xc3))).await;
+    assert_eq!((s, ids(&v), v["next_cursor"].is_null()), (StatusCode::OK, vec![], true));
+    // every fill item names its payer, null when not recorded; other events have none
+    let (_, v) = get(&app, &format!("/v1/fills?token={}", h(TOKEN))).await;
+    let payers: Vec<Value> = v["items"].as_array().unwrap().iter().map(|x| x["payer"].clone()).collect();
+    assert_eq!(payers, [Value::Null, Value::from(hb.clone()), Value::from(ha.clone()), Value::from(ha.clone())]);
+    let (_, v) = get(&app, &format!("/v1/orders/{}/events", h(2))).await;
+    let payers: Vec<Value> = v["items"].as_array().unwrap().iter().map(|x| x["payer"].clone()).collect();
+    assert_eq!(payers, [Value::Null, Value::from(ha.clone()), Value::from(ha.clone())]);
+    // refused
+    for bad in [
+        Address::new(Prefix::Mainnet, Version::PubKey, &a).to_string(),
+        Address::new(Prefix::Testnet, Version::ScriptHash, &a).to_string(),
+        ha[..63].to_string(),
+        "zz".repeat(32),
+        String::new(),
+    ] {
+        let (s, v) = get(&app, &format!("/v1/fills?payer={bad}")).await;
+        assert_eq!((s, &v["error"]["code"]), (StatusCode::BAD_REQUEST, &Value::from("bad_request")), "{bad}");
+    }
+    let (s, _) = get(&app, &format!("/v1/fills?payer={ha}&side=3")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = get(&app, &format!("/v1/fills?payer={ha}&before=x")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn arm_events_carry_their_evidence_and_receipts_are_gone() {
     let e = env(|_| {});

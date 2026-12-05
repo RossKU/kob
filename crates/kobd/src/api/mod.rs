@@ -24,7 +24,8 @@
 //!   of the pair, newest first)
 //! - `/v1/orders?maker=&token=&status=&limit=&cursor=`, `/v1/orders/{covenant_id}`,
 //!   `/v1/orders/{covenant_id}/events`
-//! - `/v1/fills?token=&side=&limit=&before=`
+//! - `/v1/fills?payer=&token=&side=&limit=&before=` (`payer`: the fills a key funded, a wallet's direct
+//!   takes or an executor's matches)
 //! - `/v1/trades/{token}`, `/v1/candles/{token}`, `/v1/quotes/{token}`, `/v1/depth/{token}`
 //! - `/v1/strays`, `/v1/token-events`, `/v1/token-utxos`
 //! - `/v1/stats?since=` (the activity totals: orders placed, traders, fees paid to fillers, KAS

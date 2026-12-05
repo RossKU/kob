@@ -781,8 +781,39 @@ pub async fn order_events(State(app): State<Arc<App>>, Path(id): Path<String>, Q
     }
 }
 
-/// `GET /v1/fills?token=&side=&limit=&before=`: a page of fills.
+/// The P2PK script of the key a `payer=` parameter names.
+///
+/// It is a public key in hex (64 digits: x-only Schnorr; 66: compressed ECDSA) or a P2PK address
+/// of the indexer's network (`network`, a node network id).
+fn parse_payer(s: &str, network: &str) -> Result<Vec<u8>, ApiError> {
+    if s.len() == 64 || s.len() == 66 {
+        if let Some(spk) = hex::decode(s).ok().and_then(|k| reads::payer_script(&k)) {
+            return Ok(spk);
+        }
+    }
+    let a = kaspa_addresses::Address::try_from(s)
+        .map_err(|_| ApiError::bad_request("payer must be a public key in hex (64 digits, x-only) or a Kaspa P2PK address"))?;
+    if a.prefix != crate::script::prefix_for_network(network) {
+        return Err(ApiError::bad_request("payer address is of another network"));
+    }
+    match a.version {
+        kaspa_addresses::Version::PubKey | kaspa_addresses::Version::PubKeyECDSA => {
+            reads::payer_script(&a.payload).ok_or_else(|| ApiError::bad_request("payer address is not a P2PK address"))
+        }
+        _ => Err(ApiError::bad_request("payer address must be a P2PK address")),
+    }
+}
+
+/// `GET /v1/fills?payer=&token=&side=&limit=&before=`: a page of fills.
+///
+/// With `payer`, the fills whose transaction that key funded (a wallet's direct takes, or an
+/// executor's matches), newest first by block ([`reads::fills_by_payer`]); `token` and `side`
+/// narrow them.
 pub async fn fills(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
+    let payer = match q.get("payer") {
+        None => None,
+        Some(s) => Some(parse_payer(s, &app.state.health.snapshot().network)?),
+    };
     let token = opt_hash(&q, "token")?;
     let side = match q.get("side").map(String::as_str) {
         None => None,
@@ -793,6 +824,11 @@ pub async fn fills(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
     let before = opt_i64(&q, "before")?;
     let n = limit(&q, "limit", 50, app.state.cfg.max_page_size)?;
     let ctx = app.ctx();
+    if let Some(payer) = payer {
+        // The key holds the payer's whole script: one payer's page is never another's.
+        let key = format!("fills payer {} {token:?} {side:?} {before:?} {n} {:?} {:?}", hex::encode(&payer), ctx.node_daa, ctx.now_unix);
+        return cached(&app, key, move |c| reads::fills_by_payer(c, &ctx, &payer, token.as_ref(), side, before, n)).await;
+    }
     let key = format!("fills {token:?} {side:?} {before:?} {n} {:?} {:?}", ctx.node_daa, ctx.now_unix);
     cached(&app, key, move |c| reads::fills(c, &ctx, token.as_ref(), side, before, n)).await
 }

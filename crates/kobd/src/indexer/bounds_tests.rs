@@ -779,6 +779,62 @@ fn the_market_reads_do_not_grow_with_fills() {
     }
 }
 
+/// A payer's fills (`/v1/fills?payer=`) are one range of `order_events_executor`: a page does not grow with other payers'
+/// fills, and with a token filter it reads at most [`PAYER_SCAN_MAX`] of the payer's own fills of other tokens, then stops
+/// with a cursor; a page from a cursor seeks it.
+#[test]
+fn a_payers_fills_are_read_alone() {
+    let _heavy = heavy();
+    let conn = open_memory("testnet-10").unwrap();
+    honest_book(&conn);
+    let oid: i64 = conn.query_row("SELECT id FROM orders WHERE contract = 'KobAsk' LIMIT 1", [], |r| r.get(0)).unwrap();
+    let (tid, rare) = (id(&conn, &TOKEN_COV), id(&conn, &[0x6c; 32]));
+    let mine = payer_script(&[0xa1; 32]).unwrap();
+    let (me, other) =
+        (activity::intern_script(&conn, &mine).unwrap(), activity::intern_script(&conn, &payer_script(&[0xb2; 32]).unwrap()).unwrap());
+    // the payer's one fill of the rare token, in the oldest block
+    conn.execute(
+        "INSERT INTO order_events (order_id, block_seq, daa, ts, txid, tx_pos, kind, token_id, side, amount, price, closes, executor_id) \
+         VALUES (?1, 1, 1, 1700000000000, randomblob(32), 0, 'fill', ?2, 1, 1000, 100000000, 0, ?3)",
+        params![oid, rare, me],
+    )
+    .unwrap();
+    // per row i: a fill of the token by another payer, and one by the payer, newer blocks as i grows
+    let grow = |from: i64, to: i64| {
+        conn.execute(
+            "WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2 - 1), p(x) AS (VALUES (?4), (?5)) \
+             INSERT INTO order_events (order_id, block_seq, daa, ts, txid, tx_pos, kind, token_id, side, amount, price, closes, executor_id) \
+             SELECT ?3, 2 + i / 4, 2 + i / 4, 1700000000000 + i, randomblob(32), 0, 'fill', ?6, 1, 1000, 100000000, 0, x FROM n, p",
+            params![from, to, oid, me, other, tid],
+        )
+        .unwrap();
+    };
+    let rare_token = Hash32([0x6c; 32]);
+    let ctx = ctx();
+    let measure = || -> Vec<(&'static str, u64)> {
+        let first = fills_by_payer(&conn, &ctx, &mine, None, None, None, 50).unwrap();
+        assert_eq!(first.items.len(), 50);
+        let cursor: i64 = first.next_cursor.unwrap().parse().unwrap();
+        let (capped, n) = steps(&conn, || fills_by_payer(&conn, &ctx, &mine, Some(&rare_token), None, None, 50).unwrap());
+        assert!(capped.items.is_empty() && capped.next_cursor.is_some(), "the cap is reached before the rare fill");
+        vec![
+            ("payer page", steps(&conn, || fills_by_payer(&conn, &ctx, &mine, None, None, None, 50).unwrap()).1),
+            ("payer page from a cursor", steps(&conn, || fills_by_payer(&conn, &ctx, &mine, None, None, Some(cursor), 50).unwrap()).1),
+            ("payer page of a token behind the cap", n),
+        ]
+    };
+    let n = PAYER_SCAN_MAX as i64 + 5_000;
+    grow(0, n);
+    let few = measure();
+    grow(n, 2 * n);
+    let many = measure();
+    for ((name, f), (_, m)) in few.iter().zip(&many) {
+        flat(name, *f, *m);
+    }
+    indexed("payer scan", &plan(&conn, PAYER_SCAN, params![me, 51]), &[]);
+    indexed("payer scan from a cursor", &plan(&conn, PAYER_SCAN_FROM, params![me, 51, 9, 9]), &[]);
+}
+
 /// A block holding more of the owner's rows than one page reads (`HOLDINGS_SCAN_MAX`) is passed, not read
 /// again: following `next_cursor` reaches the owner's holding of the token after it, and the paging ends.
 #[test]

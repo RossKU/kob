@@ -57,7 +57,7 @@ H = heavy (rate-limit cost 5). `{token}`, `{covenant_id}`, `{base}` and `{quote}
 | `GET /v1/orders?maker=&token=&status=&limit=&cursor=` | Orders, newest first | `cursor=` | 1 |
 | `GET /v1/orders/{covenant_id}` | One order, with custody, strays and children | | 1 |
 | `GET /v1/orders/{covenant_id}/events?after=&limit=` | The order's lifecycle events, oldest first | `after=` | 1 |
-| `GET /v1/fills?token=&side=&limit=&before=` | Fill events, newest first | `before=` | 1 |
+| `GET /v1/fills?payer=&token=&side=&limit=&before=` | Fill events, newest first; `payer` (a key or P2PK address): only the fills that key funded, a wallet's direct takes or an executor's matches | `before=` | 1 |
 | `GET /v1/trades/{token}?limit=&before=` | KAS trades (fills grouped per transaction), newest first | `before=` | H |
 | `GET /v1/candles/{token}?interval=&from=&to=&limit=` | OHLCV candles, ascending; `interval` `1m`, `5m` (default), `1h`, `1d` | | H |
 | `GET /v1/stats?since=` | Activity totals of the store: orders placed, fills, traders, executors, what the executors earned (`executor_income`) and paid the miners (`miner_fees`), with the transactions not counted, the priority tips (`tips_paid`; `fees_paid` is its deprecated name), KAS locked (`since` in unix ms; all time without it) | | H |
@@ -145,11 +145,24 @@ curl -s "$API/v1/fills?token=$T&limit=1&before=3903160"    # the next page
 { "items": [ { "id": 3903160, "covenant_id": "6a159cfc...", "block_seq": 14487207, "daa": 615875564, "ts": 1793922436685,
                "txid": "4594e3d8...", "tx_pos": 8, "kind": "fill", "token": "c064d410...", "side": 1,
                "amount": "1939", "price": "257845044900630", "payout": "4999615421", "closes": false,
-               "detail": { "entry": "settle", "input": 1, "t": 0, "verified": true }, "confirmations": 26, "settled": false } ],
+               "detail": { "entry": "settle", "input": 1, "t": 0, "verified": true }, "confirmations": 26, "settled": false,
+               "payer": "3f1c9a0e..." } ],
   "next_cursor": "3903160" }
 ```
 
-`side` 1 means an ask (a sell order) was filled; `payout` is the KAS it paid the maker (`null` on a bid fill).
+`side` 1 means an ask (a sell order) was filled; `payout` is the KAS it paid the maker (`null` on a bid fill). `payer` is
+the public key that funded the fill's transaction (the executor of a match, the wallet of a direct take; `null` when the
+indexer did not record it).
+
+**A wallet's direct takes** (the fills it took itself, where it has no order of its own), newest first:
+
+```sh
+curl -s "$API/v1/fills?payer=<64-hex key or kaspatest: address>&limit=50"
+curl -s "$API/v1/fills?payer=<key>&token=$T&before=<next_cursor>"    # one token, the next page
+```
+
+The items have the same shape. With `payer` a page reads at most 10,000 of the key's fills; with `token` or `side` a page can
+then be short or empty and still carry a `next_cursor`: follow it until it is `null`.
 
 **A wallet's token holdings:**
 

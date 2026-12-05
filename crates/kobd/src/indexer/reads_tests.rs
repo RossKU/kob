@@ -726,3 +726,140 @@ fn an_order_view_reads_its_children_and_strays_by_index() {
     assert!(strays.contains("token_utxos_strays_live") && !strays.contains("TEMP B-TREE"), "{strays}");
     assert!(!conn.prepare("SELECT 1 FROM sqlite_master WHERE name = 'orders_parent'").unwrap().exists([]).unwrap(), "replaced");
 }
+
+/// A store with tokens 1 and 2, an order of each (token `n` is order `n`) and the scripts of the
+/// Schnorr keys `0xa1..` (id 1) and `0xb2..` (id 2).
+fn payer_store() -> Connection {
+    let conn = open_memory("testnet-10").unwrap();
+    for t in [1u8, 2] {
+        intern(&conn, &tok(t)).unwrap();
+        conn.execute(
+            "INSERT INTO orders (covenant_id, contract, template_id, family, side, maker_id, token_id, scale, in_book, genesis_state, genesis_block, genesis_daa, listed) \
+             VALUES (?1, 'KobAsk', (SELECT id FROM ids WHERE h = ?1), 1, 1, NULL, (SELECT id FROM ids WHERE h = ?1), 100, 1, x'00', 1, 1, 1)",
+            [tok(t)],
+        )
+        .unwrap();
+    }
+    for (id, k) in [(1i64, 0xa1u8), (2, 0xb2)] {
+        conn.execute("INSERT INTO scripts (id, spk) VALUES (?1, ?2)", params![id, payer_script(&[k; 32]).unwrap()]).unwrap();
+    }
+    conn
+}
+
+/// A fill of order `token` in block `seq`, funded by script `script`.
+fn payer_fill(conn: &Connection, token: u8, seq: i64, side: i64, script: Option<i64>) -> i64 {
+    conn.prepare_cached(
+        "INSERT INTO order_events (order_id, block_seq, daa, ts, txid, tx_pos, kind, token_id, side, amount, price, executor_id) \
+         VALUES ((SELECT id FROM orders WHERE covenant_id = ?1), ?2, ?2, ?2, randomblob(32), 0, 'fill', (SELECT id FROM ids WHERE h = ?1), ?3, 10, 250, ?4)",
+    )
+    .unwrap()
+    .execute(params![tok(token), seq, side, script])
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+/// Every page of a payer read, following the cursors.
+fn payer_pages(conn: &Connection, key: u8, token: Option<u8>, side: Option<i64>, limit: usize) -> (Vec<EventView>, usize) {
+    let (mut all, mut before, mut pages) = (vec![], None, 0);
+    let token = token.map(|t| Hash32(tok(t).try_into().unwrap()));
+    loop {
+        let p = fills_by_payer(conn, &ctx(), &payer_script(&[key; 32]).unwrap(), token.as_ref(), side, before, limit).unwrap();
+        pages += 1;
+        assert!(p.items.len() <= limit);
+        all.extend(p.items);
+        match p.next_cursor {
+            Some(c) => before = Some(c.parse().unwrap()),
+            None => return (all, pages),
+        }
+    }
+}
+
+/// A payer read lists exactly the fills that key funded, newest block first (ties by event id),
+/// with each filter, across every page, and each item names its payer. Other payers' fills, fills
+/// with no recorded payer, an unknown key and an unknown token give nothing.
+#[test]
+fn a_payer_read_lists_the_fills_that_key_funded() {
+    let conn = payer_store();
+    let mut rng = Rng(7);
+    let mut mine: Vec<(i64, i64, u8, i64)> = vec![]; // (block, id, token, side)
+    for i in 0..300i64 {
+        // blocks go up, with ties; every tenth row lands in an older block after newer ones
+        let seq = if i % 10 == 9 { 1 + rng.below(i as u64 / 4 + 1) as i64 } else { i / 3 + 1 };
+        let (token, side) = (rng.pick(&[1u8, 2]), rng.pick(&[1i64, 2]));
+        let script = rng.pick(&[Some(1i64), Some(2), None]);
+        let id = payer_fill(&conn, token, seq, side, script);
+        if script == Some(1) {
+            mine.push((seq, id, token, side));
+        }
+    }
+    // an event that is not a fill is never listed, whatever its payer column holds
+    conn.execute(
+        "INSERT INTO order_events (order_id, block_seq, daa, ts, txid, tx_pos, kind, token_id, side, executor_id) \
+         VALUES ((SELECT id FROM orders WHERE covenant_id = ?1), 500, 500, 500, randomblob(32), 0, 'create', (SELECT id FROM ids WHERE h = ?1), 1, 1)",
+        [tok(1)],
+    )
+    .unwrap();
+    mine.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    for (token, side) in [(None, None), (Some(1u8), None), (None, Some(2i64)), (Some(2), Some(1))] {
+        let want: Vec<i64> = mine
+            .iter()
+            .filter(|m| token.is_none_or(|t| m.2 == t) && side.is_none_or(|s| m.3 == s))
+            .map(|m| m.1)
+            .collect();
+        for limit in [1, 7, 500] {
+            let (got, _) = payer_pages(&conn, 0xa1, token, side, limit);
+            assert_eq!(got.iter().map(|e| e.id).collect::<Vec<_>>(), want, "token {token:?} side {side:?} limit {limit}");
+            assert!(got.iter().all(|e| e.kind == "fill" && e.payer.as_deref() == Some(&hex::encode(&[0xa1; 32])[..])));
+        }
+    }
+    let none = |key: &[u8], token: Option<&Hash32>| fills_by_payer(&conn, &ctx(), &payer_script(key).unwrap(), token, None, None, 50).unwrap();
+    let p = none(&[0xc3; 32], None);
+    assert!(p.items.is_empty() && p.next_cursor.is_none(), "a key the store never recorded");
+    let p = none(&[0xa1; 32], Some(&Hash32([9; 32])));
+    assert!(p.items.is_empty() && p.next_cursor.is_none(), "a token the store does not know");
+    // the ECDSA script of the same bytes is another payer
+    assert!(none(&[0x02; 33], None).items.is_empty());
+    // the plain fills read names the payer of each fill, and none where it is not recorded
+    let all = fills(&conn, &ctx(), None, None, None, 500).unwrap();
+    assert_eq!(all.items.len(), 300);
+    let payers: std::collections::BTreeSet<Option<String>> = all.items.iter().map(|e| e.payer.clone()).collect();
+    assert_eq!(payers, [None, Some(hex::encode(&[0xa1; 32])), Some(hex::encode(&[0xb2; 32]))].into_iter().collect());
+}
+
+/// The payer read is one range of `order_events_executor` in page order: no other payer's fill, no
+/// sort, and the cursor bounds the range. With a filter, a page reads at most `PAYER_SCAN_MAX` of
+/// the payer's fills: past that it is short and carries the cursor, and the next page goes on.
+#[test]
+fn a_payer_read_walks_one_index_range_and_stops_at_its_cap() {
+    let conn = payer_store();
+    for (sql, args) in [(PAYER_SCAN, vec![1i64, 51]), (PAYER_SCAN_FROM, vec![1, 51, 9, 9])] {
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(params_from_iter(args), |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(plan.iter().any(|l| l.contains("order_events_executor")), "{plan:?}");
+        assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "no sort: {plan:?}");
+        if sql == PAYER_SCAN_FROM {
+            assert!(plan.iter().any(|l| l.contains("block_seq<?")), "the cursor bounds the range: {plan:?}");
+        }
+    }
+    // the payer's one fill of token 2 is behind PAYER_SCAN_MAX + 5 newer fills of token 1
+    conn.execute_batch("BEGIN").unwrap();
+    let old = payer_fill(&conn, 2, 1, 1, Some(1));
+    for i in 0..PAYER_SCAN_MAX as i64 + 5 {
+        payer_fill(&conn, 1, 2 + i / 4, 1, Some(1));
+    }
+    conn.execute_batch("COMMIT").unwrap();
+    let script = payer_script(&[0xa1; 32]).unwrap();
+    let t2 = Hash32(tok(2).try_into().unwrap());
+    let first = fills_by_payer(&conn, &ctx(), &script, Some(&t2), None, None, 50).unwrap();
+    assert!(first.items.is_empty(), "the cap is reached first");
+    let cursor: i64 = first.next_cursor.expect("a short page carries the cursor").parse().unwrap();
+    let second = fills_by_payer(&conn, &ctx(), &script, Some(&t2), None, Some(cursor), 50).unwrap();
+    assert_eq!((second.items.iter().map(|e| e.id).collect::<Vec<_>>(), second.next_cursor), (vec![old], None));
+    let (all, pages) = payer_pages(&conn, 0xa1, None, None, 200);
+    assert_eq!((all.len(), pages), (PAYER_SCAN_MAX + 6, (PAYER_SCAN_MAX + 6).div_ceil(200)));
+}
