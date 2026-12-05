@@ -14,11 +14,11 @@ import { feeChoiceOf, normalizePolicy, createFeeService, type FeeEstimate } from
 // ---------------------------------------- config
 
 test('config.fees: an absent key is the defaults with dynamic ON; keys are independent', () => {
-  assert.deepEqual(feeSettingsOf(undefined), { dynamic: true, maxRate: 1000, maxFeeKas: 1 });
-  assert.deepEqual(feeSettingsOf({}), { dynamic: true, maxRate: 1000, maxFeeKas: 1 });
-  assert.deepEqual(feeSettingsOf({ dynamic: false }), { dynamic: false, maxRate: 1000, maxFeeKas: 1 });
+  assert.deepEqual(feeSettingsOf(undefined), { dynamic: true, maxRate: 10_000, maxFeeKas: 1 });
+  assert.deepEqual(feeSettingsOf({}), { dynamic: true, maxRate: 10_000, maxFeeKas: 1 });
+  assert.deepEqual(feeSettingsOf({ dynamic: false }), { dynamic: false, maxRate: 10_000, maxFeeKas: 1 });
   assert.deepEqual(feeSettingsOf({ maxRate: 400, maxFeeKas: 0.25 }), { dynamic: true, maxRate: 400, maxFeeKas: 0.25 });
-  assert.deepEqual(feeSettingsOf({ maxFeeKas: 0 }), { dynamic: true, maxRate: 1000, maxFeeKas: 0 });
+  assert.deepEqual(feeSettingsOf({ maxFeeKas: 0 }), { dynamic: true, maxRate: 10_000, maxFeeKas: 0 });
 });
 
 test('config.fees: an invalid value throws (a typo must not silently change what the soak pays)', () => {
@@ -122,7 +122,7 @@ test('bank: the real SDK generator pays feeRate x mass (feeRate is a number of s
 // ---------------------------------------- unplanned builders (consolidate, fan-out)
 
 const estimate: FeeEstimate = { priority: 300, normal: 150, low: 120 };
-const envOf = (est: FeeEstimate | null, settings = { dynamic: true, maxRate: 1000, maxFeeKas: 1 }) =>
+const envOf = (est: FeeEstimate | null, settings = { dynamic: true, maxRate: 10_000, maxFeeKas: 1 }) =>
   ({ fees: createFeeService(settings, { getFeeEstimate: async () => est }) }) as never;
 
 test('buildAtUrgency: LOW bucket rate in the request, the choice remembered for the record', async () => {

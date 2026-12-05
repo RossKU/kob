@@ -358,7 +358,7 @@ export function symbolOfUrl(url: string): string | null {
 
 export interface LoadedConfig extends SoakConfig {
   /**
-   * The fee policy settings with the defaults filled in (dynamic ON, maxRate 1000 sompi per gram,
+   * The fee policy settings with the defaults filled in (dynamic ON, maxRate 10,000 sompi per gram,
    * maxFeeKas 1).
    */
   feeSettings: FeeSettings;
