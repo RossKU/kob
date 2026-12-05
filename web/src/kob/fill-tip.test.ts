@@ -5,6 +5,7 @@ import { errors } from './plan-types';
 import { planOrder } from './plan';
 import { TIP_FEE_MARGIN_PCT, executorTip, measureMatchFee, tipForFee } from './fill-tip';
 import { KAS, TOK, makeEnv, marketKron } from '../testing/fixtures';
+import { normalizePolicy, withSignerCap } from './fee-policy';
 
 const empty = { asks: [], bids: [] };
 
@@ -66,5 +67,32 @@ describe('a 306 KAS buy of about 8.3 tokens', () => {
     expect(total).toBeGreaterThanOrEqual(2_150_000n);
     expect(total).toBeLessThan(2_160_000n);
     expect(tipForFee(fee, 270n, TOK) * amount / TOK).toBeGreaterThan(25n * total);
+  });
+});
+
+describe('the match fee is measured at the rate the policy picks, not at a placement lowered by a wallet cap', () => {
+  it('a resting sell for a wallet capped at 0.01 KAS: the match is measured at the NORMAL bucket rate, as for any wallet', () => {
+    const estimate = { priority: 2000, normal: 1500, low: 1000 };
+    const intent = { type: 'limit', side: 'sell', amount: 20n * TOK, price: 250_000_000n, minFill: 4n * TOK } as const;
+    const open = makeEnv({ book: empty, carrier: null });
+    const capped = { ...open, fees: { policy: withSignerCap(normalizePolicy({}), 1_000_000n), estimate } };
+    const full = { ...open, fees: { policy: normalizePolicy({}), estimate } };
+    const low = planOrder(capped, intent);
+    const high = planOrder(full, intent);
+    expect(BigInt(low.built!.fee.feeRate)).toBeLessThan(1500n);
+    expect(high.built!.fee.feeRate).toBe('1500');
+    const fee = measureMatchFee(capped, low)!;
+    expect(fee).toBe(measureMatchFee(full, high));
+    // and above the same match at the lowered placement rate
+    expect(fee).toBeGreaterThan(measureMatchFee({ ...open, fees: undefined } as never, { ...low }) ?? 0n);
+  });
+  it('without a fee context the placement rate is used', () => {
+    const intent = { type: 'limit', side: 'sell', amount: 20n * TOK, price: 250_000_000n, minFill: 4n * TOK } as const;
+    const at = (rate: bigint) => {
+      const env = makeEnv({ book: empty, feeRate: rate });
+      return measureMatchFee(env, planOrder(env, intent))!;
+    };
+    // the fee mass of the match is the same, so the fee is three times the floor's
+    expect(at(300n)).toBe(at(100n) * 3n);
   });
 });

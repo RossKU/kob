@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_FEE_POLICY, FeeOracle, RELAY_FEE_FLOOR, buildWithCap, capForTotal, describeFee, feeChoiceOf, normalizePolicy, parseFeeEstimate, pickRate,
+  CAP_REBUILDS, DEFAULT_FEE_POLICY, FeeOracle, RELAY_FEE_FLOOR, buildWithCap, capForTotal, describeFee, feeChoiceOf, normalizePolicy, parseFeeEstimate, pickRate,
   readFeeContext, rememberFeeChoice, scaledRefundTip, type FeeEstimate, type FeePolicy,
 } from './fee-policy';
 
@@ -176,6 +176,51 @@ describe('buildWithCap', () => {
     const { calls, build } = mk();
     buildWithCap(null, { fee: { feeRate: '9000' } }, build);
     expect(calls).toEqual(['9000']);
+  });
+
+  // A builder whose mass grows when the rate drops below a threshold, as when a change output that
+  // did not fit at the higher rate appears.
+  const growing = (base: bigint, extra: bigint, below: bigint) => {
+    const calls: bigint[] = [];
+    const build = (r: { fee?: { feeRate?: string | null } }) => {
+      const rate = BigInt(r.fee?.feeRate ?? '100');
+      calls.push(rate);
+      return { fee: { fee: (rate * (rate < below ? base + extra : base)).toString(), feeRate: rate.toString() } };
+    };
+    return { calls, build };
+  };
+  it('a change that appears at the lower rate: rebuilt again from the latest build, ending within the cap', () => {
+    // 8,000 grams at 1,850 = 0.148 KAS; below 1,500 a change adds 400 grams
+    const { calls, build } = growing(8_000n, 400n, 1_500n);
+    const cap = 10_000_000n;
+    const r = buildWithCap(policy({ maxFeeSompi: cap }), { fee: { feeRate: '1850' } }, build);
+    expect(BigInt(r.built.fee.fee)).toBeLessThanOrEqual(cap);
+    // 1850 -> 1250 (8,400 g: 10.5e6, above) -> 1190 (9.996e6, fits)
+    expect(calls).toEqual([1850n, 1250n, 1190n]);
+    expect(r.rate).toBe(1190n);
+    expect(r.request.fee).toEqual({ feeRate: '1190' });
+  });
+  it('at most CAP_REBUILDS rebuilds above the floor, then one at the floor when still above the cap', () => {
+    // the fee never falls below 3x the cap above the floor: a mass that grows as the rate falls
+    const calls: bigint[] = [];
+    const build = (r: { fee?: { feeRate?: string | null } }) => {
+      const rate = BigInt(r.fee?.feeRate ?? '100');
+      calls.push(rate);
+      return { fee: { fee: (rate > 100n ? 3_000_000n : 2_000_000n).toString(), feeRate: rate.toString() } };
+    };
+    const r = buildWithCap(policy({ maxFeeSompi: 1_000_000n }), { fee: { feeRate: '10000' } }, build);
+    expect(calls.length).toBe(1 + CAP_REBUILDS + 1);
+    expect(calls[calls.length - 1]).toBe(100n);
+    expect(r.rate).toBe(100n);
+    // above the cap, at the floor: the only case the over-cap note is for
+    const pick = pickRate(policy({ maxFeeSompi: 1_000_000n }), est(10_000, 10_000, 10_000), 'high');
+    expect(describeFee(policy({ maxFeeSompi: 1_000_000n }), pick, r.rate, BigInt(r.built.fee.fee))).toMatchObject({ overCap: true, cappedFrom: 10_000n });
+  });
+  it('the over-cap note is never set at a rate above the floor', () => {
+    const p = policy({ maxFeeSompi: 1_000_000n });
+    const pick = pickRate(p, est(900, 900, 900), 'high');
+    expect(describeFee(p, pick, 500n, 5_000_000n).overCap).toBe(false);
+    expect(describeFee(p, pick, 100n, 5_000_000n).overCap).toBe(true);
   });
 });
 

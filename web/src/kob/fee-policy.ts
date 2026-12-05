@@ -375,6 +375,47 @@ export function capForTotal(policy: FeePolicy, rate: bigint, fee: bigint): bigin
   return next < rate ? next : null;
 }
 
+/** The most rebuilds at a rate above the floor that `rebuildToCap` makes. */
+export const CAP_REBUILDS = 3;
+
+/**
+ * Applies the total-fee cap to `first`, built at `rate`, by rebuilding at lower rates.
+ *
+ * A lower rate can change the mass, for example when a change output that did not fit at the
+ * first rate appears. So the rate is lowered from the latest build each time:
+ * - While the fee is above the cap and the rate is above the floor, it rebuilds at
+ *   `capForTotal` of the latest build, `max(floor, floor_div(rate * maxFeeSompi, fee))`.
+ * - It stops when the fee fits, when the rate no longer falls, or after `CAP_REBUILDS` rebuilds.
+ * - A fee still above the cap at a rate above the floor is then built once at the floor, so a
+ *   transaction above the cap is always one at the floor.
+ * - A rebuild that throws keeps the previous build.
+ *
+ * Without a cap, or within it, `first` is returned as built.
+ */
+export function rebuildToCap<B>(policy: FeePolicy, rate: bigint, first: B, feeOf: (b: B) => bigint, rebuild: (rate: bigint) => B): { built: B; rate: bigint } {
+  const floor = floorOf(policy);
+  let built = first;
+  let at = rate;
+  for (let n = 0; n < CAP_REBUILDS; n++) {
+    const next = capForTotal(policy, at, feeOf(built));
+    if (next === null) break;
+    try {
+      built = rebuild(next);
+      at = next;
+    } catch {
+      return { built, rate: at };
+    }
+  }
+  if (policy.maxFeeSompi > 0n && feeOf(built) > policy.maxFeeSompi && at > floor) {
+    try {
+      return { built: rebuild(floor), rate: floor };
+    } catch {
+      /* keep the latest build */
+    }
+  }
+  return { built, rate: at };
+}
+
 /**
  * What happened to one transaction's fee, for the disclosure: the pick, the final rate and the cap.
  */
@@ -423,7 +464,7 @@ export function describeFee(policy: FeePolicy, pick: RatePick, rate: bigint, fee
     ...(pick.bucketFeerate !== undefined ? { bucketFeerate: pick.bucketFeerate } : {}),
     ...(pick.estimatedSeconds !== undefined ? { estimatedSeconds: pick.estimatedSeconds } : {}),
     ...(rate < pick.rate ? { cappedFrom: pick.rate } : {}),
-    overCap: maxFee > 0n && fee > maxFee,
+    overCap: maxFee > 0n && fee > maxFee && rate <= floorOf(policy),
     maxFeeSompi: maxFee,
     ...(policy.signerCap ? { signerCap: true } : {}),
     floor: floorOf(policy),
@@ -465,14 +506,12 @@ export function buildWithCap<Req extends FeeRequestLike, B extends BuiltFeeLike>
   const rate = asked !== undefined && asked !== null && /^\d+$/.test(asked) ? BigInt(asked) : floor;
   const built = build(request);
   if (!policy) return { built, request, rate };
-  const next = capForTotal(policy, rate, BigInt(built.fee.fee));
-  if (next === null) return { built, request, rate };
-  const again = { ...request, fee: { ...(request.fee ?? {}), feeRate: next.toString() } } as Req;
-  try {
-    return { built: build(again), request: again, rate: next };
-  } catch {
-    return { built, request, rate };
-  }
+  const at = (r: bigint): Req => ({ ...request, fee: { ...(request.fee ?? {}), feeRate: r.toString() } }) as Req;
+  const out = rebuildToCap(policy, rate, { built, request }, (x) => BigInt(x.built.fee.fee), (r) => {
+    const again = at(r);
+    return { built: build(again), request: again };
+  });
+  return { built: out.built.built, request: out.built.request, rate: out.rate };
 }
 
 // --- What the planners carry ---

@@ -13,6 +13,7 @@ import { baseKind } from './order-facts';
 import { makeAsk, makeBid, str } from './orders/common';
 import { custodyState, keyState } from './token-state';
 import { ceilDiv } from './units';
+import { feeChoiceOf, pickRate } from './fee-policy';
 
 /** The tip pays this percentage of the measured match fee. */
 export const TIP_FEE_MARGIN_PCT = 125n;
@@ -20,8 +21,20 @@ export const TIP_FEE_MARGIN_PCT = 125n;
 const DUMMY = (n: number): string => n.toString(16).padStart(2, '0').repeat(32);
 
 /**
- * The network fee in sompi of one match of the planned order at its minimum fill, built now at the
- * plan's fee rate. The order is `plan.states[0]`, a plain KobAsk or KobBid of a KAS market.
+ * The fee rate an executor's match is measured at, as a decimal string: the rate the fee policy
+ * picks from the estimate for the placement's urgency, before any total cap (the wallet's own
+ * limit lowers only the placement). Without a fee context or a remembered choice it is the
+ * placement's own rate.
+ */
+function matchRate(env: Pick<PlanEnv, 'fees'>, built: NonNullable<OrderPlan['built']>): string | undefined {
+  const choice = feeChoiceOf(built);
+  if (env.fees && choice) return pickRate(env.fees.policy, env.fees.estimate, choice.urgency).rate.toString();
+  return built.fee.feeRate || undefined;
+}
+
+/**
+ * The network fee in sompi of one match of the planned order at its minimum fill, built now at
+ * `matchRate`. The order is `plan.states[0]`, a plain KobAsk or KobBid of a KAS market.
  *
  * When the match does not build, it measures a one-order fill instead. It returns null when
  * neither builds.
@@ -51,7 +64,8 @@ export function measureMatchFee(env: PlanEnv, plan: OrderPlan): bigint | null {
     ? { transactionId: tx, index: rec.custody.output, amount: rec.custody.value, blockDaaScore: str(daa), covenantId: env.token.covenantId, state: rec.custody.state }
     : null;
   const ownLeg = k === 'KobAsk' ? { kind: 'ask', order: own, custody: ownCustody, amount: str(n), t: null } : { kind: 'bid', order: own, amount: str(n), t: null };
-  const fee = built.fee.feeRate ? { feeRate: built.fee.feeRate, ...(built.fee.feeMode ? { feeMode: built.fee.feeMode } : {}) } : undefined;
+  const rate = matchRate(env, built);
+  const fee = rate ? { feeRate: rate, ...(built.fee.feeMode ? { feeMode: built.fee.feeMode } : {}) } : undefined;
   const funding: KeyUtxo[] = [{ transactionId: DUMMY(0xf1), index: 0, amount: str(1_000_000n * 100_000_000n), blockDaaScore: str(daa), covenantId: null, pubkey: env.maker }];
   const base = { action: 'batch', lockTime: at, updates: [], receivers: [], payments: [], funding, change: env.maker, records: [], takerTokenCarrier: str(env.carrier ?? 100_000_000n), ...(fee ? { fee } : {}) };
   const feeOf = (r: unknown): bigint | null => {

@@ -17,7 +17,7 @@
 // `BuiltTx`, so `kob.finalize` and `kob.validate` handle each unchanged. wallet/create.ts signs
 // both under one confirmation and sends the preparation first.
 import { schnorr } from '@noble/curves/secp256k1.js';
-import { atFloor, capForTotal, describeFee, rememberFeeChoice, withUrgency, type FeeContext, type RatePick } from './fee-policy';
+import { atFloor, describeFee, rebuildToCap, rememberFeeChoice, withUrgency, type FeeContext, type RatePick } from './fee-policy';
 import type { PlanIssue } from './plan-types';
 import { normalizeTicker } from './registry';
 import { hasBadChar } from './display';
@@ -893,17 +893,16 @@ function planIssueAt(kob: KobWasm, form: IssueForm, opts: PlanIssueOptions): Iss
     try {
       let r = issueRaw(kob, spec);
       const total = (x: IssueResult) => BigInt(x.prep.fee.fee) + BigInt(x.built.fee.fee);
-      // The total fee cap (both transactions). A fee above it is rebuilt once at a lower rate
-      // (fee-policy.ts).
-      const next = opts.fees ? capForTotal(opts.fees.policy, feeRate, total(r)) : null;
-      if (next !== null) {
-        try {
-          const lowered = { ...spec, feeRate: next.toString() };
-          r = issueRaw(kob, lowered);
-          spec = lowered;
-        } catch {
-          /* keep the first build */
-        }
+      // The total fee cap (both transactions). A fee above it is rebuilt at lower rates
+      // (fee-policy.ts `rebuildToCap`).
+      if (opts.fees) {
+        const first = spec;
+        const out = rebuildToCap(opts.fees.policy, feeRate, { r, spec }, (x) => total(x.r), (rate) => {
+          const lowered = { ...first, feeRate: rate.toString() };
+          return { r: issueRaw(kob, lowered), spec: lowered };
+        });
+        r = out.built.r;
+        spec = out.built.spec;
       }
       if (opts.fees && opts.feePick) {
         const rate = BigInt(spec.feeRate ?? feeRate);
