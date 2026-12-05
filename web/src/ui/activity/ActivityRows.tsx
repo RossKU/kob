@@ -153,6 +153,7 @@ export const ActivityRowView = memo(function ActivityRowView(props: RowProps) {
     'data-side': r.side ?? '',
     'data-txid': r.txid,
     'data-market': marketKeyOf(r.market),
+    'data-mine': props.mine ? '1' : '0',
     'aria-label': label,
     title: `${kindText} · ${t('activity.openTx', { explorer: props.fmt.explorerHost })}`,
   };

@@ -6,8 +6,10 @@
 // The node never holds the list back. `loadOrders` answers once the indexer and the record store
 // have. It uses the node's clock only if that came within CLOCK_WAIT_MS, and the record verdicts
 // this session already has. The other records are looked up after it, each bounded by
-// RESOLVE_TIMEOUT_MS, and the list is handed over again with them (`onUpdate`). A verdict that the
-// order is gone is kept for the session. A live one is kept for LIVE_CACHE_MS.
+// RESOLVE_TIMEOUT_MS (RETIRED_RESOLVE_TIMEOUT_MS for a retired template), and the list is handed
+// over again with them (`onUpdate`). A verdict that the order is gone is kept for the session. A
+// live one is kept for LIVE_CACHE_MS. A finished search that found nothing of a record under a
+// retired template is also kept in browser storage, so that record is searched once.
 import { OWN_LIST_PAGES, readClock } from '../../app/env';
 import type { Services } from '../../app/services';
 import type { IndexerApi } from '../../data/indexer';
@@ -17,7 +19,7 @@ import type { OrderSnapshot } from '../../kob/cancel';
 import { snapshotFromRecord } from '../../kob/cancel';
 import type { Clock } from '../../kob/plan-types';
 import { groupPositions, type Position } from '../../kob/positions';
-import { recordFromView, refreshFromResolved, refreshFromView, resolveRecord, type PlacementRecord, type RecordStore, type ResolvedRecord } from '../../kob/records';
+import { recordCodec, recordFromView, refreshFromResolved, refreshFromView, resolveRecord, type PlacementRecord, type RecordStore, type ResolvedRecord, type StorageLike } from '../../kob/records';
 import type { Hex } from '../../kob/types';
 import { toError } from '../kit/hooks';
 import { buildEntries, recordsToResolve, type OrderEntry } from './orders-model';
@@ -69,6 +71,14 @@ export const spkToAddressFor = (s: Pick<Services, 'sdk' | 'config'>) => (spk: st
  */
 export const RESOLVE_TIMEOUT_MS = 5_000;
 /**
+ * The same for a record under a retired template of the cancel-only table. Its search is bounded as
+ * any other: one node request for its placed and last proven states, then at most 2,000 candidate
+ * continuations in requests of 100, 21 requests when nothing is found (3 more for the custodies of
+ * a live order). That takes longer than RESOLVE_TIMEOUT_MS over a slow node, and only a finished
+ * search gives the verdict that is kept (`NotFoundVerdicts`).
+ */
+export const RETIRED_RESOLVE_TIMEOUT_MS = 60_000;
+/**
  * How long the list waits for the node's clock before it shows without it. The clock follows with
  * the record verdicts.
  */
@@ -88,13 +98,22 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
     );
   });
 
+/** How long the node lookup of one record may take (RESOLVE_TIMEOUT_MS or RETIRED_RESOLVE_TIMEOUT_MS). */
+export function resolveTimeoutOf(kob: Services['kob'], r: PlacementRecord): number {
+  try {
+    return recordCodec(kob, r)?.retired ? RETIRED_RESOLVE_TIMEOUT_MS : RESOLVE_TIMEOUT_MS;
+  } catch {
+    return RESOLVE_TIMEOUT_MS;
+  }
+}
+
 /**
  * Resolves records on the node, 4 at a time and each within RESOLVE_TIMEOUT_MS. A failed or
  * timed-out lookup yields `null` for that record.
  */
 export async function resolveRecords(s: Pick<Services, 'kob' | 'node' | 'sdk' | 'config'>, records: readonly PlacementRecord[], spkToAddress?: (spk: string) => string): Promise<Map<Hex, ResolvedRecord | null>> {
   const spk = spkToAddress ?? spkToAddressFor(s);
-  const results = await pool(records, 4, (r) => within(resolveRecord(s.kob, s.node, r, spk), RESOLVE_TIMEOUT_MS));
+  const results = await pool(records, 4, (r) => within(resolveRecord(s.kob, s.node, r, spk), resolveTimeoutOf(s.kob, r)));
   return new Map(records.map((r, i) => [r.covenantId, results[i]]));
 }
 
@@ -132,7 +151,64 @@ export interface LoadOrdersOptions {
    * Script public key to address, for tests. The default is the SDK's, for the configured network.
    */
   spkToAddress?: (spk: string) => string;
+  /**
+   * Where the kept verdicts of retired records live (`NotFoundVerdicts`). The default is this
+   * browser's localStorage. Null keeps none.
+   */
+  verdictStorage?: StorageLike | null;
 }
+
+/**
+ * Finished node searches that found nothing of a record under a retired template of the cancel-only
+ * table, kept in browser storage so that each such record is searched once and not on every load.
+ *
+ * One entry per order under `kob.notfound.v1:<network>:<covenant id>` holds the record's placed
+ * state and last proven state it was searched from. It applies only while the record still has
+ * both. A record that changed drops it, and is searched again. Every storage access is guarded, and
+ * without storage nothing is kept.
+ */
+export class NotFoundVerdicts {
+  constructor(private storage: StorageLike | null, private network: string) {}
+  keyOf(covenantId: Hex): string {
+    return `kob.notfound.v1:${this.network}:${covenantId}`;
+  }
+  /** The kept verdict of this record, or null. A verdict of another state of the record is dropped. */
+  get(r: PlacementRecord): ResolvedRecord | null {
+    if (!this.storage) return null;
+    const key = this.keyOf(r.covenantId);
+    try {
+      const raw = this.storage.getItem(key);
+      if (raw === null) return null;
+      const v: unknown = JSON.parse(raw);
+      const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+      if (o.state !== r.state || o.last !== (r.last?.state ?? null) || typeof o.retired !== 'string' || !/^[0-9a-f]{64}$/.test(o.retired)) {
+        this.storage.removeItem(key);
+        return null;
+      }
+      const checked = typeof o.checked === 'number' && Number.isInteger(o.checked) && o.checked >= 0 ? o.checked : 0;
+      return { status: 'unknown', covenantId: r.covenantId, order: null, custody: null, strays: [], stateChanged: false, checked, retired: o.retired };
+    } catch {
+      return null;
+    }
+  }
+  /** Keeps a finished search's verdict when it found nothing of a retired record. Anything else is not kept. */
+  put(r: PlacementRecord, res: ResolvedRecord): void {
+    if (!this.storage || res.status !== 'unknown' || !res.retired || res.covenantId !== r.covenantId) return;
+    try {
+      this.storage.setItem(this.keyOf(r.covenantId), JSON.stringify({ state: r.state, last: r.last?.state ?? null, retired: res.retired, checked: res.checked }));
+    } catch {
+      /* Quota or blocked storage: the verdict is kept for the session only. */
+    }
+  }
+}
+
+const browserStorage = (): StorageLike | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Pages of the unfiltered order history, newest first, loaded next to every live order. It is
@@ -264,10 +340,11 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
   const unknown = recordsToResolve(views, stored);
   const at = Date.now();
   const verdicts = verdictsOf(s.node);
+  const kept = new NotFoundVerdicts(o.verdictStorage === undefined ? browserStorage() : o.verdictStorage, s.config.network);
   const known = new Map<Hex, ResolvedRecord>();
   const pending: PlacementRecord[] = [];
   for (const r of unknown) {
-    const v = cachedVerdict(verdicts, r, at);
+    const v = cachedVerdict(verdicts, r, at) ?? kept.get(r);
     if (v) known.set(r.covenantId, v);
     else pending.push(r);
   }
@@ -301,6 +378,7 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
       }
       resolved.set(r.covenantId, res);
       verdicts.set(verdictKey(r), { res, at: now });
+      kept.put(r, res);
     }
     return { resolved, failures };
   };

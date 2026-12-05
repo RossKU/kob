@@ -9,7 +9,7 @@
 // - In node, for vitest, the mock server and the e2e harness, `loadKobNode()` from `./wasm.node`
 //   uses web/wasm/node.
 import type {
-  ActionRequest, AnyState, BuiltTx, DayOrder, FinalizeOptions, Hex, InputSignature, MassReport, Payload, PayloadRecord,
+  ActionRequest, AnyState, BuiltTx, DayOrder, DecodedStateLayout, StateLayout, FinalizeOptions, Hex, InputSignature, MassReport, Payload, PayloadRecord,
   RecoveredAmend, RecoveredOrder, RetiredTemplateInfo, SignedTx, SigPlan, TemplateInfo, TemplateName, Tips, TokenProgram, TokenState,
   Touch, TxJson, PairEvidence, PairTokensInfo, PairTriggerRule, OrderState, PrevOutput, ProofTx,
 } from './types';
@@ -29,6 +29,8 @@ export interface RawKobWasm {
   masses(tx: string): string;
   encodeState(state: string): string;
   decodeState(kind: string, hex: string): string;
+  decodeStateLayout(kind: string, hex: string): string;
+  encodeStateLayout(state: string, layout: string): string;
   redeemScript(state: string): string;
   scriptPublicKey(state: string): string;
   retiredTemplates(): string;
@@ -171,6 +173,10 @@ export interface KobWasm {
   masses(tx: TxJson): MassReport;
   encodeState(state: AnyState): Hex;
   decodeState(kind: TemplateName, hex: Hex): AnyState;
+  /** Decodes a state span of either layout of a delivering kind, with the layout its length selects. */
+  decodeStateLayout(kind: TemplateName, hex: Hex): DecodedStateLayout;
+  /** Encodes a state in an explicit layout. Throws when the state has no span in that layout. */
+  encodeStateLayout(state: AnyState, layout: StateLayout): Hex;
   redeemScript(state: AnyState): Hex;
   /** P2SH script public key in kaspa string form (`version(u16 BE hex) + script hex`). */
   scriptPublicKey(state: AnyState): string;
@@ -480,6 +486,8 @@ export function createKob(raw: RawKobWasm): KobWasm {
     masses: (t) => wrap('masses', () => j(raw.masses(JSON.stringify(t)))),
     encodeState: (st) => wrap('encodeState', () => raw.encodeState(JSON.stringify(st))),
     decodeState: (k, h) => wrap('decodeState', () => j(raw.decodeState(k, h))),
+    decodeStateLayout: (k, h) => wrap('decodeStateLayout', () => j(raw.decodeStateLayout(k, h))),
+    encodeStateLayout: (st, l) => wrap('encodeStateLayout', () => raw.encodeStateLayout(JSON.stringify(st), l)),
     redeemScript: (st) => wrap('redeemScript', () => raw.redeemScript(JSON.stringify(st))),
     scriptPublicKey: (st) => wrap('scriptPublicKey', () => raw.scriptPublicKey(JSON.stringify(st))),
     retiredTemplates: () => wrap('retiredTemplates', () => j(raw.retiredTemplates())),

@@ -198,6 +198,34 @@ impl OrderScript {
         }
     }
 
+    /// Decode a state span of an order under this template (canonical encodings only).
+    ///
+    /// A pinned template's span is canonical in today's layout ([`decode_state`]). A retired
+    /// template's span is canonical in the layout its length selects: the template's own layout
+    /// (the legacy span of a template retired before the delivery block) or today's layout of the
+    /// same state. Its script is always derived in the template's own layout
+    /// ([`OrderScript::spk`]).
+    pub fn decode_state(self, span: &[u8]) -> Result<AnyState, String> {
+        match self {
+            OrderScript::Pinned(t) => decode_state(t, span),
+            OrderScript::Retired(r) => {
+                let (s, layout) = AnyState::decode_layout(r.kind, span).map_err(|e| e.to_string())?;
+                if s.try_encode_layout(layout).map_err(|e| e.to_string())? != span {
+                    return Err("state is not canonical for its template".into());
+                }
+                Ok(s)
+            }
+        }
+    }
+
+    /// The state span of a state of [`OrderScript::kind`] under this template, in its own layout.
+    pub fn encode_state(self, s: &AnyState) -> Result<Vec<u8>, String> {
+        match self {
+            OrderScript::Pinned(t) => encode_state(t, s),
+            OrderScript::Retired(r) => r.encode_state(s).map_err(|e| e.to_string()),
+        }
+    }
+
     /// How a report names it: `pinned`, or `retired (cancel only): KobBid b995661f`.
     pub fn describe(self) -> String {
         match self {

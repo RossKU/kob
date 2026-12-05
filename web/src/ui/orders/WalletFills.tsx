@@ -20,6 +20,9 @@ import { fillHistory, type FillRow } from './fills-model';
 import { PortfolioPager, pageOf } from './portfolio-paging';
 import type { OrderRowModel } from './orders-model';
 import { amountCell, priceDpOf, tokenUnit, type AmountText, type UnitText } from './cells';
+import type { TakeEntry } from '../../kob/takes';
+import { takePrice } from './take-history';
+import { TakeFillRow, takeMarketText } from './TakeRows';
 
 export const FILL_SORT_KEYS = ['time', 'market', 'side', 'price', 'amount', 'value', 'tx'] as const;
 export type FillSortKey = (typeof FILL_SORT_KEYS)[number];
@@ -61,6 +64,9 @@ interface WalletFill {
   token: TokenInfo | undefined;
 }
 
+/** A line of the table: a fill of one of the wallet's orders, or one of its own direct fills. */
+type Line = { kind: 'fill'; w: WalletFill } | { kind: 'take'; take: TakeEntry; token: TokenInfo | undefined };
+
 interface Facts {
   unit: UnitText;
   market: string;
@@ -77,7 +83,9 @@ interface Facts {
  * The Portfolio page's Fills tab. It shows every fill of the wallet's orders, newest first, one row
  * each with market, side, price, amount, value, time and the transaction, in the shared table
  * (kit/DataTable.tsx). It is read when the tab opens, from the events of each order that filled.
- * These are the same requests as the CSV export of every fill.
+ * These are the same requests as the CSV export of every fill. The wallet's own direct fills from
+ * the book (`takes`, kob/takes.ts) are lines too: the indexer lists their trades under the resting
+ * orders' makers, not the wallet's orders.
  */
 export function WalletFills(props: {
   rows: readonly OrderRowModel[];
@@ -92,6 +100,8 @@ export function WalletFills(props: {
   size: number;
   page: number;
   onPage: (page: number) => void;
+  /** The wallet's filled direct fills of the markets shown, newest first. */
+  takes?: readonly TakeEntry[];
 }) {
   const txUrl = useTxUrl();
   // The USD display shows the price and the value of a fill in dollars. The amount of tokens is
@@ -131,6 +141,25 @@ export function WalletFills(props: {
    * What a column compares. Amounts are compared as tokens, because the tokens have their own
    * decimals. The KAS value is compared as sompi and the time as milliseconds.
    */
+  const takeValue = (e: TakeEntry, token: TokenInfo | undefined, key: FillSortKey): SortValue => {
+    switch (key) {
+      case 'time':
+        return e.atUnix !== null ? Number(e.atUnix) * 1000 : null;
+      case 'market':
+        return takeMarketText(e, token);
+      case 'side':
+        return t(`common.side.${e.side}`);
+      case 'price':
+        return takePrice(e);
+      case 'amount':
+        return scaledUnits(BigInt(e.amount), token?.decimals ?? RAW_TOKEN_DECIMALS);
+      case 'value':
+        return BigInt(e.kas);
+      case 'tx':
+        return e.txid;
+    }
+  };
+  const lineValue = (l: Line, key: FillSortKey): SortValue => (l.kind === 'take' ? takeValue(l.take, l.token, key) : valueOf(l.w, key));
   const valueOf = (w: WalletFill, key: FillSortKey): SortValue => {
     const { fill, row, token } = w;
     switch (key) {
@@ -151,13 +180,22 @@ export function WalletFills(props: {
     }
   };
   // What is read now, else what the last visit read for this very list.
-  const read = data.data ?? fillsSeen.get(key);
-  const all = read ? sortBy(read, props.sort, valueOf) : read;
+  const read = data.data ?? fillsSeen.get(key) ?? (props.loadEvents ? undefined : []);
+  const takeLines: Line[] = (props.takes ?? []).map((take) => ({ kind: 'take', take, token: props.tokenOf(take.token, BigInt(take.scale)) }));
+  // Newest first: the fills and the takes by time, before any sort of the viewer.
+  const ms = (l: Line): number => (l.kind === 'take' ? (l.take.atUnix !== null ? Number(l.take.atUnix) * 1000 : 0) : l.w.fill.atMs);
+  const merged: Line[] | undefined = read ? [...read.map((w): Line => ({ kind: 'fill', w })), ...takeLines].sort((a, b) => ms(b) - ms(a)) : undefined;
+  const all = merged ? sortBy(merged, props.sort, lineValue) : merged;
   const { rows: list, window: win } = pageOf(all ?? [], props.size, props.page);
+  const fillsOnly = (all ?? []).flatMap((l) => (l.kind === 'fill' ? [l.w] : []));
+  const takesOnly = (all ?? []).flatMap((l) => (l.kind === 'take' ? [l] : []));
   // The price column has one number of decimals, the finest of the whole list, so a page turned
   // keeps it. The KAS value column has one too, at most 4. The exact figures are the titles.
-  const priceDp = priceDpOf((all ?? []).filter((w) => !w.row.pair).map((w) => ({ price: w.fill.price, decimals: w.token?.decimals ?? RAW_TOKEN_DECIMALS, scale: w.row.scale })));
-  const kasDp = Math.min(KAS_FRACTION_MAX, columnFraction((all ?? []).map((w) => (!w.row.pair && w.fill.price !== null ? quoteOf(w.fill.amount, w.fill.price, w.row.scale, 'down') : null)), 8));
+  const priceDp = priceDpOf([
+    ...fillsOnly.filter((w) => !w.row.pair).map((w) => ({ price: w.fill.price, decimals: w.token?.decimals ?? RAW_TOKEN_DECIMALS, scale: w.row.scale })),
+    ...takesOnly.map((l) => ({ price: takePrice(l.take), decimals: l.token?.decimals ?? RAW_TOKEN_DECIMALS, scale: BigInt(l.take.scale) })),
+  ]);
+  const kasDp = Math.min(KAS_FRACTION_MAX, columnFraction([...fillsOnly.map((w) => (!w.row.pair && w.fill.price !== null ? quoteOf(w.fill.amount, w.fill.price, w.row.scale, 'down') : null)), ...takesOnly.map((l) => BigInt(l.take.kas))], 8));
   const cols = fillColumns(!!fiat);
   const ownCol = cols.find((c) => c.key === 'time') as DtColumn<FillSortKey>;
   const pager = all ? <PortfolioPager id="wallet-fills" window={win} total={all.length} onPage={props.onPage} /> : null;
@@ -178,7 +216,7 @@ export function WalletFills(props: {
     return { unit, market: marketOf(w), marketHref, valueKas, unix, time, amount, identity, key: `${fill.txid}-${row.id}-${fill.atMs}` };
   };
 
-  if (!props.loadEvents) return <p class="muted" data-testid="wallet-fills-off">{t('orders.fills.noIndexer')}</p>;
+  if (!props.loadEvents && takeLines.length === 0) return <p class="muted" data-testid="wallet-fills-off">{t('orders.fills.noIndexer')}</p>;
   return (
     <div class="stack-sm" data-testid="wallet-fills">
       {data.loading && !all ? <Loading /> : null}
@@ -186,9 +224,10 @@ export function WalletFills(props: {
       {all ? (
         <DataTable id="wallet-fills" grid="fills" label={t('orders.fills.title')} cols={cols} sort={props.sort} own={ownCol} onSort={props.onSort} sortable={all.length > 1} body={{ class: 'ml-in' }} data-testid="wallet-fills-table">
           {list.length === 0 ? <EmptyState icon="list" compact data-testid="wallet-fills-empty">{t('orders.fills.none')}</EmptyState> : null}
-          {list.map((item) => {
-            const f = factsOf(item);
-            return <FillRowView key={f.key} item={item} f={f} txUrl={txUrl} fiat={!!fiat} priceDp={priceDp} kasDp={kasDp} />;
+          {list.map((line) => {
+            if (line.kind === 'take') return <TakeFillRow key={`take-${line.take.txid}`} take={line.take} token={line.token} iconOf={props.iconOf} priceDp={priceDp} kasDp={kasDp} fiat={!!fiat} />;
+            const f = factsOf(line.w);
+            return <FillRowView key={f.key} item={line.w} f={f} txUrl={txUrl} fiat={!!fiat} priceDp={priceDp} kasDp={kasDp} />;
           })}
         </DataTable>
       ) : null}

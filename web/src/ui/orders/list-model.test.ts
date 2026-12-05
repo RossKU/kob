@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { groupPositions } from '../../kob/positions';
 import { loadKobNode } from '../../kob/wasm.node';
 import { orderViewOf, placeGolden } from '../../testing/chain-fixtures';
-import { buildListItems, cancellableIds, filterItems, itemIsActive, tabCounts } from './list-model';
+import { buildListItems, cancellableIds, filterItems, itemIsActive, itemMemberIds, tabCounts } from './list-model';
 import { buildEntries, describeEntry } from './orders-model';
 
 const kob = loadKobNode();
@@ -30,7 +30,7 @@ describe('list items', () => {
   });
 
   it('every entry appears exactly once', () => {
-    const ids = items.flatMap((i) => (i.type === 'single' ? [i.id] : i.memberIds));
+    const ids = items.flatMap((i) => itemMemberIds(i));
     expect(ids.sort()).toEqual(entries.map((e) => e.id).sort());
   });
 

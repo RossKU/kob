@@ -64,7 +64,8 @@ import { custodyState, extensionOfState, familyOfProgram } from './token-state';
 import { recoverSweeps } from './sweep';
 import { quoteOf } from './units';
 import { boughtOf } from './bought';
-import type { Hex, OrderKind, OrderState, OrderUtxo, RetiredTemplateInfo, SigPlan, TokenProgram, TokenState, TokenUtxo, TxJson, U64 } from './types';
+import { isTakeEntry, type TakeEntry } from './takes';
+import type { Hex, OrderKind, OrderState, OrderUtxo, RetiredTemplateInfo, SigPlan, StateLayout, TokenProgram, TokenState, TokenUtxo, TxJson, U64 } from './types';
 import type { KobWasm } from './wasm';
 
 
@@ -388,8 +389,12 @@ export interface IndexerRecovery {
   network: string;
   orders: { template_hash: Hex; state: Hex; covenant_id: Hex; extension_commitment?: Hex }[];
 }
-/** The records an import accepted and the entries it rejected, by index with the reason. */
-export interface ImportResult { records: PlacementRecord[]; rejected: { index: number; reason: string }[] }
+/**
+ * The records an import accepted and the entries it rejected, by index with the reason. A KOB
+ * backup also gives the direct fill attempts it carries (`takes`) and how many of its entries
+ * were malformed (`takesRejected`).
+ */
+export interface ImportResult { records: PlacementRecord[]; rejected: { index: number; reason: string }[]; takes?: TakeEntry[]; takesRejected?: number }
 /** The maker and network an import must match. */
 export interface ImportOpts { maker: Hex; network: string }
 
@@ -473,7 +478,10 @@ export function importIndexerRecovery(json: unknown, kob: KobWasm, opts: ImportO
 
 // ------------------------------------------------------------------------------------- full backup
 
-/** A KOB backup file: records and the txs that placed them. */
+/**
+ * A KOB backup file: records and the txs that placed them. `takes` is optional and stays in
+ * version 1: a file without it imports as before, and an importer that does not know it ignores it.
+ */
 export interface KobBackup {
   format: 'kob-backup';
   version: 1;
@@ -482,14 +490,19 @@ export interface KobBackup {
   records: PlacementRecord[];
   /** Placing txs by tx id, as safe JSON, so every record can be re-derived on import. */
   txs: Record<Hex, TxJson>;
+  /** The wallet's direct fill attempts from the book (kob/takes.ts), newest first. */
+  takes?: TakeEntry[];
 }
 
-/** Builds a backup of the records of one network, with the placing txs they name. */
-export function exportBackup(records: PlacementRecord[], txs: Record<Hex, TxJson>, network: string, now: Date | number = new Date()): KobBackup {
+/**
+ * Builds a backup of the records of one network, with the placing txs they name and the wallet's
+ * direct fill attempts of that network, when there are any.
+ */
+export function exportBackup(records: PlacementRecord[], txs: Record<Hex, TxJson>, network: string, now: Date | number = new Date(), takes: readonly TakeEntry[] = []): KobBackup {
   const rs = records.filter((r) => r.network === network);
   const kept: Record<Hex, TxJson> = {};
   for (const r of rs) if (r.txid && txs[r.txid]) kept[r.txid] = txs[r.txid];
-  return { format: 'kob-backup', version: 1, network, exportedAt: new Date(now).toISOString(), records: rs, txs: kept };
+  return { format: 'kob-backup', version: 1, network, exportedAt: new Date(now).toISOString(), records: rs, txs: kept, ...(takes.length ? { takes: [...takes] } : {}) };
 }
 
 /**
@@ -504,6 +517,12 @@ export function importBackup(json: unknown, kob: KobWasm, opts: { network: strin
   if (json.network !== opts.network) return { records: [], rejected: [{ index: -1, reason: `backup is for network ${String(json.network)}, not ${opts.network}` }] };
   const txs = json.txs as Record<string, TxJson>;
   const res: ImportResult = { records: [], rejected: [] };
+  // The direct fill attempts: well-formed entries are kept (they only describe, and never spend);
+  // a malformed one is counted and left out. The file's network is the one checked above.
+  if (Array.isArray(json.takes)) {
+    res.takes = json.takes.filter(isTakeEntry);
+    res.takesRejected = json.takes.length - res.takes.length;
+  }
   json.records.forEach((raw: unknown, index: number) => {
     const reject = (reason: string) => void res.rejected.push({ index, reason });
     if (!isPlacementRecord(raw)) return reject('malformed record');
@@ -657,8 +676,10 @@ export interface RecordCodec {
 
 /**
  * The codec of a record's template, or null when this build neither pins it nor keeps it in its
- * cancel-only table. A retired template shares the state layout of today's kind of the same name
- * (kob-protocol `retired`), and only its script differs.
+ * cancel-only table. A retired template's states decode as today's kind of the same name
+ * (kob-protocol `retired`). Its script differs, and its state span may be in the legacy layout of
+ * a template placed before the delivery block, which is shorter than today's. That span is
+ * encoded in the layout of the record's placed state, the layout its template was placed with.
  */
 export function recordCodec(kob: KobWasm, r: Pick<PlacementRecord, 'kind' | 'templateHash' | 'state'>): RecordCodec | null {
   const decode = (hex: Hex) => kob.decodeState(r.kind as OrderKind, hex) as OrderState;
@@ -667,12 +688,24 @@ export function recordCodec(kob: KobWasm, r: Pick<PlacementRecord, 'kind' | 'tem
   }
   const ret = retiredOf(kob, r);
   if (!ret) return null;
-  return { decode, encode: (st) => kob.encodeState(st), spanSpk: (hex) => kob.retiredScriptPublicKey(ret.hash, decode(hex)), retired: ret.hash };
+  const layout = placedLayout(kob, r);
+  const encode = (st: OrderState): Hex => (layout ? kob.encodeStateLayout(st, layout) : kob.encodeState(st));
+  return { decode, encode, spanSpk: (hex) => kob.retiredScriptPublicKey(ret.hash, decode(hex)), retired: ret.hash };
+}
+
+/** The state layout of a record's placed state span, or null when kob-wasm cannot tell it. */
+function placedLayout(kob: KobWasm, r: Pick<PlacementRecord, 'kind' | 'state'>): StateLayout | null {
+  try {
+    return typeof kob.decodeStateLayout === 'function' ? kob.decodeStateLayout(r.kind as OrderKind, r.state).layout : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The record's last proven state, decoded. Null when absent or not a canonical state of the
- * record's kind and maker.
+ * record's kind and maker. A retired template's last state is canonical in the template's own
+ * layout, or in the layout its length selects (today's layout of the same state).
  */
 export function lastStateOf(kob: KobWasm, r: PlacementRecord): OrderState | null {
   if (!r.last) return null;
@@ -680,9 +713,21 @@ export function lastStateOf(kob: KobWasm, r: PlacementRecord): OrderState | null
     const codec = recordCodec(kob, r);
     if (!codec) return null;
     const st = codec.decode(r.last.state);
-    return st.kind === r.kind && st.state.maker === r.maker && codec.encode(st) === r.last.state ? st : null;
+    if (st.kind !== r.kind || st.state.maker !== r.maker) return null;
+    if (codec.encode(st) === r.last.state) return st;
+    return codec.retired && canonicalInOwnLayout(kob, r.kind, r.last.state) ? st : null;
   } catch {
     return null;
+  }
+}
+
+/** True when a state span re-encodes to itself in the layout its length selects. */
+function canonicalInOwnLayout(kob: KobWasm, kind: RecordKind, hex: Hex): boolean {
+  try {
+    const d = kob.decodeStateLayout(kind as OrderKind, hex);
+    return kob.encodeStateLayout(d.order, d.layout) === hex;
+  } catch {
+    return false;
   }
 }
 

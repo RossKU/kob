@@ -1,13 +1,16 @@
 // What the orders list shows, and in which order. A position, an entry with its exits, is one card.
-// Every other order is a row. The tabs are active and history. It is pure and built from the merged
+// Every other order is a row. A direct fill from the book (kob/takes.ts) is a row of history. The
+// tabs are active and history. It is pure and built from the merged
 // entries (orders-model.ts) and the grouped positions (kob/positions.ts).
 import type { Position } from '../../kob/positions';
+import type { TakeEntry } from '../../kob/takes';
 import type { Hex } from '../../kob/types';
 import type { OrderEntry, OrderRowModel } from './orders-model';
 
 export type ListItem =
   | { type: 'single'; id: Hex }
-  | { type: 'position'; id: Hex; position: Position; /** entry first, then exits; only members the wallet's entries know */ memberIds: Hex[] };
+  | { type: 'position'; id: Hex; position: Position; /** entry first, then exits; only members the wallet's entries know */ memberIds: Hex[] }
+  | { type: 'take'; /** its txid */ id: Hex; take: TakeEntry };
 
 export type ListTab = 'active' | 'history' | 'all';
 
@@ -39,13 +42,36 @@ export function buildListItems(entries: readonly OrderEntry[], positions: readon
   return out;
 }
 
-export const itemMemberIds = (item: ListItem): Hex[] => (item.type === 'single' ? [item.id] : item.memberIds);
+/** The orders of an item. A direct fill has none of the wallet's. */
+export const itemMemberIds = (item: ListItem): Hex[] => (item.type === 'single' ? [item.id] : item.type === 'position' ? item.memberIds : []);
+
+/**
+ * The wallet's direct fill attempts as items, after the orders' items, merged newest first by time
+ * (an order's placement, a take's send). `timeOf` is an order item's time in unix seconds.
+ */
+export function withTakeItems(items: readonly ListItem[], takes: readonly TakeEntry[], timeOf: (item: ListItem) => bigint | null): ListItem[] {
+  if (!takes.length) return [...items];
+  // The orders keep their order. Each take goes before the first order placed before it (the takes
+  // are newest first), and the rest after the last order.
+  const left = takes.map((take): ListItem & { type: 'take' } => ({ type: 'take', id: take.txid, take }));
+  const at = (i: ListItem & { type: 'take' }): bigint => (i.take.atUnix !== null ? BigInt(i.take.atUnix) : 0n);
+  const out: ListItem[] = [];
+  let k = 0;
+  for (const item of items) {
+    const when = timeOf(item);
+    if (when !== null) while (k < left.length && at(left[k]!) > when) out.push(left[k++]!);
+    out.push(item);
+  }
+  while (k < left.length) out.push(left[k++]!);
+  return out;
+}
 
 /**
  * An item is active while any member can still act (live), or when a member's fate is not known and
  * it needs the user's attention.
  */
 export function itemIsActive(item: ListItem, rows: ReadonlyMap<Hex, OrderRowModel>): boolean {
+  if (item.type === 'take') return false;
   return itemMemberIds(item).some((id) => {
     const r = rows.get(id);
     return !!r && (r.live || r.status === 'unknown');

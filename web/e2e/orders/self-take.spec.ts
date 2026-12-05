@@ -11,6 +11,16 @@ import { clickPlace, clickPlaceOnly, confirmReceipt, confirmUntil, fillFields, p
 test.use({ autoOpen: false });
 
 const SHOTS = process.env.KOB_TAKE_SHOTS ?? '';
+/** Screenshots of the direct fills in the Portfolio tables and the Activity log, when set. */
+const HISTORY_SHOTS = process.env.KOB_TAKE_HISTORY_SHOTS ?? '';
+
+/** The market page's orders panel on one of its tabs (This market). */
+async function ordersTab(page: import('@playwright/test').Page, tab: 'fills' | 'history'): Promise<import('@playwright/test').Locator> {
+  const panel = page.getByTestId('market-orders');
+  await panel.scrollIntoViewIfNeeded();
+  await panel.getByTestId(tab === 'fills' ? 'orders-tab-fills' : 'orders-tab-history').click();
+  return panel;
+}
 
 /**
  * alice's funded balance of the default token, base units (the funding first: it may land a moment
@@ -98,6 +108,26 @@ test.describe('direct fill from the book', () => {
     expect(await tokensOf(mock)).toBe(before + 2n * TOKEN);
     expect(await activeOf(mock)).toEqual([]);
     expect((await wallet!.calls()).length).toBe(1);
+    // the direct fill is the wallet's own trade: a line of Trade history, and a row of Order history
+    const fills = await ordersTab(page, 'fills');
+    const line = fills.locator(`[data-testid=wallet-fill-row][data-txid="${txid}"]`);
+    await expect(line).toHaveAttribute('data-take', '1');
+    await expect(line.getByTestId('wallet-fill-take')).toContainText('Fill from the book');
+    await expect(line.getByTestId('wallet-fill-side')).toContainText('Buy');
+    await expect(fills.getByTestId('orders-tab-fills')).toContainText(/(d+)/);
+    if (HISTORY_SHOTS) {
+      mkdirSync(HISTORY_SHOTS, { recursive: true });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await fills.screenshot({ path: `${HISTORY_SHOTS}/trade-history-take.png` });
+    }
+    const history = await ordersTab(page, 'history');
+    await expect(history.getByTestId(`take-row-${txid}`)).toHaveAttribute('data-status', /^(filled|pending)$/);    // the market's Activity log: Mine only keeps the take's row, marked as the wallet's
+    const log = page.getByTestId('activity');
+    await log.scrollIntoViewIfNeeded();
+    await page.getByTestId('activity-mine').click();
+    await expect(page.getByTestId('activity-mine')).toHaveAttribute('aria-pressed', 'true');
+    await expect(log.locator(`[data-testid=activity-row][data-txid="${txid}"]`)).toHaveAttribute('data-mine', '1', { timeout: 30_000 });
+    if (HISTORY_SHOTS) await log.screenshot({ path: `${HISTORY_SHOTS}/activity-mine-only.png` });
   });
 
   test('a partial cross: the crossing asks are taken, the rest rests at the limit in the same flow', async ({ appPage: page, mock, wallet }) => {
@@ -168,6 +198,36 @@ test.describe('direct fill from the book', () => {
     expect(await tokensOf(mock)).toBe(before + 2n * TOKEN);
     expect(await activeOf(mock)).toEqual([]);
     expect((await wallet!.calls()).length).toBe(2);
+    // the retry sent the same transaction (the book had not changed), which filled: one attempt in Order history
+    const history = await ordersTab(page, 'history');
+    await expect(history.locator('[data-type=take]')).toHaveCount(1);
+    await expect(history.locator('[data-type=take]')).toHaveAttribute('data-status', /^(filled|pending)$/);
+  });
+
+  test('a take that loses the race twice: Order history keeps the attempt as not filled, with why; Trade history has none', async ({ appPage: page, mock }) => {
+    await fund(mock);
+    await openMarket(page, mock);
+    await pickType(page, 'limit', 'buy');
+    await fillFields(page, { amount: '2', price: '0.0252' });
+    await expectTake(page, /^Fills now: 2 EXKCC at 0.0251 avg/);
+    await mock.failNextSubmit('transaction has an orphan input: already spent by another transaction', 2);
+    await clickPlaceOnly(page);
+    // the second loss places the order on the book instead
+    await confirmUntil(page, page.getByTestId('order-take-stepper').filter({ hasNot: page.locator('[data-state="waiting"], [data-state="current"]') }));
+    const history = await ordersTab(page, 'history');
+    const lost = history.locator('[data-type=take][data-status=not-filled]');
+    await expect(lost).toHaveCount(1);
+    await expect(lost.locator('[data-testid^=take-reason-]')).toHaveText('the order was taken first');
+    await expect(lost.getByText('Not filled')).toBeVisible();
+    await expect(lost.locator('[data-testid^=order-cancel-]')).toHaveCount(0);
+    await expect(history.getByTestId('orders-tab-history')).toContainText(/(d+)/);
+    if (HISTORY_SHOTS) {
+      mkdirSync(HISTORY_SHOTS, { recursive: true });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await history.screenshot({ path: `${HISTORY_SHOTS}/order-history-take-not-filled.png` });
+    }
+    const fills = await ordersTab(page, 'fills');
+    await expect(fills.locator('[data-testid=wallet-fill-row][data-take="1"]')).toHaveCount(0);
   });
 
   test('a crossing limit sell fills now into the bids', async ({ appPage: page, mock }) => {

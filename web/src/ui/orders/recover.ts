@@ -8,6 +8,7 @@
 import {
   exportBackup, exportIndexerRecovery, importBackup, importIndexerRecovery, type ImportResult, type PlacementRecord, type RecordStore,
 } from '../../kob/records';
+import type { TakeEntry, TakeStore } from '../../kob/takes';
 import type { Hex } from '../../kob/types';
 import type { KobWasm } from '../../kob/wasm';
 import { jsonText } from '../kit/download';
@@ -19,10 +20,13 @@ export function recoveryFileText(records: readonly PlacementRecord[], network: s
   return jsonText(exportIndexerRecovery([...records], network));
 }
 
-/** KOB backup text with every record of the network, without placing txs (see file header). */
-export function backupFileText(records: readonly PlacementRecord[], network: string, now: Date | number = new Date()): string {
+/**
+ * KOB backup text with every record of the network, without placing txs (see file header), and the
+ * wallet's direct fill attempts.
+ */
+export function backupFileText(records: readonly PlacementRecord[], network: string, now: Date | number = new Date(), takes: readonly TakeEntry[] = []): string {
   const bare = records.map((r) => ({ ...r, txid: null, output: null }));
-  return jsonText(exportBackup(bare, {}, network, now));
+  return jsonText(exportBackup(bare, {}, network, now, takes));
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -58,10 +62,15 @@ export interface ApplyResult {
    * facts, such as the placing tx and label.
    */
   kept: number;
+  /** Direct fill attempts added to the take store (an attempt already kept stays as it is). */
+  takes?: number;
 }
 
-/** Stores the accepted records. An existing record of the same order is kept as it is. */
-export async function applyImport(store: RecordStore, result: ImportResult): Promise<ApplyResult> {
+/**
+ * Stores the accepted records. An existing record of the same order is kept as it is. A backup's
+ * direct fill attempts go to `takes`, where an attempt already kept stays as it is.
+ */
+export async function applyImport(store: RecordStore, result: ImportResult, takes?: TakeStore | null): Promise<ApplyResult> {
   const have = new Set((await store.list()).map((r) => r.covenantId));
   let added = 0;
   let kept = 0;
@@ -74,5 +83,13 @@ export async function applyImport(store: RecordStore, result: ImportResult): Pro
     have.add(r.covenantId);
     added++;
   }
-  return { added, kept };
+  let takesAdded = 0;
+  if (takes && result.takes?.length) {
+    try {
+      takesAdded = takes.merge(result.takes);
+    } catch {
+      /* The take store is best effort. */
+    }
+  }
+  return { added, kept, ...(takes && result.takes ? { takes: takesAdded } : {}) };
 }

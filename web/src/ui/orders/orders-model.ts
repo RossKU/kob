@@ -15,7 +15,7 @@ import type { KobWasm } from '../../kob/wasm';
 import { decaySlope } from '../../kob/orders/simple';
 import { labelText } from '../ticket/order-label';
 
-export const ORDER_STATUSES = ['open', 'partial', 'filled', 'cancelled', 'refunded', 'killed', 'closed', 'unknown'] as const;
+export const ORDER_STATUSES = ['open', 'partial', 'filled', 'cancelled', 'refunded', 'killed', 'closed', 'not-found', 'unknown'] as const;
 export type OrderStatusUi = (typeof ORDER_STATUSES)[number];
 
 /** Plain-words order types (i18n `orders.type.<key>`). */
@@ -141,11 +141,21 @@ export function isCancelOnly(e: OrderEntry, kob: KobWasm | null): boolean {
   }
 }
 
+/**
+ * True for an order known only from the wallet's record (the indexer does not list it) under a
+ * retired template of the cancel-only table, whose node search finished without finding it: not at
+ * its placed state, not at its last proven state and not at any candidate continuation. It reads
+ * 'not-found', an ended row of Order history without a Cancel. A search that failed or timed out
+ * gives no verdict, and an order of a pinned template stays 'unknown'.
+ */
+export const isNotFoundRetired = (e: Pick<OrderEntry, 'view' | 'resolved'>): boolean => !e.view && e.resolved?.status === 'unknown' && !!e.resolved.retired;
+
 function statusOf(e: OrderEntry): OrderStatusUi {
   if (e.view) {
     const s = e.view.status;
     return s === 'open' || s === 'partial' || s === 'filled' || s === 'cancelled' || s === 'refunded' || s === 'killed' || s === 'closed' ? s : 'unknown';
   }
+  if (isNotFoundRetired(e)) return 'not-found';
   if (e.resolved) return e.resolved.status === 'live' ? 'open' : e.resolved.status === 'spent' ? 'closed' : 'unknown';
   return 'unknown';
 }

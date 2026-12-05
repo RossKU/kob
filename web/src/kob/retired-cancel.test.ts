@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { planCancel, planCancelAll, planCancelReplace, planRefund, planSweep, snapshotFromRecord, type CancelEnv, type OrderSnapshot } from './cancel';
 import { decodeSigning } from './decode';
-import { recordCodec, recordsFromBuilt, resolveRecord, retiredOf, type PlacementRecord } from './records';
+import { lastStateOf, recordCodec, recordsFromBuilt, refreshFromResolved, resolveRecord, retiredOf, type PlacementRecord } from './records';
 import type { BuiltTx, Hex, OrderState } from './types';
 import { loadKobNode } from './wasm.node';
 import { summarize } from '../signer/summary';
@@ -78,6 +78,31 @@ describe('records of an order under a retired template', () => {
     const r = await resolveRecord(kob, chain, rec, testAddress);
     expect(r).toMatchObject({ status: 'live', retired: rec.templateHash });
     expect(r.order!.transactionId).toBe('5e'.repeat(32));
+  });
+
+  it('a legacy-layout record (KobBid dfcd78f1) keeps its last proven state, encoded in the template\'s own layout', async () => {
+    const LEGACY = retiredHash('KobBid dfcd78f1');
+    const p = placeGolden(kob, 'create.bid');
+    const rec0 = recordsFromBuilt(kob, p.built, opts)[0]!;
+    const state = kob.decodeState('KobBid', rec0.state) as OrderState;
+    const legacy = kob.encodeStateLayout(state, 'legacy');
+    expect(legacy.length).toBeLessThan(rec0.state.length);
+    const rec: PlacementRecord = { ...rec0, templateHash: LEGACY, state: legacy, last: { state: legacy, txid: '5f'.repeat(32), index: 0, daa: '1000' } };
+    const codec = recordCodec(kob, rec)!;
+    expect(codec.encode(state)).toBe(legacy);
+    expect(lastStateOf(kob, rec)).toEqual(state);
+    // the last state found on the node: the search starts there
+    const chain = new FakeChain();
+    chain.applyTx(p.signed.tx);
+    const spk = kob.retiredScriptPublicKey(LEGACY, state);
+    chain.add({ transactionId: '5f'.repeat(32), index: 0, amount: rec.value, scriptPublicKey: spk, covenantId: rec.covenantId });
+    const r = await resolveRecord(kob, chain, rec, testAddress);
+    expect(r).toMatchObject({ status: 'live', retired: LEGACY });
+    expect(chain.calls).toHaveLength(1);
+    // a node resolution keeps the last state in the legacy layout
+    expect(refreshFromResolved(kob, { ...rec, last: null }, r).last?.state).toBe(legacy);
+    // a last state in today's layout of the same state is still accepted
+    expect(lastStateOf(kob, { ...rec, last: { ...rec.last!, state: rec0.state } })).toEqual(state);
   });
 
   it('a template neither pinned nor in the table stays old-template', async () => {

@@ -27,7 +27,7 @@ import { pageWindow, type ListPageSize } from '../market/market-list';
 import { useHeldUntil, useListPage, useListPageSize, useRising } from '../market/use-market-list';
 import { Popover } from '../shell/Popover';
 import {
-  ACTIVITY_DEPTH, ALL_KINDS, confirmationsAt, AVAILABLE_KINDS, PAGE_ROWS, logHasNext, logPage, rowHref, SETTLE_DAA, filterRows, heldView, logPriceDp, marketKeyOf, readPrefs, rowMakers, shownKinds, writePrefs,
+  ACTIVITY_DEPTH, ALL_KINDS, confirmationsAt, isMineRow, AVAILABLE_KINDS, PAGE_ROWS, logHasNext, logPage, rowHref, SETTLE_DAA, filterRows, heldView, logPriceDp, marketKeyOf, readPrefs, rowMakers, shownKinds, writePrefs,
   type ActivityKind, type ActivityPrefs, type ActivityRow, type ActorFilter, type MarketFilter, type MarketRef, type PrefsScope,
 } from './activity-model';
 import { KindGlyph, KindIcon, kindLabel } from './ActivityIcons';
@@ -38,6 +38,8 @@ import { useActivity } from './use-activity';
 import '../market/market.css';
 import './activity.css';
 import { logoGate } from '../../data/logo-gate';
+import { takeFilled } from '../../kob/takes';
+import { useWalletTakes } from '../orders/take-history';
 
 const addressCache = new Map<string, string | null>();
 
@@ -183,7 +185,10 @@ function ActivityLogView(props: ActivityLogProps) {
         return r.timeMs;
     }
   };
-  const all = filterRows(data.rows, { prefs, market: props.market, mine: me, makersOf: (r) => rowMakers(r, data) });
+  // The wallet's own direct fills from the book: their rows name other makers' orders only.
+  const takes = useWalletTakes(wallet.takes, null);
+  const ownTxids = useMemo(() => new Set(takes.filter(takeFilled).map((e) => e.txid)), [takes]);
+  const all = filterRows(data.rows, { prefs, market: props.market, mine: me, makersOf: (r) => rowMakers(r, data), ownTxids });
 
   // The hold applies while the log is paused, or the pointer or the focus is in the list.
   const [paused, setPaused] = useState(false);
@@ -474,7 +479,7 @@ function ActivityLogView(props: ActivityLogProps) {
               const makers = rowMakers(r, data);
               // A row of an order naming the connected key: its tokens are the wallet's, and their
               // creator-hosted logos are gated (data/logo-gate.ts).
-              const mine = !!me && makers.some((pk) => pk.toLowerCase() === me);
+              const mine = !!me && isMineRow(r, me, makers.map((pk) => pk.toLowerCase()), ownTxids);
               if (mine) logoGate.noteRelated(me, r.market.kind === 'token' ? [r.market.token] : [r.market.base, r.market.quote]);
               return (
                 <ActivityRowView

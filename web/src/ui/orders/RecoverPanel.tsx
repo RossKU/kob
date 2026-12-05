@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { useServices } from '../../app/context';
 import { t } from '../../i18n';
 import type { PlacementRecord, RecordStore, ResolvedRecord } from '../../kob/records';
+import type { TakeStore } from '../../kob/takes';
 import type { Hex } from '../../kob/types';
 import { Badge, Banner, Button, CopyText, HelpTip, Section, Table, TableMessage, downloadText, exportFileName, readFileText, showToast, toError } from '../kit';
 import { resolveRecords } from './orders-data';
@@ -12,6 +13,8 @@ export interface RecoverPanelProps {
   records: PlacementRecord[];
   pubkey: Hex;
   store: RecordStore;
+  /** The wallet's direct fill attempts, exported and imported with the KOB backup. */
+  takes?: TakeStore;
   /**
    * Cancel a live order found from its record, as the My orders row's cancel does through the
    * confirm screen.
@@ -41,7 +44,7 @@ export function RecoverPanel(props: RecoverPanelProps) {
   const n = props.records.length;
 
   const exportBackup = () => {
-    downloadText(exportFileName('backup', config.network), backupFileText(props.records, config.network));
+    downloadText(exportFileName('backup', config.network), backupFileText(props.records, config.network, new Date(), props.takes?.list() ?? []));
     showToast(tCount('orders.recover.exported', n), 'ok');
   };
   const exportIndexer = () => {
@@ -73,7 +76,7 @@ export function RecoverPanel(props: RecoverPanelProps) {
     if (!pending) return;
     setBusy('import');
     try {
-      const res = await applyImport(props.store, pending.parsed.result);
+      const res = await applyImport(props.store, pending.parsed.result, props.takes ?? null);
       setMessage({ tone: 'ok', text: t('orders.recover.imported', { added: countText('newRecord', res.added), kept: res.kept }) });
       setPending(null);
       props.onChanged();
@@ -121,7 +124,7 @@ export function RecoverPanel(props: RecoverPanelProps) {
     >
       <p class="small muted" data-testid="recover-count">{tCount('orders.recover.count', n)}</p>
       <div class="row">
-        <Button onClick={exportBackup} disabled={n === 0} data-testid="orders-export">{t('orders.recover.exportBackup')}</Button>
+        <Button onClick={exportBackup} disabled={n === 0 && !props.takes?.list().length} data-testid="orders-export">{t('orders.recover.exportBackup')}</Button>
         <Button onClick={exportIndexer} disabled={n === 0} data-testid="orders-export-indexer">{t('orders.recover.exportIndexer')}</Button>
         <Button onClick={() => fileInput.current?.click()} data-testid="orders-import-button">{t('orders.recover.import')}</Button>
         <input ref={fileInput} type="file" accept=".json,application/json" class="sr-only" tabIndex={-1} aria-label={t('orders.recover.import')} onChange={(e) => void onFile(e)} data-testid="orders-import" />
@@ -143,7 +146,7 @@ export function RecoverPanel(props: RecoverPanelProps) {
             ) : null}
           </Banner>
           <div class="row">
-            <Button variant="primary" disabled={pending.parsed.result.records.length === 0} loading={busy === 'import'} onClick={() => void apply()} data-testid="orders-import-apply">
+            <Button variant="primary" disabled={pending.parsed.result.records.length === 0 && !pending.parsed.result.takes?.length} loading={busy === 'import'} onClick={() => void apply()} data-testid="orders-import-apply">
               {tCount('orders.recover.apply', pending.parsed.result.records.length)}
             </Button>
             <Button onClick={() => setPending(null)}>{t('common.cancel')}</Button>

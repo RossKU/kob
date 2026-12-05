@@ -5,7 +5,10 @@
 // builds its retired cancel, which the private-key signer decodes as "Cancel an order under an
 // older contract version (cancel only)" with what returns to the wallet; the node accepts it
 // (engine-validated).
+import { mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
+import { loadKobNode } from '../../src/kob/wasm.node';
 import { test, expect, TEST_KEYS } from '../fixtures';
 import { fund, gotoOrders, openMarket } from '../helpers/env';
 import { confirmReceipt, readReceipt } from '../helpers/ticket';
@@ -70,4 +73,48 @@ test('an order under an older contract version: shown cancel-only, counted by Ca
   expect(sub.created).toEqual([]);
   expect(sub.tx.inputs[0].utxo.covenantId).toBe(id);
   expect(sub.tx.outputs.some((o: { scriptPublicKey: string }) => o.scriptPublicKey === `000020${TEST_KEYS.alice.pubkey}ac`)).toBe(true);
+});
+
+test('an order under an older contract version that the node search does not find: Order history, "not found on the node", no Cancel', async ({ appPage: page, mock }) => {
+  await fund(mock);
+  // alice's record of an ask placed by an older build under `KobAsk` 070bb3b2, whose order is not
+  // on the node: its search over the continuations finishes without finding it
+  const kob = loadKobNode();
+  const golden = JSON.parse(readFileSync(fileURLToPath(new URL('../../../crates/kob-protocol/vectors/golden.json', import.meta.url)), 'utf8')) as { transactions: { name: string; built: { tx: Parameters<typeof kob.recoverOrders>[0] } }[] };
+  const placed = kob.recoverOrders(golden.transactions.find((x) => x.name === 'create.ask')!.built.tx)[0]!;
+  const order = placed.order as unknown as { kind: 'KobAsk'; state: Record<string, unknown> };
+  const state = { ...order, state: { ...order.state, maker: TEST_KEYS.alice.pubkey } as Record<string, unknown> };
+  const id = placed.covenantId;
+  const rec = {
+    version: 1, network: 'testnet-10', maker: TEST_KEYS.alice.pubkey, txid: null, output: null, covenantId: id, kind: 'KobAsk',
+    templateHash: kob.retiredTemplates().find((x) => x.label === 'KobAsk 070bb3b2')!.hash, state: kob.encodeState(state as never), amount: String(state.state.amountLeft),
+    custody: null, value: placed.value, deadline: null, placedAtUnix: String(Math.floor(Date.now() / 1000) - 3600), placedAtDaa: '900',
+  };
+  await page.addInitScript(([k, v]) => {
+    try {
+      if (!localStorage.getItem(k)) localStorage.setItem(k, v);
+    } catch {
+      /* no storage */
+    }
+  }, [`kob.records.v1:testnet-10:${TEST_KEYS.alice.pubkey}`, JSON.stringify({ [id]: rec })] as const);
+  await openMarket(page, mock, { connect: false });
+  await connectKey(page);
+  await gotoOrders(page, 'history');
+  const row = page.getByTestId(`order-row-${id}`);
+  await expect(row).toHaveAttribute('data-status', 'not-found', { timeout: 30_000 });
+  await expect(row.getByTestId('order-status')).toHaveText('not found on the node');
+  await expect(page.getByTestId(`order-cancel-${id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`order-not-found-why-${id}`)).toHaveText(/^No unspent output at its known states\./);
+  // not in Open orders
+  await page.getByTestId('orders-tab-active').click();
+  await expect(page.getByTestId(`order-row-${id}`)).toHaveCount(0);
+  // the verdict is kept: the record is searched once
+  expect(await page.evaluate((k) => localStorage.getItem(k) !== null, `kob.notfound.v1:testnet-10:${id}`)).toBe(true);
+  const shots = process.env.KOB_TAKE_HISTORY_SHOTS ?? '';
+  if (shots) {
+    mkdirSync(shots, { recursive: true });
+    await page.getByTestId('orders-tab-history').click();
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.getByTestId('orders-section').screenshot({ path: `${shots}/order-history-not-found.png` });
+  }
 });

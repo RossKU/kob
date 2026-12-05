@@ -33,7 +33,7 @@ import { unlistedHint, unlistedText } from './unlisted';
 import { CurveDetails } from './CurveDetails';
 import './order-line.css';
 
-const STATUS_TONE: Record<OrderStatusUi, Tone> = { open: 'ok', partial: 'info', filled: 'neutral', cancelled: 'neutral', refunded: 'neutral', killed: 'neutral', closed: 'neutral', unknown: 'warn' };
+const STATUS_TONE: Record<OrderStatusUi, Tone> = { open: 'ok', partial: 'info', filled: 'neutral', cancelled: 'neutral', refunded: 'neutral', killed: 'neutral', closed: 'neutral', 'not-found': 'warn', unknown: 'warn' };
 
 /** The cells of a row in the order of its table. The keys are the columns' (orders-sort.ts). */
 const OPEN_CELLS = ['time', 'market', 'type', 'side', 'price', 'amount', 'total', 'filled', 'status', 'act', 'toggle'] as const;
@@ -609,6 +609,9 @@ export function OrderRow(props: OrderRowProps) {
       {row.oldTemplate ? (
         // Nothing in this build can spend it, so there is no Cancel button and one line says why.
         <p class="small muted" style="margin-top:8px" data-testid={`order-old-template-why-${row.id}`}>{t('orders.oldTemplate.noCancel')}</p>
+      ) : row.status === 'not-found' ? (
+        // The node search finished without finding it: an ended row without a Cancel, and one line says why.
+        <p class="small muted" style="margin-top:8px" data-testid={`order-not-found-why-${row.id}`}>{t('orders.notFound.why')}</p>
       ) : row.live || row.status === 'unknown' ? (
         <div class="order-actions" style="margin-top:8px">
           {/* in the details, not the line: the line's action cell keeps its width (the Portfolio layout) */}

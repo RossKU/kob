@@ -44,7 +44,7 @@ import { toasts } from '../kit/toast-store';
 import { actedTokens, logoGate } from '../../data/logo-gate';
 import { failureToast } from '../notify/failure-toast';
 import { classifyFailure } from './confirm-flow';
-import { checkBeforeSigning, inputAddressOf, recordAccepted, registryOfJob, type SendJob } from './send';
+import { checkBeforeSigning, inputAddressOf, recordAccepted, recordTakeFailure, registryOfJob, type SendJob } from './send';
 import { SigningTimer, rememberSigningMs } from './signing-time';
 import './send.css';
 
@@ -404,7 +404,12 @@ export function useSend(): Sender {
         // prompt (signer/retime.ts). Its new start leaves at least the time this signature took
         // (signing-time.ts `retimeLead`), which the wallet's next order starts from too.
         const signingMs = f.code === 'clock-moved' ? signingTime() : undefined;
-        if (f.code !== 'clock-moved' || !final.retime || attempt >= CLOCK_RETRIES) return stopped({ phase: 'failed', code: f.code, text: f.text, raw: f.raw });
+        if (f.code !== 'clock-moved' || !final.retime || attempt >= CLOCK_RETRIES) {
+          // A direct fill the node refused is kept in the wallet's take store as not filled, with
+          // why. A refusal before the node (the wallet, the script check) sent nothing.
+          if (f.stage === 'submitting') recordTakeFailure(services.kob, w.takes, signedJob().built, w.info?.pubkey ?? null, f.code, f.text);
+          return stopped({ phase: 'failed', code: f.code, text: f.text, raw: f.raw });
+        }
         set(id, { phase: 'checking' });
         const next = await final.retime(signingMs !== undefined ? { signingMs } : undefined);
         if ('stop' in next) return stopped({ phase: 'blocked', ...next.stop });
@@ -430,12 +435,17 @@ export function useSend(): Sender {
     set(id, { phase: 'submitted', txid, confirmed: 'waiting' });
     void (async () => {
       let ok = false;
+      let answered = false;
       try {
         ok = (await waitForAcceptance(services.node, expectedOutputs(services.sdk, services.config.network, built.tx), { timeoutMs: ACCEPTANCE_TIMEOUT_MS, signal: abort.current.signal })).accepted;
+        answered = true;
       } catch {
         ok = false;
       }
       set(id, { phase: 'submitted', txid, confirmed: ok ? 'confirmed' : 'unconfirmed' });
+      // A direct fill the node accepted whose outputs never reached its UTXO set lost the race after
+      // acceptance. It reads as not filled until the indexer lists its txid.
+      if (!ok && answered && !abort.current.signal.aborted) w.takes?.setStatus(built.tx.id, 'dropped', ['accepted'], { reason: 'race' });
       // An accepted transaction's line goes after ACCEPTED_CLEAR_MS, unless a later send replaced
       // it. An unconfirmed one or an error stays.
       if (ok) setTimeout(() => set(id, null), ACCEPTED_CLEAR_MS);

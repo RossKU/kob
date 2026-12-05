@@ -1,10 +1,12 @@
 // What the app does after the node accepts a transaction. It remembers placement records, so
 // orders can be recovered without the indexer. It tracks the wallet's new token UTXOs, such as
-// change and issuance outputs, which wallets do not show. It drops what the transaction spent.
+// change and issuance outputs, which wallets do not show. It drops what the transaction spent. A
+// direct fill from the book (a take) is kept in the wallet's take store as accepted.
 import type { RecordStore, PlacementRecord } from '../kob/records';
 import { amendedRecords, recordsFromBuilt, sweptRecords } from '../kob/records';
 import type { BuiltTx, Hex } from '../kob/types';
 import type { Clock } from '../kob/plan-types';
+import { takeAttemptOf, type TakeStore } from '../kob/takes';
 import { pendingSpends } from './pending-spends';
 import type { Services } from './services';
 
@@ -27,6 +29,8 @@ export interface CommitArgs {
   txid: Hex;
   clock: Clock;
   label?: string;
+  /** The wallet's direct fills. An accepted take is added as 'accepted'. */
+  takes?: TakeStore | null;
 }
 
 /**
@@ -64,6 +68,14 @@ export async function commitAccepted(a: CommitArgs): Promise<PlacementRecord[]> 
     }
   } catch {
     /* Best effort, like the placement records. */
+  }
+  if (a.takes) {
+    try {
+      const take = takeAttemptOf(a.services.kob, a.built, a.maker);
+      if (take) a.takes.put({ version: 1, ...take, daa: String(a.clock.daa), atUnix: String(a.clock.unixSeconds), status: 'accepted' });
+    } catch {
+      /* The take store is best effort, like the placement records. */
+    }
   }
   try {
     const tracked = a.services.tracker.trackFromBuilt(a.services.kob, a.built, a.maker, a.txid);

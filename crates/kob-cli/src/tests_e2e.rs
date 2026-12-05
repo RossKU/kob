@@ -1187,6 +1187,53 @@ fn retired_template_orders_are_cancelled_from_views_and_backups() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A web backup record of an order under a retired template placed before the delivery block
+/// (`KobBid` dfcd78f1): its state span is in the legacy layout, shorter than today's.
+///
+/// `kob recover --from` decodes it as canonical in the template's own layout, finds it on the node
+/// under that template's script, reports its state span in that layout and builds its cancel.
+#[test]
+fn recover_finds_a_retired_legacy_layout_bid_from_its_backup() {
+    const AR: [u8; 32] = [0xd5; 32];
+    let r = kob_protocol::retired::retired().iter().find(|r| r.label() == "KobBid dfcd78f1").unwrap();
+    assert_eq!(r.layout, kob_protocol::state::StateLayout::Legacy);
+    let b = bid(1);
+    let value = b.escrow(10 * SCALE, 3).unwrap() as u64;
+    let s = AnyState::KobBid(b);
+    let span = r.encode_state(&s).unwrap();
+    assert!(span.len() < s.encode().len(), "the legacy span is shorter than today's");
+    assert!(decode_state(TemplateId::KobBid, &span).is_err(), "today's canonical check refuses the legacy span");
+    let spk = r.spk(&span).unwrap();
+    let (url, _node) =
+        mock::start(vec![node_utxo(&spk, 0xd6, 0, value, Some(AR)), node_utxo(&p2pk_spk(&pk(1)), 0x92, 0, 50 * KAS, None)]);
+    let dir = tmp("retired-legacy");
+    let key = keyf(1);
+    let mut rec = record(AR, "KobBid", r.hash, &to_hex(&span), pk(1));
+    rec["last"] = json!({"state": to_hex(&span), "txid": to_hex(&[0xd6; 32]), "index": 0, "daa": "1000"});
+    let backup = write(
+        &dir,
+        "backup.json",
+        &json!({"format": "kob-backup", "version": 1, "network": NET, "exportedAt": "2026-11-06T00:00:00Z", "records": [rec], "txs": {}}),
+    );
+    let a = recover::parse_args(&v(&format!(
+        "--from {} --node {url} --network {NET} --maker {} --cancel --dry-run --key-file {key} --out-dir {}",
+        backup.display(),
+        to_hex(&pk(1)),
+        dir.join("signed").display()
+    )))
+    .unwrap();
+    let (report, ok) = recover::execute(&a).unwrap();
+    assert!(ok, "{report}");
+    let o = by_cov(&report, AR);
+    assert_eq!(o["status"], "live", "{o}");
+    assert_eq!(o["template"], "retired (cancel only): KobBid dfcd78f1");
+    assert_eq!(o["state"], to_hex(&span), "the report gives the span in the template's own layout");
+    assert_eq!(o["cancel"]["status"], "signed", "{o}");
+    let signed = signed_from(o["cancel"]["file"].as_str().unwrap());
+    assert_eq!(signed.tx.inputs[0].utxo.script_public_key, spk_to_string(&spk));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Pair orders: a sell-first `KobIfdPair` holds two custodies (its A and its B prefund), and a
 /// `KobPair` BID holds a custody of token B.
 ///

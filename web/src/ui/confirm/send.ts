@@ -25,11 +25,13 @@ import { confirmInputsOnNode, outpointKey, ownPlainInputs } from '../../kob/node
 import type { Clock } from '../../kob/plan-types';
 import type { PlacementRecord } from '../../kob/records';
 import { withExtraToken, type TokenInfo, type TokenRegistry } from '../../kob/registry';
-import type { BuiltTx } from '../../kob/types';
+import { takeAttemptOf, type TakeStore } from '../../kob/takes';
+import type { BuiltTx, Hex } from '../../kob/types';
 import type { SignerNote } from '../../signer/protocol';
 import { kronByPresence, unsignedNotAdmitted } from '../../signer/shapes';
 import { shortId } from '../kit/format';
 import { openTokenIdentity, type Finding } from './confirm-model';
+import { LOST_RACE } from '../ticket/take-run';
 
 export interface SendJob {
   /** The unsigned transaction. */
@@ -219,7 +221,7 @@ export async function checkBeforeSigning(services: Services, wallet: WalletFacts
  * in a block, and the placement records are saved. Saving is best effort, so storage problems
  * never turn an accepted transaction into an error.
  */
-export async function recordAccepted(services: Services, wallet: Pick<WalletSession, 'info' | 'records'>, built: BuiltTx, txid: string, label?: string): Promise<{ records: PlacementRecord[]; clock: Clock }> {
+export async function recordAccepted(services: Services, wallet: Pick<WalletSession, 'info' | 'records'> & Partial<Pick<WalletSession, 'takes'>>, built: BuiltTx, txid: string, label?: string): Promise<{ records: PlacementRecord[]; clock: Clock }> {
   pendingSpends.add(built.tx.inputs);
   // Its change is the wallet's at once. The balance does not drop until the node lists it, and the
   // next order may spend it.
@@ -232,6 +234,24 @@ export async function recordAccepted(services: Services, wallet: Pick<WalletSess
   }
   const at: Clock = clock ?? { daa: 0n, unixSeconds: BigInt(Math.floor(Date.now() / 1000)), rateMilli: 10_000 };
   const maker = wallet.info?.pubkey ?? built.sign[0]?.pubkey ?? '';
-  const records = await commitAccepted({ services, records: wallet.records, built, maker, txid, clock: at, label });
+  const records = await commitAccepted({ services, records: wallet.records, built, maker, txid, clock: at, label, takes: wallet.takes ?? null });
   return { records, clock: at };
+}
+
+/**
+ * A direct fill from the book that the node refused is kept in the wallet's take store as
+ * 'failed'. A refusal that means a resting order it spends was taken first (`LOST_RACE`) is a lost
+ * race. Any other keeps its readable text. A transaction that takes no resting order is not kept.
+ * Storage problems are ignored.
+ */
+export function recordTakeFailure(kob: Services['kob'], takes: TakeStore | null | undefined, built: BuiltTx, maker: Hex | null, code: string | undefined, text: string | undefined, nowUnix = BigInt(Math.floor(Date.now() / 1000))): void {
+  if (!takes || !maker) return;
+  try {
+    const take = takeAttemptOf(kob, built, maker);
+    if (!take) return;
+    const race = LOST_RACE.has(code ?? '');
+    takes.put({ version: 1, ...take, daa: null, atUnix: nowUnix.toString(), status: 'failed', reason: race ? 'race' : 'other', reasonText: race ? null : (text ?? null) });
+  } catch {
+    /* The take store is best effort. */
+  }
 }

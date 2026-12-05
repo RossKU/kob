@@ -15,14 +15,14 @@ export interface MarketOf {
   base: Hex;
   quote: Hex | null;
 }
-import { t, tIssue } from '../../i18n';
+import { RAW_TOKEN_DECIMALS, t, tIssue } from '../../i18n';
 import { failureText } from '../notify/failure-toast';
 import type { CancelPlan, OrderSnapshot } from '../../kob/cancel';
 import type { Position } from '../../kob/positions';
 import { longId, tickerUnit } from '../../kob/registry';
 import type { Hex } from '../../kob/types';
 import {
-  Banner, Button, EmptyState, ErrorBanner, HelpTip, Modal, RawDetails, Section, Segmented, Tabs, columnFraction, formatRowTimeUnix, rowTimeTitleUnix, showToast, sortBy, sortKeyOf, toError, useAsync, useSortState,
+  Banner, Button, EmptyState, ErrorBanner, HelpTip, Modal, RawDetails, Section, Segmented, Tabs, columnFraction, formatRowTimeUnix, rowTimeTitleUnix, scaledUnits, showToast, sortBy, sortKeyOf, toError, useAsync, useSortState,
 } from '../kit';
 import { DataTable, KAS_FRACTION_MAX, MoneyCell, type DtColumn } from '../kit/DataTable';
 import { ConnectBar } from '../shell/WalletButton';
@@ -66,8 +66,11 @@ import {
   planRefundFor, planSweepFor, planSweepMany, warnEntryOnly,
 } from './actions';
 import { amendKind, describeEntries, entryState, countByStatus, isOwnFill, ownOrderIds, type OrderRowModel } from './orders-model';
-import { buildListItems, cancellableIds, filterItems, itemMemberIds, tabCounts } from './list-model';
-import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKas, type OrderSortKey } from './orders-sort';
+import { buildListItems, cancellableIds, filterItems, itemMemberIds, tabCounts, withTakeItems } from './list-model';
+import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKas, placedUnix, type OrderSortKey } from './orders-sort';
+import { takeFilled } from '../../kob/takes';
+import { takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
+import { TakeHistoryRow, takeMarketText } from './TakeRows';
 import { loadOrderEvents, loadOrders, type OrdersData } from './orders-data';
 import '../market/market.css';
 
@@ -278,10 +281,19 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   const inMarket = (r: OrderRowModel | undefined): boolean =>
     !!r && (!embed || !onlyHere || (r.token === embed.base && (embed.quote ? r.pair?.quote === embed.quote : !r.pair)));
   const allItems = useMemo(() => (d ? buildListItems(d.entries, d.positions) : []), [d]);
-  const items = useMemo(
-    () => (embed && onlyHere ? allItems.filter((i) => itemMemberIds(i).some((id) => inMarket(rowById.get(id)))) : allItems),
-    [allItems, rowById, embed?.base, embed?.quote, onlyHere],
-  );
+  // The wallet's direct fills from the book (kob/takes.ts): every attempt is a row of Order
+  // history, and a filled one a line of Trade history. They are read again with the list.
+  const takes = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data);
+  const marketTakes = useMemo(() => takesOfMarket(takes, embed && onlyHere ? { base: embed.base, quote: embed.quote ?? null } : null), [takes, embed?.base, embed?.quote, onlyHere]);
+  const filledTakes = useMemo(() => marketTakes.filter(takeFilled), [marketTakes]);
+  const items = useMemo(() => {
+    const orders = embed && onlyHere ? allItems.filter((i) => itemMemberIds(i).some((id) => inMarket(rowById.get(id)))) : allItems;
+    const timeOf = (i: (typeof orders)[number]): bigint | null => {
+      const r = rowById.get(itemMemberIds(i)[0] ?? '');
+      return r ? placedUnix(r, d?.clock ?? null) : null;
+    };
+    return d ? withTakeItems(orders, marketTakes, timeOf) : orders;
+  }, [allItems, rowById, embed?.base, embed?.quote, onlyHere, marketTakes, d]);
   const counts = useMemo(() => tabCounts(items, rowById), [items, rowById]);
   const filteredItems = useMemo(() => filterItems(items, rowById, listTab), [items, rowById, listTab]);
   const stats = useMemo(() => countByStatus(rows), [rows]);
@@ -306,6 +318,31 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   const avgPrices = useRef(new Map<string, bigint | null>());
   // The lists are sorted whole, then paged, so page 1 is the top of the sorted list.
   const shownAll = sortBy(filteredItems, orderSort, (item, key) => {
+    if (item.type === 'take') {
+      const e = item.take;
+      const tk = shownToken(e.token, BigInt(e.scale));
+      switch (key) {
+        case 'time':
+          return e.atUnix !== null ? Number(e.atUnix) : null;
+        case 'market':
+          return takeMarketText(e, tk);
+        case 'type':
+          return t('orders.take.type');
+        case 'side':
+          return t(`common.side.${e.side}`);
+        case 'price':
+          return takePrice(e);
+        case 'avg':
+          return takeRowStatus(e) === 'filled' ? takePrice(e) : null;
+        case 'amount':
+        case 'filled':
+          return key === 'filled' && takeRowStatus(e) !== 'filled' ? 0n : scaledUnits(BigInt(e.amount), tk?.decimals ?? RAW_TOKEN_DECIMALS);
+        case 'total':
+          return takeRowStatus(e) === 'filled' ? BigInt(e.kas) : null;
+        case 'status':
+          return t(`orders.take.status.${takeRowStatus(e)}`);
+      }
+    }
     const row = rowById.get(itemMemberIds(item)[0]!);
     return row ? orderSortValue(row, key, { clock: d?.clock ?? null, marketText, decimalsOf: (r) => shownToken(r.token, r.scale)?.decimals, avgOf: (r) => avgPrices.current.get(r.id) ?? null }) : null;
   });
@@ -722,7 +759,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
           title={t('orders.recordsMemory.title')}
           data-testid="orders-records-memory"
           actions={
-            <Button small variant="primary" onClick={() => downloadText(exportFileName('backup', services.config.network), backupFileText(d!.records, services.config.network))} data-testid="orders-records-memory-export">
+            <Button small variant="primary" onClick={() => downloadText(exportFileName('backup', services.config.network), backupFileText(d!.records, services.config.network, new Date(), wallet.takes.list()))} data-testid="orders-records-memory-export">
               {t('orders.recover.exportBackup')}
             </Button>
           }
@@ -875,7 +912,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
             { id: 'balances', label: t('orders.tab.balances'), 'data-testid': 'orders-tab-balances' },
             { id: 'open', label: t(phone ? 'orders.tab.openShort' : 'orders.tab.open', { count: counts.active }), 'data-testid': 'orders-tab-active', ...(phone ? { 'aria-label': t('orders.tab.open', { count: counts.active }) } : {}) },
             { id: 'history', label: t(phone ? 'orders.tab.historyShort' : 'orders.tab.history', { count: counts.history }), 'data-testid': 'orders-tab-history', ...(phone ? { 'aria-label': t('orders.tab.history', { count: counts.history }) } : {}) },
-            { id: 'fills', label: t(phone ? 'orders.tab.fillsShort' : 'orders.tab.fills', { count: filledRows.length }), 'data-testid': 'orders-tab-fills', ...(phone ? { 'aria-label': t('orders.tab.fills', { count: filledRows.length }) } : {}) },
+            { id: 'fills', label: t(phone ? 'orders.tab.fillsShort' : 'orders.tab.fills', { count: filledRows.length + filledTakes.length }), 'data-testid': 'orders-tab-fills', ...(phone ? { 'aria-label': t('orders.tab.fills', { count: filledRows.length + filledTakes.length }) } : {}) },
           ]}
         />
         {/* a market page's panel: whose orders, in the tab row; the choice is kept for the visit */}
@@ -956,7 +993,9 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
                 ) : null}
                 {d && shownAll.length === 0 ? <EmptyState icon="list" compact={!!embed} data-testid="orders-empty">{t(tab === 'history' ? 'orders.emptyHistory' : 'orders.empty')}</EmptyState> : null}
                 {shown.map((item) =>
-                  item.type === 'single' ? (
+                  item.type === 'take' ? (
+                    <TakeHistoryRow key={`take-${item.id}`} take={item.take} token={shownToken(item.take.token, BigInt(item.take.scale))} iconOf={iconOf} priceDp={priceDp} kasDp={kasDp} />
+                  ) : item.type === 'single' ? (
                     rowById.get(item.id) ? (
                       <OrderRow key={item.id} columns={tab === 'history' ? 'history' : 'open'} avg={avgPrices.current.get(item.id)} priceDp={priceDp} kasDp={kasDp} row={rowById.get(item.id)!} token={shownToken(rowById.get(item.id)!.token, rowById.get(item.id)!.scale)} canSign={canSign} actions={actions} busy={busy === item.id} clock={d?.clock ?? null} iconOf={iconOf} {...(embed ? { compact: true } : {})} {...(loadEvents ? { loadEvents } : {})} />
                     ) : null
@@ -989,7 +1028,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
 
           {tab === 'fills' ? (
             <ListFrame embed={!!embed} title={t('orders.fills.title')} data-testid="orders-fills-section" actions={exportButton}>
-              <WalletFills rows={filledRows} tokenOf={shownToken} loadEvents={loadEvents} iconOf={iconOf} sort={fillsSort} onSort={setFillsSort} size={rowsPer} page={pageNo} onPage={setPageNo} />
+              <WalletFills rows={filledRows} takes={filledTakes} tokenOf={shownToken} loadEvents={loadEvents} iconOf={iconOf} sort={fillsSort} onSort={setFillsSort} size={rowsPer} page={pageNo} onPage={setPageNo} />
             </ListFrame>
           ) : null}
         </div>
@@ -1022,7 +1061,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
               const row = rowById.get(id);
               if (row) actions.onCancel(row);
             }}
-            records={d?.records ?? []} pubkey={wallet.info.pubkey} store={wallet.records} onChanged={data.reload} />
+            records={d?.records ?? []} pubkey={wallet.info.pubkey} store={wallet.records} takes={wallet.takes} onChanged={data.reload} />
         </div>
       </details>
       )}

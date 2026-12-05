@@ -3,6 +3,7 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LocalStorageRecordStore, MemoryRecordStore, type RecordStore } from '../kob/records';
+import { TakeStore } from '../kob/takes';
 import { watchWallets } from '../wallet/discover';
 import { dispatchTagFrom } from '../wallet/kaspire';
 import { createLocalKeyAdapter, type SignerHost } from '../wallet/local-key';
@@ -64,6 +65,8 @@ export interface WalletSession {
   disconnect(): void;
   /** The placement records of the connected key, a memory store when not connected. */
   records: RecordStore;
+  /** The direct fills from the book of the connected key (kob/takes.ts), memory only when not connected. */
+  takes: TakeStore;
 }
 
 /** The context that carries the wallet session. */
@@ -255,8 +258,10 @@ export function WalletProvider(props: { services: Services; children: ComponentC
     [info, config.network],
   );
 
+  const takes = useMemo(() => new TakeStore(info ? safeStorage() : null, config.network, info?.pubkey ?? ''), [info, config.network]);
+
   const session: WalletSession = {
-    detected, discovered, adapter, info, connecting, error, epoch, notice, dismissNotice, connect, openPrivateKey, disconnect, records,
+    detected, discovered, adapter, info, connecting, error, epoch, notice, dismissNotice, connect, openPrivateKey, disconnect, records, takes,
     networkMismatch: info !== null && info.network !== config.network,
   };
   return (

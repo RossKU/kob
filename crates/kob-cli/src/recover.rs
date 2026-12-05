@@ -34,7 +34,7 @@ use kob_protocol::Family;
 use serde_json::{json, Value};
 
 use crate::common::{
-    amount_is_the_only_mutable_field, amount_left_in, build_funded, decode_state, encode_state, kas, lookup, order_script,
+    amount_is_the_only_mutable_field, amount_left_in, build_funded, kas, lookup, order_script,
     outpoint_str, parse_amount, script_is_fixed, sign_validate_send, spk_bytes, utxo_of, with_amount_left, write_json, Funding,
     OrderScript, Signer,
 };
@@ -652,14 +652,14 @@ fn prepare(e: Entry, maker: Option<[u8; 32]>, hints: &[(Option<[u8; 32]>, String
         twins: vec![],
         cancel: None,
     };
-    let (Some(tpl), Some(script)) = (f.tpl, f.script) else {
+    let (Some(_), Some(script)) = (f.tpl, f.script) else {
         f.note = "template is neither pinned by this build nor in its cancel-only table".into();
         return (f, vec![]);
     };
     let mut known: Vec<AnyState> = vec![];
     let mut errors = vec![];
     for s in &e.spans {
-        match decode_state(tpl, s) {
+        match script.decode_state(s) {
             Ok(st) => known.push(st),
             Err(err) => errors.push(err),
         }
@@ -867,7 +867,7 @@ pub fn order_json(f: &Found) -> Value {
         v["outpoint"] = json!(outpoint_str(&u.txid, u.index));
         v["value"] = json!(u.amount.to_string());
         v["utxo_daa"] = json!(u.daa.to_string());
-        v["state"] = json!(f.tpl.and_then(|t| encode_state(t, s).ok()).map(|b| to_hex(&b)));
+        v["state"] = json!(f.script.and_then(|t| t.encode_state(s).ok()).map(|b| to_hex(&b)));
         // Base-unit quantities are strings, like every other 64-bit value of the report.
         v["amount_left"] = json!(amount_left_in(s, u.amount).map(|a| a.to_string()));
         v["scale"] = json!(s.scale().to_string());

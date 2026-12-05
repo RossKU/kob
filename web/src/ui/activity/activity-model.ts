@@ -510,13 +510,23 @@ export function shownKinds(p: ActivityPrefs, available: readonly ActivityKind[] 
 }
 
 /**
- * The rows the filters let through. `mine` is the connected wallet's x-only key. Without a wallet
- * "mine only" has no effect, and its toggle is disabled.
+ * True when a row is the wallet's: an order it names is the wallet's (`me`, its x-only key), or
+ * its transaction is one of the wallet's own direct fills from the book (`ownTxids`, the take
+ * store's filled takes), whose orders are other makers'.
  */
-export function filterRows(rows: readonly ActivityRow[], o: { prefs: ActivityPrefs; market: MarketFilter; mine: Hex | null; makersOf: (r: ActivityRow) => Hex[]; available?: readonly ActivityKind[] }): ActivityRow[] {
+export function isMineRow(r: Pick<ActivityRow, 'txid'>, me: Hex | null, makers: readonly Hex[], ownTxids?: ReadonlySet<string>): boolean {
+  return (me !== null && makers.includes(me.toLowerCase())) || !!ownTxids?.has(r.txid.toLowerCase());
+}
+
+/**
+ * The rows the filters let through. `mine` is the connected wallet's x-only key. Without a wallet
+ * "mine only" has no effect, and its toggle is disabled. "Mine only" keeps the rows `isMineRow`
+ * says are the wallet's.
+ */
+export function filterRows(rows: readonly ActivityRow[], o: { prefs: ActivityPrefs; market: MarketFilter; mine: Hex | null; makersOf: (r: ActivityRow) => Hex[]; available?: readonly ActivityKind[]; ownTxids?: ReadonlySet<string> }): ActivityRow[] {
   const kinds = shownKinds(o.prefs, o.available);
   const me = o.mine?.toLowerCase() ?? null;
-  return rows.filter((r) => kinds.has(r.kind) && inMarket(r, o.market) && (!o.prefs.mine || me === null || o.makersOf(r).includes(me)));
+  return rows.filter((r) => kinds.has(r.kind) && inMarket(r, o.market) && (!o.prefs.mine || me === null || isMineRow(r, me, o.makersOf(r), o.ownTxids)));
 }
 
 // ---- stored filters
