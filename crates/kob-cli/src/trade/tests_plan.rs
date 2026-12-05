@@ -100,6 +100,7 @@ pub(super) fn env(m: &TokenMarket) -> Env {
         // The other tests pin mode 0; the delivery tests ask for the default themselves.
         delivery: super::delivery::Request { choice: Some(super::delivery::Choice::Each), ..Default::default() },
         min_order_value: Default::default(),
+        kill_rate: None,
     }
 }
 
@@ -349,6 +350,86 @@ fn ioc_fok_and_the_crossing_policy() {
         assert!(codes(&x).contains(&"MARKETABLE_AUCTION"));
         let r = plan_order(&e, &Intent::Limit(LimitIntent { crossing: Crossing::Reject, ..limit(Side::Sell, 3 * TOK, 240_000_000) }));
         assert!(codes(&r).contains(&"MARKETABLE_REJECTED"));
+    }
+}
+
+#[test]
+fn an_ioc_fok_or_market_refund_tip_follows_the_priority_rate() {
+    use kob_protocol::defaults::{scaled_refund_tip, tips, SCALED_REFUND_TIP_MAX};
+    for m in markets() {
+        let t = tips(m.program).unwrap();
+        let ioc = |e: &Env, side, fok| {
+            valid(
+                e,
+                Intent::Immediate(ImmediateIntent {
+                    fok,
+                    side,
+                    amount: 4 * TOK,
+                    price: if side == Side::Sell { 245_000_000 } else { 250_000_000 },
+                    tip: 0,
+                    min_fill: None,
+                    life_daa: None,
+                    active_from: None,
+                }),
+            )
+        };
+        let tip_of = |p: &Plan| match &p.states[0] {
+            AnyState::KobAsk(s) | AnyState::KobAskKron(s) => s.refund_tip,
+            AnyState::KobBid(s) | AnyState::KobBidKron(s) => s.refund_tip,
+            _ => unreachable!(),
+        };
+        // Without a rate, or at the relay floor, the program default.
+        assert_eq!(tip_of(&ioc(&env(&m), Side::Sell, false)), m.refund_tip);
+        let floor = Env { kill_rate: Some(100), ..env(&m) };
+        assert_eq!(tip_of(&ioc(&floor, Side::Buy, false)), m.refund_tip);
+        // A busy network raises the tip of an IOC / FOK order, both sides, and of a market order:
+        // at most 5 % of the KAS it trades (4 tokens at 2.45 / 2.50 KAS).
+        let busy = Env { kill_rate: Some(400), ..env(&m) };
+        let want = |value: u64| scaled_refund_tip(t.refund_fee, t.refund_tip, 400, 100, value) as i64;
+        assert!(want(980_000_000) > m.refund_tip);
+        for side in [Side::Sell, Side::Buy] {
+            let p = ioc(&busy, side, side == Side::Buy);
+            let value = if side == Side::Sell { 980_000_000 } else { 1_000_000_000 };
+            assert_eq!(tip_of(&p), want(value));
+            assert_eq!(p.disclosure.as_ref().unwrap().refund_tip, want(value));
+            let line = super::place::plan_lines(&p, &m, None).into_iter().find(|l| l.starts_with("refund tip:")).unwrap();
+            assert!(line.contains("raised for the network fee now"), "{line}");
+        }
+        let mk = Intent::Market(MarketIntent {
+            side: Side::Sell,
+            amount: 4 * TOK,
+            tip: 0,
+            min_fill: None,
+            slippage_bps: None,
+            all_or_nothing: false,
+            floor: None,
+        });
+        let p = valid(&busy, mk);
+        // A market sell's value is at its start price, the touch.
+        assert_eq!(tip_of(&p), want((4 * ask(&p).price) as u64));
+        // A spike stops at 5 % of the order's value (below 0.5 KAS here), a small order at the default.
+        let spike = Env { kill_rate: Some(1_000_000), ..env(&m) };
+        assert_eq!(tip_of(&ioc(&spike, Side::Sell, false)), 49_000_000);
+        assert!(49_000_000 < SCALED_REFUND_TIP_MAX as i64);
+        let small = valid(
+            &spike,
+            Intent::Immediate(ImmediateIntent {
+                fok: false,
+                side: Side::Sell,
+                amount: TOK / 100,
+                price: 245_000_000,
+                tip: 0,
+                min_fill: None,
+                life_daa: None,
+                active_from: None,
+            }),
+        );
+        assert_eq!(tip_of(&small), m.refund_tip);
+        // A resting order keeps the default, and its line says nothing more.
+        let rest = valid(&busy, Intent::Limit(limit(Side::Sell, 3 * TOK, 300_000_000)));
+        assert_eq!(tip_of(&rest), m.refund_tip);
+        let line = super::place::plan_lines(&rest, &m, None).into_iter().find(|l| l.starts_with("refund tip:")).unwrap();
+        assert!(!line.contains("raised"), "{line}");
     }
 }
 

@@ -802,6 +802,26 @@ fn every_simple_kind_runs_on_a_pair() {
     );
     let AnyState::KobPair(s) = &p.states[0] else { panic!() };
     assert_eq!((s.tif, s.price, s.side), (1, 1_520, 2));
+    // Its refund tip is the pair's default, even when a priority rate is known (no KAS value
+    // bounds a raised one).
+    let t = pair_tips(a.program, b.program).unwrap();
+    assert_eq!(s.refund_tip, t.refund_tip as i64);
+    let busy = Env { kill_rate: Some(400), ..e.clone() };
+    let raised = valid(
+        &busy,
+        Intent::Immediate(ImmediateIntent {
+            fok: false,
+            side: Side::Buy,
+            amount: 5_000,
+            price: 1_520,
+            tip: 0,
+            min_fill: None,
+            life_daa: None,
+            active_from: None,
+        }),
+    );
+    let AnyState::KobPair(r) = &raised.states[0] else { panic!() };
+    assert_eq!(r.refund_tip, t.refund_tip as i64);
     let p = valid(
         &e,
         Intent::Market(MarketIntent {

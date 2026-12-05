@@ -47,7 +47,7 @@ Defaults (the wallet's, `docs/spec/matcher.md` §10):
 | IOC / FOK life (`--life`) | 300 DAA; allowed 1..600 DAA |
 | market order | an IOC auction from the best price over 200 DAA to a 3 % bound (`--slippage` changes the bound) |
 | stop band | 3 % over 300 DAA |
-| refund and keeper tips | the token program's |
+| refund and keeper tips | the token program's (a pair order: the program pair's). An IOC / FOK / market order on a KAS market raises its refund tip from the node's priority fee estimate at placement (`scaled_refund_tip`): twice the fee of its kill at that rate, at most 5 % of the KAS it trades and at most 0.5 KAS, never below the default; the plan line says "raised for the network fee now, returned unless someone else ends the order". The estimate is the one the fee ceiling reads (no extra request); a node without one leaves the default. Pair orders keep the default |
 
 Guards (also the wallet's): tick, value and 90-day bounds, self-trade, the FOK depth check, price-band warnings, and:
 

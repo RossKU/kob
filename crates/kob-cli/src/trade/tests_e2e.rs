@@ -1110,6 +1110,7 @@ fn planned(intent: crate::trade::plan::Intent, pair: bool) -> (AnyState, u64) {
         }),
         delivery: Default::default(),
         min_order_value: Default::default(),
+        kill_rate: None,
     };
     let p = plan_order(&env, &intent);
     assert!(p.ok, "{:?}", p.issues);

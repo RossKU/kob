@@ -297,6 +297,7 @@ pub fn plan_ask(
         pair: None,
         delivery: Default::default(),
         min_order_value: Default::default(),
+        kill_rate: None,
     };
     let intent = Intent::Limit(LimitIntent {
         side: Side::Sell,

@@ -163,7 +163,13 @@ fn collected_tip_extra(env: &Env, intent: &Intent) -> i64 {
 /// are those of the pair.
 fn leg_env(env: &Env, t: &Tips) -> Env {
     Env {
-        market: TokenMarket { tick: 1, keeper_tip: t.keeper_tip as i64, refund_tip: t.refund_tip as i64, ..env.market.clone() },
+        market: TokenMarket {
+            tick: 1,
+            keeper_tip: t.keeper_tip as i64,
+            refund_fee: t.refund_fee as i64,
+            refund_tip: t.refund_tip as i64,
+            ..env.market.clone()
+        },
         ..env.clone()
     }
 }

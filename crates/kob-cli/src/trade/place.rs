@@ -7,7 +7,7 @@ use kob_protocol::state::AnyState;
 use serde_json::json;
 
 use super::data;
-use super::flow::{finish, Ready};
+use super::flow::{finish_with, Ready};
 use super::market::{self, TokenMarket};
 use super::opts::{parse, Common, Parsed, COMMON_HELP};
 use super::plan::{
@@ -687,7 +687,14 @@ pub fn plan_lines(plan: &Plan, m: &TokenMarket, quote: Option<&TokenMarket>) -> 
     if let (true, Some(b)) = (d.quote_escrowed > 0, quote) {
         v.push(format!("{} into custody: {}", b.name(), units::tokens(d.quote_escrowed as i128, &b.unit())));
     }
-    v.push(format!("refund tip: {} (a keeper earns it refunding the order after it ends)", units::kas(d.refund_tip as i128)));
+    // An IOC / FOK order's tip raised for the network fee now (`plan::refund_tip_for`) says so.
+    let default_tip = plan.states.first().and_then(|s| kob_protocol::defaults::tips_for(s).ok()).map(|t| t.refund_tip as i64);
+    let raised = if default_tip.is_some_and(|t| d.refund_tip > t) {
+        "; raised for the network fee now, returned unless someone else ends the order"
+    } else {
+        ""
+    };
+    v.push(format!("refund tip: {} (a keeper earns it refunding the order after it ends{raised})", units::kas(d.refund_tip as i128)));
     if d.keeper_tip > 0 {
         v.push(format!("keeper tip per arm / trail: {}", units::kas(d.keeper_tip as i128)));
     }
@@ -965,6 +972,7 @@ pub fn env_sized(
         pair,
         delivery: Default::default(),
         min_order_value: data::min_order_value_of(health.as_ref()),
+        kill_rate: None,
     };
     Ok((env, notes))
 }
@@ -1051,8 +1059,8 @@ pub fn ready(plan: &Plan, title: String, a: &TokenMarket, b: Option<&TokenMarket
     })
 }
 
-/// What `kob place` signs: the settings, the key, the plan and the markets.
-type Planned = (Common, crate::common::Signer, Plan, TokenMarket, Option<TokenMarket>);
+/// What `kob place` signs: the settings, the key, the plan, the markets and the fee estimate read for it.
+type Planned = (Common, crate::common::Signer, Plan, TokenMarket, Option<TokenMarket>, Option<serde_json::Value>);
 
 /// Runs `kob place`.
 pub fn run(args: &[String]) -> i32 {
@@ -1091,6 +1099,9 @@ pub fn run(args: &[String]) -> i32 {
         if super::plan_pair::apply_pair_tip_defaults(&env, &mut intent, p.get("--tip").is_some(), p.get("--exit-tip").is_some()) {
             eprintln!("note: {}", super::plan_pair::PAIR_TIP_NOTE);
         }
+        // One fee estimate serves the plan (the refund tip of an IOC / FOK order) and the signing screen.
+        let estimate = super::flow::read_estimate(&c);
+        env.kill_rate = super::flow::priority_rate(estimate.as_ref());
         let mut plan = plan_order(&env, &intent);
         plan.issues.extend(notes);
         // A registry token that is not tradable is refused, and an unlisted one is flagged, as
@@ -1099,9 +1110,9 @@ pub fn run(args: &[String]) -> i32 {
             plan.ok &= i.severity != Severity::Error;
             plan.issues.push(i);
         }
-        Ok((c, signer, plan, a, b))
+        Ok((c, signer, plan, a, b, estimate))
     };
-    let (c, signer, plan, a, b) = match step() {
+    let (c, signer, plan, a, b, estimate) = match step() {
         Ok(x) => x,
         Err((code, e)) => {
             eprintln!("error: {e}");
@@ -1112,7 +1123,7 @@ pub fn run(args: &[String]) -> i32 {
     let title = format!("place {kind} {side} {}{}", a.name(), b.as_ref().map(|b| format!(" for {}", b.name())).unwrap_or_default());
     match ready(&plan, title, &a, b.as_ref()) {
         Some(r) if plan.ok || plan.built.is_some() => {
-            let code = finish(&c, &signer, r, &units_of(&a, b.as_ref()), "this order");
+            let code = finish_with(&c, &signer, r, &units_of(&a, b.as_ref()), "this order", Some(estimate));
             // After a submitted first order of a token without a registry entry, its decimals are
             // recorded for the next command on the token, while the indexer has not seen the order.
             if code == 0 && !c.dry_run && matches!(a.decimals_from, market::DecimalsFrom::Entered | market::DecimalsFrom::Remembered) {

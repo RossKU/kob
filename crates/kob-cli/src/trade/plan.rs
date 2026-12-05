@@ -37,14 +37,15 @@
 
 use kob_protocol::build::{build, Action, CreateOrder};
 use kob_protocol::defaults::{
-    day_order, default_min_fill, default_min_fill_ifd, default_min_fill_pair, default_min_touch, pair_tips, DEFAULT_ORDER_CARRIER,
+    day_order, default_min_fill, default_min_fill_ifd, default_min_fill_pair, default_min_touch, pair_tips, scaled_refund_tip,
+    DEFAULT_ORDER_CARRIER,
 };
 use kob_protocol::payload::recover_orders;
 use kob_protocol::state::{
-    AnyState, AskState, BidState, Borrow, CondAskState, CondBidState, IfdAskState, IfdBidState, PairState, NO_BORROW, SIDE_ASK,
-    SIDE_BID,
+    quote_exact, AnyState, AskState, BidState, Borrow, CondAskState, CondBidState, IfdAskState, IfdBidState, PairState, Round,
+    NO_BORROW, SIDE_ASK, SIDE_BID, TIF_GTC,
 };
-use kob_protocol::tx::{BuiltTx, FeeMode, FeeOptions, KeyUtxo, TokenUtxo, COVENANT_OUTPUT_MIN, DUST_OUTPUT_MIN};
+use kob_protocol::tx::{BuiltTx, FeeMode, FeeOptions, KeyUtxo, TokenUtxo, COVENANT_OUTPUT_MIN, DUST_OUTPUT_MIN, MIN_FEE_RATE};
 use kob_protocol::Family;
 
 use super::delivery::{self, Choice, Class, Resolved};
@@ -304,6 +305,9 @@ pub struct Env {
     pub delivery: delivery::Request,
     /// The minimum order value of the indexer's executor.
     pub min_order_value: MinOrderValue,
+    /// The node's priority-bucket fee rate (sompi per gram) when the order is placed, which sizes
+    /// the refund tip of an IOC / FOK order ([`refund_tip_for`]). `None`: the default tip.
+    pub kill_rate: Option<u64>,
 }
 
 impl Env {
@@ -1488,6 +1492,23 @@ pub(crate) fn verify_built(
 
 // ------------------------------------------------------------------------- plain kinds (simple.ts)
 
+/// The refund tip of a new plain KAS order (`KobAsk` / `KobBid`).
+///
+/// An IOC / FOK order (`tif` not GTC, market orders included) ends within a minute by a keeper's
+/// kill at the priority rate, so its tip is [`scaled_refund_tip`] at `env.kill_rate` over the relay
+/// floor, at most 5 % of `value`, the KAS the order trades (sompi). Every other order, and any
+/// order without a rate, carries the program's default.
+pub(crate) fn refund_tip_for(env: &Env, tif: i64, value: Option<i128>) -> i64 {
+    let m = &env.market;
+    match env.kill_rate {
+        Some(rate) if tif != TIF_GTC && m.refund_fee >= 0 && m.refund_tip >= 0 => {
+            let value = value.unwrap_or(0).clamp(0, u64::MAX as i128) as u64;
+            scaled_refund_tip(m.refund_fee as u64, m.refund_tip as u64, rate, MIN_FEE_RATE, value).min(i64::MAX as u64) as i64
+        }
+        _ => m.refund_tip,
+    }
+}
+
 pub(crate) fn make_ask(env: &Env, p: &Draft, min_fill: i64) -> AnyState {
     let m = &env.market;
     let s = AskState {
@@ -1503,7 +1524,7 @@ pub(crate) fn make_ask(env: &Env, p: &Draft, min_fill: i64) -> AnyState {
         tif: p.tif,
         active_from: p.active_from,
         expiry_daa: p.expiry_daa,
-        refund_tip: m.refund_tip,
+        refund_tip: refund_tip_for(env, p.tif, quote_exact(p.amount, p.price, m.scale, Round::Down)),
         interval: p.interval,
         max_fill: p.max_fill,
         slope: p.slope,
@@ -1534,7 +1555,7 @@ pub(crate) fn make_bid(env: &Env, p: &Draft, min_fill: i64, dl: &Resolved) -> An
         tif: p.tif,
         active_from: p.active_from,
         expiry_daa: p.expiry_daa,
-        refund_tip: m.refund_tip,
+        refund_tip: refund_tip_for(env, p.tif, quote_exact(p.amount, p.limit_price, m.scale, Round::Down)),
         reserve: 0,
         delivery_carrier: env.carrier(),
         interval: p.interval,

@@ -102,6 +102,8 @@ pub struct TokenMarket {
     pub scale: i64,
     /// Price step in sompi per whole token, 1 for none.
     pub tick: i64,
+    /// Measured refund fee of the program at the relay floor, in sompi.
+    pub refund_fee: i64,
     /// Default refund tip of the program, in sompi.
     pub refund_tip: i64,
     /// Default keeper tip of the program, in sompi.
@@ -158,6 +160,7 @@ impl TokenMarket {
             slots: t.slots,
             scale: default_scale(decimals),
             tick,
+            refund_fee: tip.refund_fee as i64,
             refund_tip: tip.refund_tip as i64,
             keeper_tip: tip.keeper_tip as i64,
             genesis_verified: false,

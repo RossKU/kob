@@ -61,8 +61,25 @@ pub fn check_network_first(c: &Common) -> Result<(), String> {
     crate::wrpc::check_node_network(c.need_node()?, &c.network, crate::common::NODE_TIMEOUT)
 }
 
+/// The node's fee estimate (`getFeeEstimate`, one request per node of the command), or none.
+pub fn read_estimate(c: &Common) -> Option<Value> {
+    c.need_node().ok().and_then(crate::congestion::answer)
+}
+
+/// The priority-bucket rate of a fee estimate, sompi per gram, rounded up (none: no usable
+/// estimate).
+pub fn priority_rate(estimate: Option<&Value>) -> Option<u64> {
+    estimate.and_then(|a| kob_protocol::fee_estimate::FeeEstimate::parse(a).ok()).map(|e| e.priority.ceil() as u64)
+}
+
 /// Shows the plan, confirms, signs and submits, and returns the process exit code.
-pub fn finish(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hint: &str) -> i32 {
+pub fn finish(c: &Common, signer: &Signer, r: Ready, units: &Units, argv_hint: &str) -> i32 {
+    finish_with(c, signer, r, units, argv_hint, None)
+}
+
+/// [`finish`] with the node's fee estimate the command read already while planning (`Some`; its
+/// inner `None`: the node gave none). With `None` it is read here.
+pub fn finish_with(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hint: &str, read: Option<Option<Value>>) -> i32 {
     // The plan was read from this node, so it must run the network the command names before
     // anything is shown as a plan of that network or signed.
     if let Err(e) = c.need_node().and_then(|n| crate::wrpc::check_node_network(n, &c.network, crate::common::NODE_TIMEOUT)) {
@@ -71,8 +88,8 @@ pub fn finish(c: &Common, signer: &Signer, mut r: Ready, units: &Units, argv_hin
     }
     // With contended blocks and no --fee-rate or --priority-fee, one line goes to stderr, never
     // into the --json document. The fee stays the relay minimum.
-    // One estimate serves the note and the fee ceiling.
-    let estimate = c.need_node().ok().and_then(crate::congestion::answer);
+    // One estimate serves the note, the fee ceiling and the refund tip of an IOC / FOK order.
+    let estimate = read.unwrap_or_else(|| read_estimate(c));
     if let Some(n) = crate::congestion::note_from(estimate.as_ref(), c.fee_rate, c.priority_fee) {
         eprintln!("{n}");
     }

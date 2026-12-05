@@ -192,6 +192,31 @@ pub fn tip_for_fee(fee: u64) -> u64 {
     (2 * fee).div_ceil(TIP_ROUNDING) * TIP_ROUNDING
 }
 
+/// The most [`scaled_refund_tip`] raises a refund tip to, sompi (0.5 KAS). It is the largest
+/// refund tip the web app's private-key signer accepts.
+pub const SCALED_REFUND_TIP_MAX: u64 = 50_000_000;
+
+/// The refund tip of an order a keeper kills within a minute of its placement (an IOC, FOK or
+/// market order on a KAS market), sized from the fee rate a kill pays now.
+///
+/// `refund_fee` is the measured refund fee at `floor` sompi per gram ([`Tips::refund_fee`], at the
+/// relay minimum), `default_tip` the order's default refund tip ([`Tips::refund_tip`]), `rate` the
+/// node's priority-bucket fee rate at placement, sompi per gram, and `order_value` the KAS the
+/// order trades, sompi. The tip is `tip_for_fee(ceil(refund_fee × rate / floor))`, at least
+/// `default_tip` and at most `max(default_tip, min(SCALED_REFUND_TIP_MAX, order_value / 20))`: a
+/// raised tip never takes more than 5 % of the order's value. A `rate` at or below `floor`, or a
+/// `floor` of 0, gives `default_tip`.
+pub fn scaled_refund_tip(refund_fee: u64, default_tip: u64, rate: u64, floor: u64, order_value: u64) -> u64 {
+    let cap = default_tip.max(SCALED_REFUND_TIP_MAX.min(order_value / 20));
+    if floor == 0 || rate <= floor {
+        return default_tip;
+    }
+    let fee = (refund_fee as u128 * rate as u128).div_ceil(floor as u128);
+    // tip_for_fee(fee) >= fee, so a fee at or above the cap gives the cap.
+    let tip = if fee >= cap as u128 { cap } else { tip_for_fee(fee as u64) };
+    tip.max(default_tip).min(cap)
+}
+
 const TIPS_JSON: &str = include_str!("../data/keeper_tips.json");
 
 /// The committed table (program name -> tips).
@@ -416,6 +441,35 @@ mod tests {
         let max_refund = tips_table().values().map(|t| t.refund_tip).max().unwrap();
         assert!(20 * max_keeper + max_refund <= DEFAULT_ORDER_CARRIER, "{max_keeper} {max_refund}");
         assert!(2 * 20 * max_keeper <= DEFAULT_ORDER_CARRIER);
+    }
+
+    #[test]
+    fn scaled_refund_tip_follows_the_kill_rate_within_the_caps() {
+        const BIG: u64 = 10_000_000_000;
+        let f = |rate, value| scaled_refund_tip(1_740_000, 3_500_000, rate, 100, value);
+        assert_eq!(f(100, BIG), 3_500_000);
+        assert_eq!(f(50, BIG), 3_500_000);
+        assert_eq!(f(196, BIG), 6_900_000);
+        assert_eq!(f(1_000, BIG), 34_800_000);
+        assert_eq!(f(1_852, BIG), 50_000_000);
+        // At most 5 % of the order's value, never below the default.
+        assert_eq!(f(1_852, 400_000_000), 20_000_000);
+        assert_eq!(f(1_852, 100_000_000), 5_000_000);
+        assert_eq!(f(1_852, 50_000_000), 3_500_000);
+        assert_eq!(f(196, 100_000_000), 5_000_000);
+        assert_eq!(f(1_852, 0), 3_500_000);
+        assert_eq!(scaled_refund_tip(6_300_000, 12_600_000, 10_000, 100, BIG), 50_000_000);
+        // A default above the cap stays.
+        assert_eq!(scaled_refund_tip(30_000_000, 60_000_000, 500, 100, BIG), 60_000_000);
+        // No floor, or no overflow at the extremes.
+        assert_eq!(scaled_refund_tip(1_740_000, 3_500_000, 1_000, 0, BIG), 3_500_000);
+        assert_eq!(scaled_refund_tip(u64::MAX, 3_500_000, u64::MAX, 100, u64::MAX), SCALED_REFUND_TIP_MAX);
+        assert_eq!(scaled_refund_tip(0, 3_500_000, 1_000, 100, BIG), 3_500_000);
+        // Every program's default at the relay floor is its own default.
+        let floor = crate::tx::MIN_FEE_RATE;
+        for t in tips_table().values() {
+            assert_eq!(scaled_refund_tip(t.refund_fee, t.refund_tip, floor, floor, BIG), t.refund_tip);
+        }
     }
 
     #[test]

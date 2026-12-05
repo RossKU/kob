@@ -89,7 +89,7 @@ impl Default for FeePolicy {
         FeePolicy {
             dynamic: true,
             floor: kob_protocol::tx::MIN_FEE_RATE,
-            max_rate: 1_000,
+            max_rate: 10_000,
             max_tx_fee: 100_000_000,
             refresh_ms: 10_000,
             max_age_ms: 60_000,
@@ -132,7 +132,7 @@ pub struct FeeArgs {
     #[arg(long)]
     pub no_fee_estimate: bool,
     /// The highest rate the fee estimate may raise a transaction to, sompi per gram.
-    #[arg(long, default_value_t = 1_000)]
+    #[arg(long, default_value_t = 10_000)]
     pub fee_max_rate: u64,
     /// The most one transaction pays in fees, KAS (0: no total cap). Never pushes a transaction
     /// below `--fee-rate`.
