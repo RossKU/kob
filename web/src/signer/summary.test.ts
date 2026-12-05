@@ -216,6 +216,21 @@ describe('signer summary: prices that cannot be misread, the flipped view in its
     expect(one.rows.map((r) => r.id)).not.toContain('fillCarriers');
   });
 
+  it('a market buy of several fills, said as a trade, pays at most for the most it may receive', () => {
+    const s = summarize(kob, plan(form('market', 'buy', { amount: '10', maxFills: '3' })), FIXTURE_MAKER, hint(false));
+    const line = (id: string) => s.lines.find((l) => l.id === id)!;
+    expect(s.title).toBe('Buy TUSD');
+    expect(line('youReceive').label).toBe('You receive up to');
+    expect(line('youPay').label).toBe('You pay at most');
+    const units = (v: string, dec: number) => { const [w, f = ''] = v.split(' ')[0]!.split('.'); return BigInt(w! + f.padEnd(dec, '0')); };
+    const quantity = units(line('youReceive').value, 8);
+    const d = s.decoded.orders[0]!.description;
+    const end = d.auction && d.auction.slope > 0n ? d.auction.priceEnd : d.price;
+    // more than the 10 typed, and the pay row is for that same quantity at the worst price with the tip
+    expect(quantity).toBeGreaterThan(10n * 10n ** 8n);
+    expect(units(line('youPay').value, 8)).toBe((quantity * (end + d.tip) + d.scale - 1n) / d.scale);
+  });
+
   it('a market buy of several fills says plainly that it may deliver MORE than the amount, and that Fills is cut to what the minimum fill allows', () => {
     // 10 tokens, minimum fill 2.5: 4 fills at most, so the 5 typed are cut to 4; 4 carriers of 10
     // KAS in the escrow

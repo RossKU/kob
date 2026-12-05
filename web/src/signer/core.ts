@@ -16,7 +16,7 @@ import { creationSummary, sessionSummary, summarize, type SignerSummary } from '
 import { admitStep, mergeFacts, openState, recordStep, sessionTerms, stepsLeft, type MergeFacts, type SessionState, type SessionTerms } from './session';
 import { RETIME_MAX_COUNT, RETIME_WINDOW_MS, retimable, sameOrBetter, signedOutpoints } from './retime';
 import type { RegistryRow } from './table';
-import { trustedHints } from './trusted-hints';
+import { trustedHints, withListedTickers } from './trusted-hints';
 
 /** The error for key text that is not a private key. Its message never contains the input. */
 export class SignerKeyError extends Error {
@@ -85,6 +85,11 @@ export interface SignerCoreDeps {
    * hint is shown as unverified.
    */
   registryHash?: string;
+  /**
+   * The covenant id and ticker of each token of the pinned table, built into the bundle with its
+   * hash (main.ts). A token it does not list that takes a listed ticker is marked so.
+   */
+  registryTickers?: readonly { covenantId: string; ticker: string }[];
 }
 
 /** The signer's logic as the page drives it. */
@@ -130,7 +135,9 @@ export function createSignerCore(deps: SignerCoreDeps): SignerCore {
   const { sdk, kob, post } = deps;
   // The hints of a request as the frame may show them. A registry label shows only when the app's
   // table is the pinned one (table.ts).
-  const hintsOf = (m: { tokens: TokenHint[]; registry?: RegistryRow[] }): TokenHint[] => trustedHints(m.tokens, m.registry, deps.registryHash);
+  // A token the pinned table does not list whose ticker is a listed one's is marked so, from the
+  // frame's own copy of the table's tickers (`registryTickers`).
+  const hintsOf = (m: { tokens: TokenHint[]; registry?: RegistryRow[] }): TokenHint[] => withListedTickers(trustedHints(m.tokens, m.registry, deps.registryHash), deps.registryTickers ?? []);
   let key: FullPrivateKey | null = null;
   let pub: Hex | null = null;
   let pending: PendingRequest | null = null;

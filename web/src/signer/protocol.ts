@@ -89,6 +89,11 @@ export interface TokenHint {
    */
   source?: 'declared' | 'issued' | 'program' | 'scale' | 'assumed';
   /**
+   * Set by the frame alone (trusted-hints.ts `withListedTickers`): the token is not the one the
+   * pinned table lists under this ticker.
+   */
+  listedAs?: string;
+  /**
    * With `source: 'program'`, the source of the decimals as the app names it, such as
    * `KaspaRocket convention`. It is a label only.
    */

@@ -16,6 +16,8 @@ import { pubkeyOf } from '../testing/local-signer';
 import { genesisClaimOf } from '../wallet/create';
 import { decodeSigning } from '../kob/decode';
 import { averagePrice } from './shapes';
+import { withListedTickers } from './trusted-hints';
+import type { TokenHint } from './protocol';
 import { formatKas } from '../kob/units';
 import { t } from '../i18n';
 
@@ -97,9 +99,11 @@ describe('every fact of the summary is in exactly one tier', () => {
       primary: [['youPay', '10 EXKCC'], ['youReceive', '24.99 KAS'], ['limitPrice', '2.5 KAS'], ['lockedOrder', '20 KAS']],
       details: [['walletKas', '−20.008004 KAS'], WHOLE_ID],
     });
-    expect(limit.lines.find((l) => l.id === 'youReceive')!.label).toBe('You receive at least');
+    // a resting limit order receives that only if it fills in full
+    expect(limit.lines.find((l) => l.id === 'youReceive')!.label).toBe('If filled, you receive at least');
     expect(limit.orders[0]).toMatchObject({ inline: true, tokenAbove: true });
-    expect(rowTiers(limit)).toEqual({ primary: ['tip', 'expiry'], details: ['amount', 'minFill', 'price', 'allIn', 'refundOpen', 'refundTip', 'value'] });
+    // the all-in price (2.499 KAS, the tip off) is not the limit price: it stays primary
+    expect(rowTiers(limit)).toEqual({ primary: ['allIn', 'tip', 'expiry'], details: ['amount', 'minFill', 'price', 'refundOpen', 'refundTip', 'value'] });
     const row = (id: string) => limit.orders[0]!.rows.find((r) => r.id === id)!;
     expect([row('tip').short, row('tip').shown]).toEqual(['Priority tip (per token)', '0.001 KAS']);
     // the full row stays in the model
@@ -107,6 +111,8 @@ describe('every fact of the summary is in exactly one tier', () => {
     const ioc = frame(planOrder(makeEnv(), { type: 'ioc', side: 'sell', amount: 2n * TOK, price: 200_000_000n }).built!, FMAKER, HINT);
     expect(ioc.title).toBe('Sell EXKCC');
     expect(ioc.mode).toBe('IOC limit order');
+    // it fills now or not at all
+    expect(ioc.lines.find((l) => l.id === 'youReceive')!.label).toBe('You receive at least');
     expect(tiers(ioc).primary.map(([id]) => id)).toEqual(['youPay', 'youReceive', 'limitPrice', 'lockedOrder']);
     expect(tiers(ioc).primary[0]).toEqual(['youPay', '2 EXKCC']);
   });
@@ -198,7 +204,13 @@ describe('Details never holds a problem, a warning or a payment to another key',
       expect(s.lines.filter((l) => l.tier === 'details' && (l.id === 'refused' || l.id === 'paid' || l.id === 'toOthers' || l.id === 'tokensToOthers' || l.dir !== null))).toEqual([]);
       // a refund tip row is folded only at or below the program's default (its own test below)
       // an order drawn inline folds the rows its trade rows say
-      for (const o of s.orders) for (const r of [...o.rows, ...(o.exit?.rows ?? [])]) if (r.id !== 'refundTip') expect(r.tier === 'details', `${r.id}`).toBe(DETAIL_ORDER_ROW_IDS.has(r.id ?? '') || (!!o.inline && ['amount', 'budget', 'buys', 'maxReceive', 'allIn', 'price'].includes(r.id ?? '')));
+      for (const o of s.orders) for (const r of [...o.rows, ...(o.exit?.rows ?? [])]) if (r.id !== 'refundTip' && r.id !== 'allIn') expect(r.tier === 'details', `${r.id}`).toBe(DETAIL_ORDER_ROW_IDS.has(r.id ?? '') || (!!o.inline && ['amount', 'budget', 'buys', 'maxReceive', 'price'].includes(r.id ?? '')));
+      // an all-in price folds only when it says the limit price again
+      for (const o of s.orders.filter((x) => x.inline)) {
+        const shown = (id: string) => { const r = o.rows.find((x) => x.id === id); return r ? (r.shown ?? r.value) : undefined; };
+        const allIn = o.rows.find((x) => x.id === 'allIn');
+        if (allIn) expect(allIn.tier === 'details').toBe(shown('allIn') === shown('price'));
+      }
       // every token the request names has its whole id under Details
       const named = [...s.decoded.net.tokens.filter((x) => x.walletDelta !== 0n).map((x) => x.ref.covenantId), ...s.decoded.orders.flatMap((o) => (o.description.pair ? [o.description.pair.base.covId, o.description.pair.quote.covId] : [o.description.tokenCovId]))];
       for (const cov of named) expect(s.lines.some((l) => l.id === 'tokenWholeId' && l.value === cov), cov).toBe(true);
@@ -297,3 +309,30 @@ describe('a pair order keeps the unit of its prices', () => {
     expect(rows.filter((r) => r.shown !== undefined || r.short !== undefined)).toEqual([]);
   });
 });
+
+describe('a token that takes a listed ticker without being the listed token', () => {
+  const LISTED = [{ covenantId: 'ab'.repeat(32), ticker: 'TUSD' }];
+  const take = (hint: TokenHint[]) => frame(takeOf('buy'), FMAKER, withListedTickers(hint, LISTED));
+  it('a declared "TUSD" or "tusd" of another covenant id gets a primary caveat line', () => {
+    for (const ticker of ['TUSD', 'tusd']) {
+      const s = take([{ covenantId: TOKEN_ID, ticker, decimals: 3, source: 'declared' }]);
+      const line = s.lines.find((l) => l.id === 'tokenId')!;
+      expect(line.tier).toBeUndefined();
+      expect(line.sub).toBe(`${SHORT_ID}, not the listed TUSD`);
+      // the title and the unit stay as they are
+      expect(s.title).toBe(`Buy ${ticker}`);
+    }
+  });
+
+  it('the listed token itself and a declared ticker the table does not list get none', () => {
+    expect(withListedTickers([{ covenantId: 'ab'.repeat(32), ticker: 'TUSD', decimals: 8 }], LISTED)[0]!.listedAs).toBeUndefined();
+    const other = take([{ covenantId: TOKEN_ID, ticker: 'EXKCC', decimals: 3, source: 'declared' }]);
+    expect(other.lines.some((l) => l.id === 'tokenId')).toBe(false);
+  });
+
+  it('a page cannot set or clear the mark itself', () => {
+    const hints = withListedTickers([{ covenantId: TOKEN_ID, ticker: 'EXKCC', decimals: 3, source: 'declared', listedAs: 'X' }], LISTED);
+    expect(hints[0]!.listedAs).toBeUndefined();
+  });
+});
+

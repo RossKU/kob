@@ -15,6 +15,24 @@ import { tableHash, type RegistryRow } from './table';
  * decimals nothing states. An order of the transaction can still name its own scale (summary.ts
  * `withOrderScales`). The decimals the app names are not used for it.
  */
+/** A ticker as the listed-ticker check compares it: trimmed, in lower case. */
+const tickerKey = (t: string): string => t.trim().toLowerCase();
+
+/**
+ * Marks a token the pinned table does not list whose ticker is a listed token's (`listedAs`), so the
+ * frame says that it is not the listed one. `listed` is the frame's own copy of the pinned table's
+ * tickers, built into the bundle, never the request's. A hint's own `listedAs` is dropped: only
+ * this sets it.
+ */
+export function withListedTickers(hints: readonly TokenHint[], listed: readonly { covenantId: string; ticker: string }[]): TokenHint[] {
+  return hints.map((h) => {
+    const { listedAs: _fromApp, ...rest } = h;
+    if (!h.ticker) return rest;
+    const same = listed.find((r) => tickerKey(r.ticker) === tickerKey(h.ticker) && r.covenantId.toLowerCase() !== h.covenantId.toLowerCase());
+    return same ? { ...rest, listedAs: same.ticker } : rest;
+  });
+}
+
 export function trustedHints(hints: readonly TokenHint[], rows: readonly RegistryRow[] | undefined, pinned: string | undefined): TokenHint[] {
   const listed = rows && pinned && tableHash(rows) === pinned ? new Map(rows.map((r) => [r.covenantId, r])) : null;
   return hints.map((h) => {

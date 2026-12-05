@@ -113,8 +113,8 @@ export interface SummaryOrder {
   /** The frame's heading: the title and the token's ticker, as in "Sell limit order · EXKCC". */
   heading?: string;
   /**
-   * Set in the frame when a token row above names the order's token by the same text, so the order
-   * does not repeat it.
+   * Set in the frame when the order's token line would say only its ticker (the heading says it), or
+   * when a token row above says the same caveat, so the order does not repeat it.
    */
   tokenAbove?: boolean;
   /**
@@ -362,10 +362,14 @@ function frameTokenText(covenantId: Hex, h: TokenHint | undefined, ticker = fals
  * What the frame must say of a token in its primary rows, or null. A token whose ticker the frame
  * shows as a label and whose decimals a hint states (`frameTicker`), and that the app names no
  * other way, needs nothing there: its ticker is the unit and its whole id is under Details. Any
- * other gets its first and last 8 hex with what is known of it and from where, a caveat.
+ * other gets its first and last 8 hex with what is known of it and from where, a caveat. A token
+ * that takes the ticker of one the pinned table lists gets its first and last 8 hex and "not the
+ * listed …".
  * `ticker` puts the ticker first, where no row label names it.
  */
 function frameTokenCaveat(covenantId: Hex, h: TokenHint | undefined, ticker = false): string | null {
+  // a token the pinned table does not list that takes a listed ticker says so (`listedAs`)
+  if (h?.listedAs) return t('signer.token.notListed', { id: shortId(covenantId), ticker: h.listedAs });
   const { appName } = frameTokenFacts(h);
   return frameTicker(h) && !appName ? null : frameTokenText(covenantId, h, ticker);
 }
@@ -979,9 +983,9 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
 
 /**
  * Says a take of one token as "You pay" and "You receive", without signs, in place of its KAS and
- * token rows, when one leaves the wallet and the other comes to it. The token's identity, its
- * name over the first and last 8 hex of its id, follows the fee. Any other take keeps its signed
- * rows.
+ * token rows, when one leaves the wallet and the other comes to it. Where the token has a caveat,
+ * its line (its name over its short id and the caveat) follows the fee. Any other take keeps its
+ * signed rows.
  */
 function payReceive(lines: SummaryLine[], s: SigningSummary, hints: readonly TokenHint[]): boolean {
   const kasAt = lines.findIndex((l) => l.id === 'kas');
@@ -1072,21 +1076,31 @@ function unifiedPlacement(lines: SummaryLine[], orders: SummaryOrder[], s: Signi
     if (!exact) return null;
     // what the tokens cost at the order's worst price with its tip, rounded up: the rest of what it
     // locks (carriers, tips, reserves) is not paid for the tokens
-    const cost = (amount * (end + d.tip) + d.scale - 1n) / d.scale;
+    // A multi-fill market buy can receive more than its amount (`maxReceiveOf`): the pay row is
+    // the most for the quantity the receive row says.
+    const power = isMultiFillMarket(d) ? maxReceiveOf(o, kob) : undefined;
+    const quantity = power !== undefined && power > amount ? power : amount;
+    const cost = (quantity * (end + d.tip) + d.scale - 1n) / d.scale;
     if (cost <= 0n || cost > k.locked.total) return null;
     pay = kas(cost);
-    const power = isMultiFillMarket(d) ? maxReceiveOf(o, kob) : undefined;
-    receive = tokenText(d.tokenCovId, power !== undefined && power > amount ? power : amount);
+    receive = tokenText(d.tokenCovId, quantity);
     locked = k.locked.total - cost;
   }
   const order = orders[0]!;
   const caveat = frameTokenCaveat(d.tokenCovId, hint);
   const price = order.rows.find((r) => r.id === 'price');
+  // the all-in price stays a primary row of the order where it is not the limit price
+  const allIn = order.rows.find((r) => r.id === 'allIn');
+  const covered = new Set([...TRADE_COVERED_ROWS].filter((id) => id !== 'allIn' || !allIn || !price || (allIn.shown ?? allIn.value) === (price.shown ?? price.value)));
+  // A sell that may rest receives its least only if it fills in full. One that fills now or not at
+  // all (IOC, FOK, market) receives at least that.
+  const code = orderTypeCode(d, o.deadline);
+  const immediate = ['ioc', 'fok', 'market', 'marketFok', 'marketFills'].includes(code);
   const token = lines.find((l) => l.id === 'token');
   const notes = lines.filter((l) => (l.id ?? '').startsWith('note:'));
   const out: SummaryLine[] = [
     { id: 'youPay', label: t(sell ? 'signer.take.youPay' : 'signer.trade.payAtMost'), value: pay, dir: 'out' },
-    { id: 'youReceive', label: t(sell ? 'signer.trade.receiveAtLeast' : 'signer.trade.receiveUpTo'), value: receive, dir: null },
+    { id: 'youReceive', label: t(sell ? (immediate ? 'signer.trade.receiveAtLeast' : 'signer.trade.receiveIfFilled') : 'signer.trade.receiveUpTo'), value: receive, dir: null },
     ...(price ? [{ id: 'limitPrice', label: price.short ?? price.label, value: price.shown ?? price.value, dir: null }] : []),
     ...notes,
     { id: 'lockedOrder', label: t('signer.trade.locked'), value: kas(locked), dir: null, afterFee: true, ...(locked > k.fee ? {} : { tier: 'details' as const }) },
@@ -1094,13 +1108,11 @@ function unifiedPlacement(lines: SummaryLine[], orders: SummaryOrder[], s: Signi
     ...(sell ? [] : [{ id: 'lockedAll', label: t('signer.trade.lockedAll'), value: kas(k.locked.total), dir: null }]),
     ...(caveat ? [{ id: 'tokenId', label: token?.label ?? tokenName(d.tokenCovId, hint, true), value: '', dir: null, afterFee: true, last: true, short: frameTokenShort(hint), sub: caveat }] : []),
   ];
-  const mode = order.title.replace(/^(Sell|Buy)\s+/, '');
   return {
     title: t(sell ? 'signer.trade.sell' : 'signer.trade.buy', { ticker: frameTicker(hint) ?? t('signer.token.unit') }),
-    // "Limit order" reads as "limit order"; "IOC limit order" keeps its capitals
-    mode: /^[A-Z][a-z]/.test(mode) ? mode.charAt(0).toLowerCase() + mode.slice(1) : mode,
+    mode: t('signer.trade.mode', { type: t(FLIP_TYPE[code] ?? 'signer.flip.type.limit') }),
     lines: out,
-    orders: [{ ...order, inline: true, tokenAbove: true, rows: order.rows.map((r) => (r.id && TRADE_COVERED_ROWS.has(r.id) ? { ...r, tier: 'details' as const } : r)) }],
+    orders: [{ ...order, inline: true, tokenAbove: true, rows: order.rows.map((r) => (r.id && covered.has(r.id) ? { ...r, tier: 'details' as const } : r)) }],
   };
 }
 

@@ -447,8 +447,8 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   const fee = valueCells(s.fee, { 'data-testid': 'signer-fee' });
   fee.forEach((dd, j) => cells.text.set(`fee${j ? ':unit' : ''}`, dd));
   list.append(el('div', { class: `line fee${rowClass(fee)}` }, el('dt', {}, t(req.session || s.feeApart ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
-  // under the fee: what stays locked in a new order, then the rows of an order drawn inline, then a
-  // trade's token, its name over its short id
+  // under the fee: what stays locked in a new order, then the rows of an order drawn inline, then
+  // the caveat line of a trade's token where it has one
   const after = (last: boolean) => s.lines.forEach((l, i) => l.afterFee && !!l.last === last && (l.tier === 'details' ? detailList : list).append(lineView(l, i, cells)));
   after(false);
   // The order rows folded under Details, after the summary's own, each order's under its heading
@@ -586,7 +586,7 @@ async function boot(): Promise<void> {
   const [sdk, kob] = await Promise.all([loadKaspaSdk(), loadKob()]);
   // The frame's own monotonic clock. Re-time windows and a session's expiry never follow the app's
   // clock or a change of the system time.
-  const core = createSignerCore({ sdk, kob, post, registryHash: __KOB_REGISTRY_TABLE_HASH__, now: () => performance.now() });
+  const core = createSignerCore({ sdk, kob, post, registryHash: __KOB_REGISTRY_TABLE_HASH__, registryTickers: __KOB_REGISTRY_TICKERS__, now: () => performance.now() });
   window.addEventListener('message', (e) => {
     if (!fromParent(e, window.parent, APP_ORIGIN)) return;
     const m = parseAppMessage(e.data);
