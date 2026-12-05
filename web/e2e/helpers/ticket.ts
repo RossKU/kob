@@ -162,7 +162,8 @@ const readTable = (root: Element, ids: TableIds) => {
   // the frame draws a number and its unit in two cells, and a token's id in a small cell under them
   const valueOf = (line: Element) => [...line.querySelectorAll(':scope > dd:not(.sub)')].map(text).join(' ');
   const lines: { label: string; value: string }[] = [];
-  for (const el of byId(ids.summary)?.querySelectorAll(ids.line) ?? []) if (!el.classList.contains(ids.feeLine)) lines.push({ label: text(el.querySelector('dt')), value: valueOf(el) });
+  // the rows of an order the frame draws inline in its table carry `data-order`: they are the order's
+  for (const el of byId(ids.summary)?.querySelectorAll(ids.line) ?? []) if (!el.classList.contains(ids.feeLine) && !el.hasAttribute('data-order')) lines.push({ label: text(el.querySelector('dt')), value: valueOf(el) });
   const order = (el: Element): { title: string; token: string; rows: Record<string, string>; exit: unknown } => {
     const rows: Record<string, string> = {};
     // a start or an expiry is said from the clock ("in 28 s" over its DAA score): read as the DAA
@@ -181,7 +182,8 @@ const readTable = (root: Element, ids: TableIds) => {
     // names carries it as `data-token` instead of a token line
     const head = el.querySelector(':scope > ' + ids.head);
     const token = el.querySelector(':scope > ' + ids.token);
-    return { title: text(head?.querySelector(':scope > span:first-child') ?? head), token: token ? text(token) : (el.getAttribute('data-token') ?? ''), rows, exit: exit ? order(exit) : null };
+    // an order drawn inline is a hidden marker that names its title
+    return { title: el.getAttribute('data-title') ?? text(head?.querySelector(':scope > span:first-child') ?? head), token: token ? text(token) : (el.getAttribute('data-token') ?? ''), rows, exit: exit ? order(exit) : null };
   };
   const orders = [...root.querySelectorAll(`[data-testid^="${ids.order}"]`)].filter((e) => !(e as HTMLElement).dataset.testid!.endsWith('-exit') && !(e as HTMLElement).dataset.testid!.endsWith('problems')).map(order);
   const fee = byId(ids.fee);

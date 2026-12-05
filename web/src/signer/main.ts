@@ -323,8 +323,10 @@ function valueTexts(out: Map<string, { value: string; daa?: string }>, key: stri
  * One order the request creates or amends, with its title, token and terms. An if-done entry's
  * committed exit is nested below.
  */
-function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, folded: { title: string; rows: HTMLElement[] }[]): HTMLElement {
-  const rows = el('dl', { class: 'lines' });
+function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, folded: { title: string; rows: HTMLElement[] }[], list: HTMLElement): HTMLElement {
+  // A single plain order of a trade is drawn inline (summary.ts `unifiedPlacement`): its rows go
+  // into the summary's own table, and a hidden marker names the order for tests.
+  const rows = o.inline ? list : el('dl', { class: 'lines' });
   const fold: HTMLElement[] = [];
   o.rows.forEach((r, j) => {
     const k = `${key}:r:${j}`;
@@ -332,12 +334,17 @@ function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, f
     const values = r.daa ? [timeCell(cells, k, r.value, r.daa)] : valueCells(value);
     if (!r.daa) values.forEach((dd, j) => cells.text.set(`${k}${j ? ':unit' : ''}`, dd));
     // the row's complete label and value, as the model holds them, and the order a folded row belongs to
-    const attrs = { class: `line${rowClass(values)}`, 'data-label': r.label, 'data-value': r.value, ...(r.tier === 'details' ? { 'data-order': testid } : {}) };
+    const attrs = { class: `line${rowClass(values)}`, 'data-label': r.label, 'data-value': r.value, ...(r.tier === 'details' || o.inline ? { 'data-order': testid } : {}) };
     const row = el('div', attrs, el('dt', {}, r.short ?? r.label), ...values);
     if (r.tier === 'details') fold.push(row);
     else rows.append(row);
   });
   if (fold.length) folded.push({ title: o.heading ?? o.title, rows: fold });
+  if (o.inline) {
+    const marker = el('div', { 'data-testid': testid, 'data-title': o.title, 'data-token': o.token });
+    marker.hidden = true;
+    return marker;
+  }
   // The heading names the ticker when a row above names the token, and the order does not repeat
   // its id.
   const title = el('span', {}, o.title);
@@ -345,14 +352,14 @@ function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, f
   cells.text.set(`${key}:title`, title);
   const token = o.tokenAbove ? [] : [el('p', { class: 'muted token' }, o.token)];
   if (token[0]) cells.text.set(`${key}:token`, token[0]);
-  return el('section', { class: 'order', 'data-testid': testid, 'data-token': o.token }, h2, ...token, rows, ...(o.exit ? [orderView(o.exit, `${testid}-exit`, cells, `${key}:x`, folded)] : []));
+  return el('section', { class: 'order', 'data-testid': testid, 'data-token': o.token }, h2, ...token, rows, ...(o.exit ? [orderView(o.exit, `${testid}-exit`, cells, `${key}:x`, folded, list)] : []));
 }
 
 /** The shape of a table. An update of the same shape is filled in place, any other drawn anew. */
 const shapeOf = (s: SignerSummary): string => {
   const kind = (v: string): string => { const p = valueParts(v); return v === '' ? 'e' : p ? (p.unit ? 'nu' : 'n') : 't'; };
-  const order = (o: SummaryOrder): string => `[${o.heading ?? ''}/${o.tokenAbove ? 'a' : ''}/${o.rows.map((r) => `${r.short ?? r.label}/${r.tier ?? ''}${r.daa ? '@' : kind(r.shown ?? r.value)}`).join('|')}${o.exit ? order(o.exit) : ''}]`;
-  return [s.lines.map((l) => `${l.label}/${l.short ?? ''}/${l.dir ?? ''}/${l.tier ?? ''}/${l.afterFee ? 'f' : ''}/${l.sub ? 's' : ''}/${l.mono ? 'm' : kind(l.value)}`).join('|'), s.problems, kind(s.fee), ...s.orders.map(order)].join('#');
+  const order = (o: SummaryOrder): string => `[${o.inline ? 'i' : ''}/${o.heading ?? ''}/${o.tokenAbove ? 'a' : ''}/${o.rows.map((r) => `${r.short ?? r.label}/${r.tier ?? ''}${r.daa ? '@' : kind(r.shown ?? r.value)}`).join('|')}${o.exit ? order(o.exit) : ''}]`;
+  return [s.lines.map((l) => `${l.label}/${l.short ?? ''}/${l.dir ?? ''}/${l.tier ?? ''}/${l.afterFee ? 'f' : ''}${l.last ? 'l' : ''}/${l.sub ? 's' : ''}/${l.mono ? 'm' : kind(l.value)}`).join('|'), s.problems, kind(s.fee), ...s.orders.map(order)].join('#');
 };
 
 /** The texts of a table by the keys of `Cells`. */
@@ -435,13 +442,20 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   const list = el('dl', { class: 'lines', 'data-testid': 'signer-summary' });
   const detailList = el('dl', { class: 'lines', 'data-testid': 'signer-details-lines' });
   s.lines.forEach((l, i) => !l.afterFee && (l.tier === 'details' ? detailList : list).append(lineView(l, i, cells)));
-  // The KAS row is the wallet's net, so the fee is in it. A session's fee is a cap over its
-  // transactions.
+  // The fee is in the KAS row (the wallet's net) or in "You pay" of a take. A placement's fee is
+  // paid apart from what it pays into the order. A session's fee is a cap over its transactions.
   const fee = valueCells(s.fee, { 'data-testid': 'signer-fee' });
   fee.forEach((dd, j) => cells.text.set(`fee${j ? ':unit' : ''}`, dd));
-  list.append(el('div', { class: `line fee${rowClass(fee)}` }, el('dt', {}, t(req.session ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
-  // a take's token, its name over its short id, on its own under the fee
-  s.lines.forEach((l, i) => l.afterFee && list.append(lineView(l, i, cells)));
+  list.append(el('div', { class: `line fee${rowClass(fee)}` }, el('dt', {}, t(req.session || s.feeApart ? 'signer.fee' : 'signer.feeIncluded')), ...fee));
+  // under the fee: what stays locked in a new order, then the rows of an order drawn inline, then a
+  // trade's token, its name over its short id
+  const after = (last: boolean) => s.lines.forEach((l, i) => l.afterFee && !!l.last === last && (l.tier === 'details' ? detailList : list).append(lineView(l, i, cells)));
+  after(false);
+  // The order rows folded under Details, after the summary's own, each order's under its heading
+  // when there is more than one group.
+  const folded: { title: string; rows: HTMLElement[] }[] = [];
+  const orders = s.orders.map((o, i) => orderView(o, `signer-order-${i}`, cells, `o:${i}`, folded, list));
+  after(true);
   // The KAS of the order UTXOs, custodies and strays this transaction spends is not covered by the
   // wallet's signature. The frame reads no node. It is checked against the previous transaction the
   // app gives for an input, and otherwise it is the app's report. The KAS lines and the fee are
@@ -465,10 +479,6 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   const shownAt = performance.now();
   const title = el('h1', { 'data-testid': 'signer-title' }, s.title);
   cells.text.set('title', title);
-  // The order rows folded under Details, after the summary's own, each order's under its heading
-  // when there is more than one group.
-  const folded: { title: string; rows: HTMLElement[] }[] = [];
-  const orders = s.orders.map((o, i) => orderView(o, `signer-order-${i}`, cells, `o:${i}`, folded));
   const groups = (detailList.childElementCount ? 1 : 0) + folded.length;
   for (const g of folded) detailList.append(...(groups > 1 ? [el('div', { class: 'line group' }, el('dt', {}, g.title))] : []), ...g.rows);
   const detailsSummary = el('summary', { 'data-testid': 'signer-details-toggle' }, t('signer.details'));
@@ -553,7 +563,9 @@ function requestView(core: SignerCore, req: PendingRequest): void {
   onScreen = { id: req.id, shape: shapeOf(s), cells, hold };
   // Which network this is, under the title, as the app names it. Mainnet stands out.
   const net = networkOf();
-  const netLine = net ? [el('p', { class: net === 'mainnet' ? 'net net-main' : 'net', 'data-testid': 'signer-network', 'data-network': net }, net)] : [];
+  // A trade says after it how it trades ("fills now from the book", "limit order").
+  const mode = s.mode ? [el('span', { class: 'mode', 'data-testid': 'signer-mode' }, `${net ? ' · ' : ''}${s.mode}`)] : [];
+  const netLine = net || mode.length ? [el('p', { class: net === 'mainnet' ? 'net net-main' : 'net' }, ...(net ? [el('span', { 'data-testid': 'signer-network', 'data-network': net }, net)] : []), ...mode)] : [];
   show(title, ...netLine, list, ...orders, ...details, ...hintsView, ...sessionNote, ...problems, actions, waitWhy);
 }
 

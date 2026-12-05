@@ -72,6 +72,8 @@ export interface SummaryLine {
   sub?: string;
   /** The frame draws the row after the fee: the token's identity under a take's pay and receive rows. */
   afterFee?: boolean;
+  /** With `afterFee`: drawn last, after the rows of an order drawn inline. */
+  last?: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export interface SummaryLine {
  *
  * No problem, refusal, warning, payment to another key or caveat of the app's word is among them.
  */
-export const DETAIL_LINE_IDS: ReadonlySet<string> = new Set(['stays', 'staysTokens', 'note:take-fills', 'tokenWholeId']);
+export const DETAIL_LINE_IDS: ReadonlySet<string> = new Set(['stays', 'staysTokens', 'note:take-fills', 'tokenWholeId', 'walletKas', 'lockedAll']);
 
 /** The lines with the frame's tier set. A details line loses its colour. */
 const tiered = (lines: SummaryLine[]): SummaryLine[] => lines.map((l) => (l.id && DETAIL_LINE_IDS.has(l.id) ? { ...l, tier: 'details' as const, dir: null } : l));
@@ -94,9 +96,9 @@ const tiered = (lines: SummaryLine[]): SummaryLine[] => lines.map((l) => (l.id &
 export interface SummaryOrder {
   title: string;
   /**
-   * The token of the order. In the frame it is the ticker and the first and last 8 hex of its
-   * covenant id (`frameTokenText`), with what is known of it and from where unless the frame
-   * vouches for it. Outside the frame it is the whole id.
+   * The token of the order. In the frame it is its ticker alone where the frame vouches for it
+   * (the whole id is under Details), else its caveat: the first and last 8 hex of its covenant id with
+   * what is known of it and from where (`frameTokenCaveat`). Outside the frame it is the whole id.
    */
   token: string;
   /**
@@ -115,6 +117,11 @@ export interface SummaryOrder {
    * does not repeat it.
    */
   tokenAbove?: boolean;
+  /**
+   * Set in the frame on the one plain order of a trade (`unifiedPlacement`): its rows are drawn in
+   * the summary's own table, under its pay and receive rows, with no heading of their own.
+   */
+  inline?: boolean;
 }
 
 /**
@@ -196,6 +203,13 @@ export interface SignerSummary {
    */
   orders: SummaryOrder[];
   fee: string;
+  /**
+   * How a trade trades, said after the network under the title: "fills now from the book", or the
+   * order's type ("limit order").
+   */
+  mode?: string;
+  /** The fee is paid apart from "You pay" (a placement): the fee row says "Network fee". */
+  feeApart?: boolean;
   /**
    * Set when the transaction spends inputs the wallet does not sign, such as an order's own UTXOs,
    * custodies or strays. Their KAS is the node's word, which the signature does not cover.
@@ -345,6 +359,18 @@ function frameTokenText(covenantId: Hex, h: TokenHint | undefined, ticker = fals
 }
 
 /**
+ * What the frame must say of a token in its primary rows, or null. A token whose ticker the frame
+ * shows as a label and whose decimals a hint states (`frameTicker`), and that the app names no
+ * other way, needs nothing there: its ticker is the unit and its whole id is under Details. Any
+ * other gets its first and last 8 hex with what is known of it and from where, a caveat.
+ * `ticker` puts the ticker first, where no row label names it.
+ */
+function frameTokenCaveat(covenantId: Hex, h: TokenHint | undefined, ticker = false): string | null {
+  const { appName } = frameTokenFacts(h);
+  return frameTicker(h) && !appName ? null : frameTokenText(covenantId, h, ticker);
+}
+
+/**
  * A covenant id in the frame's primary rows: its first and last 8 hex with an ellipsis between. The
  * whole id is a "Token id" row under Details (`wholeIdLines`).
  */
@@ -434,7 +460,7 @@ function orderSummary(d: OrderDescription, extra: Parameters<typeof orderRows>[1
   if (terms && at >= 0 && d.expiryDaa > 0n && d.expiryDaa < 1n << 60n) rows.splice(at + 1, 0, { id: 'refundOpen', label: t('signer.order.refundOpen'), value: t('signer.order.refundOpenValue', { tip: `${formatKas(d.refundTip)} KAS` }) });
   return {
     title: orderTitle(d, extra.deadline, f),
-    token: pairToken ?? (terms ? frameTokenText(d.tokenCovId, hints.find((h) => h.covenantId === d.tokenCovId), true) : f.ref.display),
+    token: pairToken ?? (terms ? (frameTokenCaveat(d.tokenCovId, hints.find((h) => h.covenantId === d.tokenCovId), true) ?? frameTokenShort(hints.find((h) => h.covenantId === d.tokenCovId))) : f.ref.display),
     rows: terms ? rows.map((r) => frameRow(r, !!d.pair)) : rows,
     exit: exit ? { ...exit, title: t('confirm.exitOf', { title: exit.title }) } : null,
   };
@@ -740,11 +766,12 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   const k = s.net.kas;
   const kas = (v: bigint) => `${formatKas(v)} KAS`;
   lines.push({ id: 'kas', label: t('signer.net.kas'), value: signed(k.walletDelta, kas), dir: k.walletDelta < 0n ? 'out' : k.walletDelta > 0n ? 'in' : null });
-  // In the frame a token row shows the short name, with its id and any caveat under it. Each token
-  // named gets its whole id under Details.
+  // In the frame a token row shows the short name, and under it a caveat where there is one (its
+  // short id and what is known of it). Each token named gets its whole id under Details.
+  const withSub = (sub: string | null): Pick<SummaryLine, 'sub'> => (sub ? { sub } : {});
   const named: Hex[] = [];
   const tokenParts = (cov: Hex, hint: TokenHint | undefined, short: (name: string) => string): Pick<SummaryLine, 'short' | 'sub'> =>
-    terms ? (named.push(cov), { short: short(frameTokenShort(hint)), sub: frameTokenText(cov, hint) }) : {};
+    terms ? (named.push(cov), { short: short(frameTokenShort(hint)), ...withSub(frameTokenCaveat(cov, hint)) }) : {};
   // The frame says a recipient's key is a public key (shapes.ts `recipientOf`).
   const recipient = (key: Hex) => t(terms ? 'signer.shape.publicKey' : 'signer.shape.key', { key });
   // Every token figure carries its unit, as in "−2 EXKCC". A token nothing names has none to
@@ -881,12 +908,16 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
     // a plain order's token, named by a token row above
     const d0 = o.description;
     if (terms) for (let d: OrderDescription | null | undefined = d0; d; d = d.entry?.exit) named.push(...(d.pair ? [d.pair.base.covId, d.pair.quote.covId] : [d.tokenCovId]));
-    const above = new Set(terms && !o.description.pair ? s.net.tokens.filter((x) => x.ref.covenantId === o.description.tokenCovId && x.walletDelta !== 0n).map((x) => frameTokenText(x.ref.covenantId, hint, true)) : []);
+    // the order's token line is left out where it would say only the ticker (the heading says it),
+    // or where a token row above says the same caveat
+    const above = new Set(terms && !o.description.pair ? [frameTokenShort(hint), ...s.net.tokens.filter((x) => x.ref.covenantId === o.description.tokenCovId && x.walletDelta !== 0n).map((x) => frameTokenText(x.ref.covenantId, hint, true))] : []);
     return above.size ? withTokenAbove(framed, above, frameTokenShort(hint)) : framed;
   });
   const flippedTokens = new Set(hints.filter((h) => h.inverted).map((h) => h.covenantId));
   const nativePrices = (s.take && flippedTokens.has(s.take.ref.covenantId)) || s.orders.some((o) => o.amendedFrom !== undefined && flippedTokens.has(o.description.tokenCovId));
   if (nativePrices) lines.push({ id: 'orientation', label: t('signer.flip.nativeLabel'), value: t('signer.flip.nativeValue'), dir: null });
+  // A take or one plain placement said as a trade (`payReceive`, `unifiedPlacement`): its title and how it trades.
+  let trade: { title: string; mode: string; feeApart?: boolean } | null = null;
   const found: { code: string }[] = [...s.blocking.filter((b) => !SHOWN_AS_LINES.has(b.code)), ...(terms ? scaleMismatches(s, hints) : [])];
   // The decoder's info findings are said in the frame too (a swept order's KAS, strays swept), as
   // the app's confirmation shows them.
@@ -925,13 +956,25 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
       // a take's claimed fills and price give way to the bound lines of its shape
       if (v.shape === 'take') for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.id === 'takeFills' || lines[i]!.id === 'takePrice') lines.splice(i, 1);
       lines.push(...v.lines);
-      if (v.shape === 'take') payReceive(lines, s, hints);
+      if (v.shape === 'take' && payReceive(lines, s, hints) && s.take) {
+        const hint = hints.find((h) => h.covenantId === s.take!.ref.covenantId);
+        trade = { title: t(s.take.side === 'buy' ? 'signer.trade.buy' : 'signer.trade.sell', { ticker: frameTicker(hint) ?? t('signer.token.unit') }), mode: t('signer.trade.fillsNow') };
+      }
+      if (v.shape === 'place') {
+        const fmt = (cov: Hex, amount: bigint) => { const hint = hints.find((h) => h.covenantId === cov); return `${formatTokenAmount(amount, hint ? hint.decimals : RAW_TOKEN_DECIMALS)}${unitOf(hint)}`; };
+        const u = unifiedPlacement(lines, orders, s, hints, kob, fmt);
+        if (u) {
+          lines.splice(0, lines.length, ...u.lines);
+          orders.splice(0, orders.length, ...u.orders);
+          trade = { title: u.title, mode: u.mode, feeApart: true };
+        }
+      }
     }
   }
   // The maker's cancel of an order under an older contract version, from the cancel-only table, is
   // titled as such, with what returns to the wallet.
   const retiredCancel = (s.kind === 'cancel' || s.kind === 'cancel-position') && s.spends.some((x) => x.retired);
-  return { title: t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), lines: terms ? tiered([...lines, ...wholeIdLines(named, hints)]) : lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...(facts?.ok && s.inputs.length > s.signatures ? { unsignedChecked: { verified: facts.verified, unverified: facts.unverified } } : {}), ...problemsOf(found), decoded: s };
+  return { title: trade?.title ?? t(merged ? 'signer.kind.merge' : retiredCancel ? 'signer.kind.cancelRetired' : (TITLE[s.kind] ?? TITLE.other)), ...(trade ? { mode: trade.mode } : {}), ...(trade?.feeApart ? { feeApart: true } : {}), lines: terms ? tiered([...lines, ...wholeIdLines(named, hints)]) : lines, orders, fee: kas(k.fee), ...(s.inputs.length > s.signatures ? { unsignedKas: true } : {}), ...(facts?.ok && s.inputs.length > s.signatures ? { unsignedChecked: { verified: facts.verified, unverified: facts.unverified } } : {}), ...problemsOf(found), decoded: s };
 }
 
 /**
@@ -940,22 +983,125 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
  * name over the first and last 8 hex of its id, follows the fee. Any other take keeps its signed
  * rows.
  */
-function payReceive(lines: SummaryLine[], s: SigningSummary, hints: readonly TokenHint[]): void {
+function payReceive(lines: SummaryLine[], s: SigningSummary, hints: readonly TokenHint[]): boolean {
   const kasAt = lines.findIndex((l) => l.id === 'kas');
   const tokens = lines.filter((l) => l.id === 'token');
   const net = s.net.tokens.filter((x) => x.walletDelta !== 0n);
   const kas = s.net.kas.walletDelta;
-  if (kasAt < 0 || tokens.length !== 1 || net.length !== 1 || kas === 0n || (kas < 0n) === (net[0]!.walletDelta < 0n)) return;
+  if (kasAt < 0 || tokens.length !== 1 || net.length !== 1 || kas === 0n || (kas < 0n) === (net[0]!.walletDelta < 0n)) return false;
   const token = tokens[0]!;
   const tokenAt = lines.indexOf(token);
   const unsigned = (v: string) => v.replace(/^[+−]/, '');
   const kasRow: SummaryLine = { id: kas < 0n ? 'youPay' : 'youReceive', label: t(kas < 0n ? 'signer.take.youPay' : 'signer.take.youReceive'), value: unsigned(lines[kasAt]!.value), dir: kas < 0n ? 'out' : 'in' };
   const tokenRow: SummaryLine = { id: kas < 0n ? 'youReceive' : 'youPay', label: t(kas < 0n ? 'signer.take.youReceive' : 'signer.take.youPay'), value: unsigned(token.value), dir: kas < 0n ? 'in' : 'out' };
-  const identity: SummaryLine = { id: 'tokenId', label: token.label, value: '', dir: null, afterFee: true, short: token.short ?? frameTokenShort(hints.find((h) => h.covenantId === net[0]!.ref.covenantId)), ...(token.sub ? { sub: token.sub } : {}) };
+  const identity: SummaryLine = { id: 'tokenId', label: token.label, value: '', dir: null, afterFee: true, last: true, short: token.short ?? frameTokenShort(hints.find((h) => h.covenantId === net[0]!.ref.covenantId)), ...(token.sub ? { sub: token.sub } : {}) };
   const [first, second] = kas < 0n ? [kasRow, tokenRow] : [tokenRow, kasRow];
   lines.splice(tokenAt, 1);
   lines.splice(kasAt, 1, first, second);
-  lines.push(identity);
+  // the token's identity is a primary line only for its caveat
+  if (token.sub) lines.push(identity);
+  return true;
+}
+
+/** The ids of the order rows the pay, receive and price rows of a trade say (`unifiedPlacement`). */
+const TRADE_COVERED_ROWS: ReadonlySet<string> = new Set(['amount', 'budget', 'buys', 'maxReceive', 'allIn', 'price']);
+
+/**
+ * One plain order on a KAS market, said as a trade like a take: "You pay", "You receive at least"
+ * (a sell) or "You receive up to" (a buy), and the limit price, with the order's other rows
+ * inline under them. Null, and the request keeps its signed rows and order block, unless all of
+ * these hold, on bound numbers:
+ * - the transaction creates exactly one order and spends none, a plain KobAsk or KobBid (no pair,
+ *   trigger, if-done entry or curve) on a view that is not flipped,
+ * - its only rows are the wallet's KAS, the order's token, "Locked in orders" and notes,
+ * - no KAS goes to another key and none is released,
+ * - the wallet's KAS out is exactly what the orders lock plus the fee
+ *   (`-net.kas.walletDelta == net.kas.locked.total + net.kas.fee`), and the order's own output and
+ *   its custody outputs hold all of that locked KAS,
+ * - a sell moves exactly its custody amount of its token out of the wallet and no other token, and
+ *   a buy moves no token, its escrow being part of what it locks.
+ *
+ * "You pay" is the sell's tokens, or for a buy "You pay at most": its amount at its worst price
+ * with its tip, the amount being the one kob-wasm's escrow of it matches the order output exactly
+ * (else null). "Locked in the order" is what else the wallet's KAS puts into the order (carriers,
+ * tips, reserves; for a sell all of it): it is a primary row when it is more than the fee, so a
+ * balance that drops by it does not surprise. The wallet's net KAS and, for a buy, all the KAS the
+ * order locks are rows under Details.
+ */
+function unifiedPlacement(lines: SummaryLine[], orders: SummaryOrder[], s: SigningSummary, hints: readonly TokenHint[], kob: KobWasm | undefined, tokenText: (cov: Hex, v: bigint) => string): { title: string; mode: string; lines: SummaryLine[]; orders: SummaryOrder[] } | null {
+  if (s.orders.length !== 1 || orders.length !== 1 || s.spends.length !== 0) return null;
+  const o = s.orders[0]!;
+  const d = o.description;
+  if (o.amendedFrom !== undefined || o.sweptFrom !== undefined || o.claimedFrom !== undefined) return null;
+  const kind = baseKind(d.kind);
+  if ((kind !== 'KobAsk' && kind !== 'KobBid') || d.pair || d.trigger || d.entry || d.scale <= 0n) return null;
+  const hint = hints.find((h) => h.covenantId === d.tokenCovId);
+  if (hint?.inverted) return null;
+  if (lines.some((l) => !['kas', 'token', 'locked'].includes(l.id ?? '') && !(l.id ?? '').startsWith('note:'))) return null;
+  const k = s.net.kas;
+  if (k.toOthers > 0n || k.released > 0n || -k.walletDelta !== k.locked.total + k.fee) return null;
+  const id = o.covenantId.toLowerCase();
+  const inOrder = s.outputs.filter((x) => x.order?.covenantId.toLowerCase() === id || x.token?.escrowOf?.toLowerCase() === id).reduce((a, x) => a + x.value, 0n);
+  if (inOrder !== k.locked.total) return null;
+  const moved = s.net.tokens.filter((x) => x.walletDelta !== 0n || x.toOthers > 0n || x.unlocked > 0n);
+  const sell = kind === 'KobAsk';
+  const kas = (v: bigint) => `${formatKas(v)} KAS`;
+  const decays = !!d.auction && d.auction.slope > 0n;
+  const end = decays ? d.auction!.priceEnd : d.price;
+  let pay: string;
+  let receive: string;
+  let locked: bigint;
+  if (sell) {
+    const amount = d.tokenAmount ?? d.amountLeft;
+    if (amount === null || amount <= 0n || moved.length !== 1 || moved[0]!.ref.covenantId !== d.tokenCovId || moved[0]!.walletDelta !== -amount || moved[0]!.toOthers !== 0n) return null;
+    pay = tokenText(d.tokenCovId, amount);
+    // the least the order's whole amount fetches: at its worst price, less its tip, rounded down
+    receive = kas((amount * (end > d.tip ? end - d.tip : 0n)) / d.scale);
+    locked = k.locked.total;
+  } else {
+    // the amount the bid's escrow was made for, only where kob-wasm's escrow of it is exactly the
+    // KAS on the order output
+    if (moved.length !== 0 || !kob) return null;
+    const { amount, fills } = bidAmountOf(o, kob, d.scale, end + d.tip);
+    let exact = false;
+    try {
+      exact = amount > 0n && kob.bidEscrow(o.state, amount, fills) === o.value;
+    } catch {
+      exact = false;
+    }
+    if (!exact) return null;
+    // what the tokens cost at the order's worst price with its tip, rounded up: the rest of what it
+    // locks (carriers, tips, reserves) is not paid for the tokens
+    const cost = (amount * (end + d.tip) + d.scale - 1n) / d.scale;
+    if (cost <= 0n || cost > k.locked.total) return null;
+    pay = kas(cost);
+    const power = isMultiFillMarket(d) ? maxReceiveOf(o, kob) : undefined;
+    receive = tokenText(d.tokenCovId, power !== undefined && power > amount ? power : amount);
+    locked = k.locked.total - cost;
+  }
+  const order = orders[0]!;
+  const caveat = frameTokenCaveat(d.tokenCovId, hint);
+  const price = order.rows.find((r) => r.id === 'price');
+  const token = lines.find((l) => l.id === 'token');
+  const notes = lines.filter((l) => (l.id ?? '').startsWith('note:'));
+  const out: SummaryLine[] = [
+    { id: 'youPay', label: t(sell ? 'signer.take.youPay' : 'signer.trade.payAtMost'), value: pay, dir: 'out' },
+    { id: 'youReceive', label: t(sell ? 'signer.trade.receiveAtLeast' : 'signer.trade.receiveUpTo'), value: receive, dir: null },
+    ...(price ? [{ id: 'limitPrice', label: price.short ?? price.label, value: price.shown ?? price.value, dir: null }] : []),
+    ...notes,
+    { id: 'lockedOrder', label: t('signer.trade.locked'), value: kas(locked), dir: null, afterFee: true, ...(locked > k.fee ? {} : { tier: 'details' as const }) },
+    { id: 'walletKas', label: t('signer.trade.walletKas'), value: signed(k.walletDelta, kas), dir: null },
+    ...(sell ? [] : [{ id: 'lockedAll', label: t('signer.trade.lockedAll'), value: kas(k.locked.total), dir: null }]),
+    ...(caveat ? [{ id: 'tokenId', label: token?.label ?? tokenName(d.tokenCovId, hint, true), value: '', dir: null, afterFee: true, last: true, short: frameTokenShort(hint), sub: caveat }] : []),
+  ];
+  const mode = order.title.replace(/^(Sell|Buy)\s+/, '');
+  return {
+    title: t(sell ? 'signer.trade.sell' : 'signer.trade.buy', { ticker: frameTicker(hint) ?? t('signer.token.unit') }),
+    // "Limit order" reads as "limit order"; "IOC limit order" keeps its capitals
+    mode: /^[A-Z][a-z]/.test(mode) ? mode.charAt(0).toLowerCase() + mode.slice(1) : mode,
+    lines: out,
+    orders: [{ ...order, inline: true, tokenAbove: true, rows: order.rows.map((r) => (r.id && TRADE_COVERED_ROWS.has(r.id) ? { ...r, tier: 'details' as const } : r)) }],
+  };
 }
 
 /**
@@ -1185,7 +1331,7 @@ export function sessionSummary(terms: Pick<SessionTermsView, 'covenantId' | 'lin
   const raw = !hint || hint.source === 'assumed';
   const amount = raw ? t('signer.session.rawAmount', { amount: formatTokenAmount(terms.amount, RAW_TOKEN_DECIMALS) }) : `${formatTokenAmount(terms.amount, hint.decimals)}${unit}`;
   const lines: SummaryLine[] = [
-    { id: 'session.token', label: t('signer.session.token'), value: frameTokenShort(hint), sub: frameTokenText(terms.covenantId, hint), dir: null },
+    { id: 'session.token', label: t('signer.session.token'), value: frameTokenShort(hint), ...(frameTokenCaveat(terms.covenantId, hint) ? { sub: frameTokenCaveat(terms.covenantId, hint)! } : {}), dir: null },
     { id: 'session.what', label: t('signer.session.what'), value: t('signer.session.whatValue', { utxos: terms.utxos, outputs: terms.outputs, amount }), dir: null },
     { id: 'session.txs', label: t('signer.session.txs'), value: t('signer.session.txsValue', { count: terms.links.length }), dir: null },
     { id: 'session.valid', label: t('signer.session.valid'), value: t('signer.session.validValue', { time: durationWords(terms.ttlMs) }), dir: null },

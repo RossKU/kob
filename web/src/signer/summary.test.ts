@@ -44,9 +44,9 @@ describe('signer summary: order terms', () => {
   it('a sell order at another price shows another summary (the net effect alone is the same)', () => {
     const fair = summarize(kob, build('create.ask'), MAKER_PK, HINTS);
     const cheap = summarize(kob, build('create.ask', (s) => (s.price = (BigInt(s.price) / 1000n).toString())), MAKER_PK, HINTS);
-    // the same token movement and KAS locked for this key (the KAS line differs only by the fee of
+    // the same tokens paid and KAS locked for this key (the wallet's net KAS differs only by the fee of
     // a shorter encoding, a few sompi)
-    const same = (x: typeof fair) => x.lines.filter((l) => l.label !== 'KAS');
+    const same = (x: typeof fair) => x.lines.filter((l) => l.id === 'youPay' || l.id === 'lockedOrder');
     expect(same(cheap)).toEqual(same(fair));
     // but the order's terms differ, and the price is on screen
     expect(fair.orders).toHaveLength(1);
@@ -60,9 +60,10 @@ describe('signer summary: order terms', () => {
   it('names the order, its side and its token, the whole covenant id under Details, and nests an if-done exit', () => {
     const s = summarize(kob, build('create.ask'), MAKER_PK, HINTS);
     expect(s.orders[0]!.title.toLowerCase()).toContain('sell');
-    expect(s.orders[0]!.token).toContain(`${TOKEN_COV_ID.slice(0, 8)}…${TOKEN_COV_ID.slice(-8)}`);
+    // a token the frame vouches for is named by its ticker alone; its id is under Details only
     expect(s.lines.find((l) => l.id === 'tokenWholeId')).toMatchObject({ value: TOKEN_COV_ID, tier: 'details' });
-    expect(s.lines.find((l) => l.label.startsWith(TOKEN_COV_ID))?.label).toContain('EXKCC');
+    expect(s.title).toBe('Sell EXKCC');
+    expect(s.orders[0]!.token).toBe('EXKCC');
     const ifd = summarize(kob, build('create.ifdBid'), MAKER_PK, HINTS);
     expect(ifd.orders).toHaveLength(1);
     expect(ifd.orders[0]!.exit).not.toBeNull();
@@ -185,7 +186,7 @@ describe('signer summary: prices that cannot be misread, the flipped view in its
     const s = summarize(kob, plan({ ...form('market', 'buy', { amount: '20' }), kas: true }), FIXTURE_MAKER, hint(true));
     const o = s.orders[0]!;
     expect(o.title).toBe('Sell KAS · market (auction)');
-    expect(o.token).toMatch(/^TUSD [0-9a-f]{8}…[0-9a-f]{8} · on chain: Buy market order \(auction\)$/);
+    expect(o.token).toBe('TUSD · on chain: Buy market order (auction)');
     const r = rows(o);
     expect(r['You sell']).toMatch(/^up to (19[.]\d\d|20[.]00) KAS$/);
     expect(r['You receive']).toMatch(/^7[.]\d+ TUSD$/);

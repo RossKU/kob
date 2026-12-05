@@ -102,10 +102,10 @@ describe('the decimals the app gives are labelled, and an order that does not fi
   const limitSell = () => planCase('limit sell').built!;
   const tokenOf = (b: BuiltTx) => decode(b).orders[0]!.description.tokenCovId;
 
-  it('a listed token is named by its ticker from the pinned token table over its id, the whole id under Details', () => {
+  it('a listed token is named by its ticker from the pinned token table alone, the whole id under Details', () => {
     const b = limitSell();
     const s = summarize(kob, b, MAKER_PK, [{ covenantId: tokenOf(b), ticker: 'GOLD', decimals: 8 }]);
-    expect(s.orders[0]!.token).toMatch(/^GOLD [0-9a-f]{8}…[0-9a-f]{8}$/);
+    expect(s.orders[0]!.token).toBe('GOLD');
     expect(s.lines.find((l) => l.id === 'tokenWholeId')!.value).toBe(tokenOf(b));
   });
 
@@ -133,7 +133,7 @@ describe('the decimals the app gives are labelled, and an order that does not fi
       const lie = [{ covenantId: cov, ticker: 'GOLD', decimals }];
       const pinned = frame(MAKER_SK, undefined, tableHash(table));
       const req = pinned.send({ type: 'sign', id: 'g7', built: b, tokens: lie, registry: table })!;
-      expect(req.summary.orders[0]!.token, `decimals ${decimals}`).toMatch(/^GOLD [0-9a-f]{8}…[0-9a-f]{8}$/);
+      expect(req.summary.orders[0]!.token, `decimals ${decimals}`).toBe('GOLD');
       expect(req.summary.orders[0]!.rows.find((r) => /^Amount/.test(r.label))!.value, `decimals ${decimals}`).toBe(honestAmount);
       expect(req.summary.problems).toBe(0);
       const bare = frame(MAKER_SK);

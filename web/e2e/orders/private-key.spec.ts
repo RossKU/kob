@@ -110,17 +110,19 @@ test('connect with a private key in the signer frame, place and cancel an order 
   // fee; no popup of the app
   await sellTicket(page);
   await clickPlace(page);
-  // what the frame draws, beyond the model texts the receipt reads: the price as a number and its
-  // unit under the short label, and the token's first and last 8 hex
+  // what the frame draws, beyond the model texts the receipt reads: a sell said as a trade, the price
+  // as a number and its unit, and the token's caveat with its first and last 8 hex
   const drawn = signer(page);
-  const price = drawn.locator('[data-label="Limit price"]');
-  await expect(price.locator('dt')).toHaveText('Limit price');
+  await expect(drawn.getByTestId('signer-title')).toHaveText('Sell token');
+  await expect(drawn.getByTestId('signer-mode')).toHaveText(' · limit order');
+  const price = drawn.getByTestId('signer-summary').locator('.line').filter({ has: drawn.locator('dt', { hasText: /^Limit price$/ }) });
   await expect(price.locator('dd.num')).toHaveText('0.027');
   await expect(price.locator('dd.unit')).toHaveText('KAS');
+  await expect(drawn.getByTestId('signer-summary').locator('.line').filter({ has: drawn.locator('dt', { hasText: /^You pay$/ }) }).locator('dd.num')).toHaveText('2');
   await expect(drawn.getByTestId('signer-token-id-short').first()).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8} [(]8 decimals, from its price scale[)]/);
   const shown = await approveInFrame(page, {
-    title: 'Place order',
-    lines: { 'Locked in orders': '2 KAS' },
+    title: 'Sell token',
+    lines: { 'You pay': '2 token', 'Locked in the order': '2 KAS' },
     orderTitles: ['Sell limit order'],
   });
   // the mock registry is not the table this bundle pins (registry/tokens.json, signer/table.ts):
@@ -246,7 +248,7 @@ test('the frame has the palette and theme of the app; a change reaches it withou
   // the frame names the network on each request (the fragment it is framed with), the theme kept
   await expect(signer(page).getByTestId('signer-network')).toHaveText('testnet-10');
   await expect(signer(page).getByTestId('signer-network')).toHaveAttribute('data-network', 'testnet-10');
-  await approveInFrame(page, { title: 'Place order', lines: { 'Locked in orders': '2 KAS' }, orderTitles: ['Sell limit order'] });
+  await approveInFrame(page, { title: 'Sell token', lines: { 'Locked in the order': '2 KAS' }, orderTitles: ['Sell limit order'] });
   await waitSubmitted(page);
 });
 
@@ -498,7 +500,7 @@ test('a previous transaction the index does not keep: the app says so and what t
 async function placeSell(page: Page, mock: Parameters<typeof placedBy>[0]): Promise<{ id: string; txid: string }> {
   await sellTicket(page);
   await clickPlace(page);
-  await approveInFrame(page, { title: 'Place order', lines: { 'Locked in orders': '2 KAS' }, orderTitles: ['Sell limit order'] });
+  await approveInFrame(page, { title: 'Sell token', lines: { 'Locked in the order': '2 KAS' }, orderTitles: ['Sell limit order'] });
   const placed = await placedBy(mock, await waitSubmitted(page));
   return { id: placed.views[0].covenant_id as string, txid: placed.txid };
 }

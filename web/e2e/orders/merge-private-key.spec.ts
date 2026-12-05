@@ -194,7 +194,7 @@ test('Merge, then sell with the private key: one Allow for the merges, then the 
   // the sale: the frame's ordinary confirmation, Approve
   await expect(page.getByTestId('signer-overlay')).toBeVisible({ timeout: 90_000 });
   const sale = await readReceipt(page);
-  expect(sale.title).toBe('Place order');
+  expect(sale.title).toBe('Sell token');
   await expect(signer(page).getByTestId('signer-approve')).toHaveText('Approve');
   await confirmReceipt(page);
   const txid = await waitSubmitted(page);
