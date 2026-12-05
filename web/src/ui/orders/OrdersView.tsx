@@ -730,7 +730,6 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
           {t('orders.recordsMemory.body', { count: d?.records.length ?? 0 })}
         </Banner>
       ) : null}
-      {d?.nodeError ?<Banner tone="warn" data-testid="orders-node-down">{t('orders.nodeDown', { message: d.nodeError.message })}</Banner> : null}
       <ErrorBanner error={data.error} onRetry={data.reload} data-testid="orders-error" />
       {failure ? (
         <Banner tone="error" data-testid="orders-action-error">

@@ -4,7 +4,6 @@ export default {
   'orders.networkBlocked': 'Wrong wallet network: cancelling and amending are blocked.',
   'orders.listCut': 'You have more open orders than this app reads at once: this list is incomplete.',
   'orders.straysDown': 'Stray tokens could not be loaded: refresh before cancelling to include them.',
-  'orders.nodeDown': 'Node unavailable ({message}): some statuses are unknown and no transaction can be built.',
   'orders.list.title': 'Open orders',
   'orders.list.titleHistory': 'Order history',
   'orders.raceNote': 'A fill confirmed before your cancel wins; the cancel then fails and nothing is lost.',
