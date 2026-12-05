@@ -473,14 +473,14 @@ to your orders (`docs/ops/web-hosting.md`, neutrality rules). What you pay:
 | **Carrier KAS** | KAS held in each contract output (default 1 KAS per UTXO; "Carrier KAS is not a fee"). | Locked in the order or token UTXO. | Yes, when the order ends or the tokens are spent or merged. |
 | **Delivery carrier** | A buy deposits one per possible fill; it rides on the tokens delivered to you. | Unused ones return with a cancel or refund, or buy more tokens (section 6). A used one stays on your token UTXO until you merge or sell. | Yes (see "KAS on your token UTXOs"). |
 | **Priority tip** (optional, default 0) | Your tip per token to make matchers prefer your order (the chain has no time priority). A sell receives price minus tip, a buy pays price plus tip. It is part of the all-in price shown. | The matcher that fills the order. | No. |
-| **Refund tip** | Kept in the order. | Paid only to whoever refunds the expired order; otherwise returned to you. | Yes, unless someone refunds it. |
+| **Refund tip** | Kept in the order. The program's default, except an IOC, FOK or market order on a KAS market: its tip follows the network fee when it is placed, at most 5% of the order's value and at most 0.5 KAS, never below the default. | Paid only to whoever refunds the expired order or ends the IOC, FOK or market order; otherwise returned to you. | Yes, unless someone else refunds or ends it. |
 | **Keeper tip** (stops, trailing) | Prepaid for the matcher that arms or trails your stop. | The keeper, per update. | The confirmation shows how much is reserved. |
 | **The spread** | When your limit crosses the market it fills as a taker at your limit; "the matcher keeps the difference" to the better price. | The matcher. | No. |
 
 Matchers pay the network fee of the fill transaction themselves; they earn the spread and the tips. Two switches in Settings
 change what your own transactions pay: "Pay the priority fee" (also counts the storage mass, KIP-9; by default a transaction pays
-exactly the node's relay minimum) and "Dynamic network fee" (pay the rate the node currently estimates, capped, instead of the
-minimum). Neither is the "Priority tip" of the ticket, which goes to the matcher. When the node's fee estimate shows contended blocks
+exactly the node's relay minimum) and "Dynamic network fee" (pay the rate the node currently estimates instead of the minimum, capped by default at 10,000 sompi per gram and
+1 KAS per transaction). Neither is the "Priority tip" of the ticket, which goes to the matcher. When the node's fee estimate shows contended blocks
 (the normal rate at least 10 percent above the relay minimum), the order's final confirmation adds a note (KOB transactions are ranked by their storage mass, which the normal fee does not cover, so this one
 may wait; the priority fee is in Settings); it only informs, it never changes a fee or a setting, and it is not shown when that switch is on.
 The command-line tool has the first switch as `--priority-fee` (its notice under contention names the flag).

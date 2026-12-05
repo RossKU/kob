@@ -310,7 +310,7 @@ matcher and keeper options (C, "Running"):
 | `--no-match`, `--no-keep` | off | switch a role off (not both: that is `kobd --indexer`) |
 | `--max-book-lag-daa` | `max_lag_secs` x 10 (300) | plan nothing while the book is this far behind the node; 0 = never wait |
 | `--tick-ms`, `--fee-rate`, `--dry-run`, `--pause-file`, `--metrics-file`, `--low-funds-kas` | as C | |
-| `--no-fee-estimate`, `--fee-max-rate`, `--fee-max-tx-kas`, `--fee-refresh-ms`, `--fee-max-age-ms` | off, 1000, 1, 10000, 60000 | the fee policy (C, "Fee policy"): each transaction pays its urgency's bucket of the node's fee estimate within these bounds, the x402 facilitator's intent executions and expiries included |
+| `--no-fee-estimate`, `--fee-max-rate`, `--fee-max-tx-kas`, `--fee-refresh-ms`, `--fee-max-age-ms` | off, 10000, 1, 10000, 60000 | the fee policy (C, "Fee policy"): each transaction pays its urgency's bucket of the node's fee estimate within these bounds, the x402 facilitator's intent executions and expiries included |
 | `--min-profit`, `--max-tx-bytes`, `--no-chain`, `--no-arm` | as C | matcher (`--no-arm`: no updates; stops the batch fills next to their evidence still trigger) |
 | `--max-funding-inputs`, `--funding-target-utxos`, `--consolidate-funding` | 8, 4, 2 | how a batch picks the operator's funding (C, "Keys and funds") |
 | `--no-maintenance`, `--dust-sell`, `--maintenance-max-jobs` | off, off, 2 | the operator's own token UTXOs: merge, and with `--dust-sell` (opt-in; also `KOB_DUST_SELL=1`, which takes `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`) sell above the book's price floor (C, "Maintenance"); `--no-dust-sell` is accepted and does nothing |
@@ -975,7 +975,8 @@ bucket of its urgency:
 | low | first low | maintenance merges and sales; keeper closes and stray sweeps |
 
 * The rate is `ceil(bucket)`, at least `--fee-rate` (the floor, 100 = the relay minimum) and at most `--fee-max-rate`
-  (default 1,000 sompi per gram; a lower value than the floor means the floor).
+  (default 10,000 sompi per gram; a lower value than the floor means the floor). The per-transaction cap below is the brake
+  that binds first: at 10,000 sompi per gram a 1 KAS cap is reached by any transaction above 10,000 grams.
 * `--fee-max-tx-kas` (default 1 KAS) caps the fee of one transaction: one built above it is rebuilt at the rate that fits
   (`rate × cap / fee`), never below the floor (a floor-rate transaction above the cap still goes).
 * Profit comes first: a matcher batch is planned at the normal rate (the planner's fee estimates and the profit of every
@@ -997,7 +998,12 @@ bucket of its urgency:
   operator has free accepted coins: keep several coins for bursts of kills under fee pressure. An order whose tip
   does not pay even the floor is not subsidised (a maker cannot make the operator pay for its order's end), and closes and
   sweeps never are. With the default subsidy a kill (about 10,400 grams, 0.0104 KAS at the floor, a default refund tip of
-  twice that) reaches about 680 sompi per gram. Subsidised jobs are logged (`keeper job subsidised from the operator's
+  twice that) reaches about 680 sompi per gram. An IOC / FOK / market order on a KAS market whose wallet sized its refund
+  tip from the priority bucket at placement (`docs/spec/matcher.md` §5, `kob_protocol::defaults::scaled_refund_tip`:
+  twice the kill's fee at that rate, at most 5 % of the order's KAS value and at most 0.5 KAS, never below the default)
+  pays its own kill at that rate, no subsidy needed, unless one of the caps bound it: on the standard 3/3 program the tip
+  reaches 0.5 KAS at about 1,340 sompi per gram (an order worth 10 KAS or more), and with it alone such a kill reaches
+  about 4,800 sompi per gram. Pair orders keep the default tip. Subsidised jobs are logged (`keeper job subsidised from the operator's
   funding`, with the `subsidy` in sompi) and counted: `kob_keeper_subsidised_total`, `kob_keeper_subsidy_sompi_total`.
 * Subsidy budget: all subsidies together, the increase each replacement adds included, stay within
   `--keeper-subsidy-budget-kas` (default 1 KAS) over any rolling window of `--keeper-subsidy-window-daa` (default 864,000
@@ -1033,6 +1039,11 @@ bucket of its urgency:
 * Why: under the TN10 flood of 10-02 the node estimated 140 to 194 sompi per gram for the normal buckets and 115 for the low
   one while every KOB transaction paid 100; orders, fills and IOC / FOK kills were accepted 2 to 4 minutes late
   (TN10 soak, 2026-10-02).
+* Why the default `--fee-max-rate` is 10,000: on 2026-12-04 the TN10 node's priority estimate rose to about 1,850 sompi per
+  gram against the former default maximum of 1,000, and IOC / FOK kills went unpaid: a kill at the clamped rate cost more
+  than its fixed floor-rate refund tip ("the fee at 1000 sompi/g costs the operator 2478000 (most 1296)") and was never
+  accepted at that rate anyway. The per-transaction cap `--fee-max-tx-kas` stays the brake; wallets now size the refund tip
+  of an IOC / FOK / market order from the priority bucket at placement (`docs/releases/changes-2026-12-05.md`).
 
 **Replacement (RBF).** The matcher never re-sends a transaction at a higher fee: a batch stuck at a low rate is tracked as
 pending until it is accepted or the pending timeout (600 DAA) drops it and its orders back off, and the next plan is priced
@@ -1690,7 +1701,7 @@ kobd keep --network testnet-10 --book-file book.json --metrics-file /var/lib/nod
 | `--fee-rate` | 100 | the lowest fee rate, sompi per gram (see Fee policy) |
 | `--max-book-lag-daa` | 300 | plan nothing while the snapshot (`--book-file`) is this many DAA behind the node (`kob_matcher_book_stale`); 0: never wait |
 | `--no-fee-estimate` | off | always pay `--fee-rate` (no `getFeeEstimate`) |
-| `--fee-max-rate`, `--fee-max-tx-kas` | 1000, 1 | the highest rate the estimate may set; the most one transaction pays (0: no cap), never below `--fee-rate` |
+| `--fee-max-rate`, `--fee-max-tx-kas` | 10000, 1 | the highest rate the estimate may set; the most one transaction pays (0: no cap), never below `--fee-rate` |
 | `--fee-refresh-ms`, `--fee-max-age-ms` | 10000, 60000 | how often the estimate is read; how long the last one is used while the node answers none |
 | `--min-profit` | 1 | sompi per batch after fee |
 | `--max-tx-bytes` | 0 | optional cap on the size of a transaction; 0: the physical limit (250 000 bytes of transient mass, the block mass limits of the built transaction). A KaspaCom-template token (25.5 KB program per token input) sweeps its 8 token slots in one transaction; with a 90 000 cap, 3 asks |

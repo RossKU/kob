@@ -12,7 +12,7 @@ or your own). It sends no telemetry, charges no fee, does not update itself and 
 **Risk.** KOB is in open review: its contracts have had no external security review and mainnet launches as a canary
 (`SECURITY.md`, `docs/security/AUDIT-2026-10.md`). The executor signs unattended with a **hot key**, so it holds working
 capital only (section 3). What one of its transactions can pay in fees is capped by `--fee-max-tx-kas` (default 1 KAS) and
-`--fee-max-rate` (default 1,000 sompi per gram, the relay floor being 100; `docs/ops/executor.md`, Part C, *Fee policy*). The
+`--fee-max-rate` (default 10,000 sompi per gram, the relay floor being 100; `docs/ops/executor.md`, Part C, *Fee policy*). The
 executor signs only inputs of its own key and the covenants enforce every order, but a bad node can still stall it or make it
 waste fees, which is why public nodes are used as a cross-checked pair (section 2).
 

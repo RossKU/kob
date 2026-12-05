@@ -1002,6 +1002,17 @@ apply unchanged.
   `pair_keeper_tips.json` per program pair of a pair order): 0.035 KAS on the standard 3/3 program (the public-mint build
   0.040, KRON 0.031 / 0.032), 0.064 KAS for a pair order of two 3/3 tokens (0.060 to 0.245 KAS over every program pair).
   A flat tip does not fit every program: a KaspaCom refund alone costs 0.063 KAS.
+- **Refund tip of an IOC / FOK / market order.** Its kill goes out at the priority rate a minute after placement (§7), and
+  the defaults above pay it only at the relay floor. A wallet SHOULD therefore size the `refundTip` of a new IOC / FOK /
+  market order on a KAS market (`KobAsk` / `KobBid` with `tif` 1 or 2) from the node's priority bucket at placement,
+  `kob_protocol::defaults::scaled_refund_tip(refundFee, defaultTip, rate, 100, orderValue)`:
+  `min(max(defaultTip, tipForFee(ceil(refundFee × rate / 100))), max(defaultTip, min(0.5 KAS, ⌊orderValue / 20⌋)))`,
+  where `refundFee` and `defaultTip` are the program's (`keeper_tips.json`), `rate` is the priority bucket in sompi per
+  gram, `tipForFee` doubles and rounds up to 0.001 KAS, and `orderValue` is the KAS the order trades in sompi
+  (`⌊amount · price / scale⌋`; a bid at the price its escrow pays). So the tip is twice the kill's fee at that rate, at
+  most 5 % of the order's KAS value and at most 0.5 KAS, never below the default; a rate at or below 100, or no estimate,
+  gives the default. Pair orders keep the pair table's default (no KAS value bounds a raised tip). Keepers need no rule of
+  their own: a larger tip only pays the kill at a higher rate.
 
 ---
 
