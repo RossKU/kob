@@ -29,6 +29,8 @@
 .dt-sub { display: block; color: var(--muted); font-size: 0.76rem; font-weight: 400; }
 /* after .dt-sub (same weight): a card-only line (the market cell's "Sell · GTD", which the table has columns for) is not drawn in the table */
 .dt-card-only { display: none; }
+/* a note of the row on a line of its own under it, across the row (why a direct fill did not fill, why an order is not found) */
+.dt-rownote { padding: 0 12px 8px; margin-top: -2px; color: var(--muted); font-size: 0.76rem; overflow-wrap: break-word; }
 .dt-muted { color: var(--muted); }
 .dt-time { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .dt-side-buy { color: var(--buy); font-weight: 600; }

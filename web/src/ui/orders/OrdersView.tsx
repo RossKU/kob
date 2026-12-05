@@ -283,7 +283,14 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   const allItems = useMemo(() => (d ? buildListItems(d.entries, d.positions) : []), [d]);
   // The wallet's direct fills from the book (kob/takes.ts): every attempt is a row of Order
   // history, and a filled one a line of Trade history. They are read again with the list.
-  const takes = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data);
+  // The indexer's fills paid by this key are read once the wallet's own orders are known, so a
+  // fill of its own order is never taken for a direct fill.
+  const ownOrders = useMemo(() => ownOrderIds(d?.entries ?? [], d?.records ?? []), [d]);
+  const takes = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data, {
+    payer: d ? (pubkey ?? null) : null,
+    ownOrders,
+    scaleOf: (token) => services.kob.defaultScale(displayToken(services.registry, services.config.network, token)?.decimals ?? RAW_TOKEN_DECIMALS),
+  });
   const marketTakes = useMemo(() => takesOfMarket(takes, embed && onlyHere ? { base: embed.base, quote: embed.quote ?? null } : null), [takes, embed?.base, embed?.quote, onlyHere]);
   const filledTakes = useMemo(() => marketTakes.filter(takeFilled), [marketTakes]);
   const items = useMemo(() => {

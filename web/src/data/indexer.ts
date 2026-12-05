@@ -172,6 +172,11 @@ export interface OrdersQuery {
 }
 /** The filters of `GET /v1/fills`. */
 export interface FillsQuery {
+  /**
+   * Only the fills whose transaction this key funded: a public key in hex or a P2PK address. An
+   * older indexer ignores it and answers the unfiltered list (see ui/orders/take-history.ts).
+   */
+  payer?: string;
   token?: Hex;
   side?: 'ask' | 'bid' | 'sell' | 'buy' | 1 | 2;
   limit?: number;
@@ -683,7 +688,7 @@ export class HttpIndexer implements IndexerApi {
   async fills(q: FillsQuery = {}, o?: RequestOptions) {
     return this.get<Page<EventView>>(
       '/v1/fills',
-      { token: q.token && assertHash('token', q.token), side: q.side, limit: q.limit, before: q.before },
+      { payer: q.payer, token: q.token && assertHash('token', q.token), side: q.side, limit: q.limit, before: q.before },
       o,
     );
   }

@@ -54,7 +54,7 @@ export interface StoreSources {
  */
 export const rowSignature = (r: ActivityRow): string =>
   [r.kind, r.kinds.join('+'), r.side, r.daa, r.seq, r.orders.join(','), r.placed, r.amount ? `${r.amount.token}:${r.amount.units}` : '', r.value ? `${r.value.kind}:${'sompi' in r.value ? r.value.sompi : `${r.value.token}:${r.value.units}`}` : '',
-    r.price ? `${r.price.low}-${r.price.high}/${r.price.scale}` : '', r.pairSide, r.counterparty, r.moreMarkets, r.timeMs, r.timeEstimated, r.confirmations, r.settled].join('|');
+    r.price ? `${r.price.low}-${r.price.high}/${r.price.scale}` : '', r.pairSide, r.counterparty, r.moreMarkets, r.timeMs, r.timeEstimated, r.confirmations, r.settled, (r.payers ?? []).join(',')].join('|');
 
 /**
  * Of two order-list cursors (`<block_seq>:<covenant id>`, newest first), the one nearer the top.

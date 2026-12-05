@@ -68,11 +68,15 @@ export function TakeHistoryRow(props: TakeLineProps) {
         </DtCell>
         <DtCell k="status" label={t('orders.col.status')} card="status" class="or-status" data-testid={`take-status-${s.e.txid}`}>
           <Badge tone={STATUS_TONE[status]}>{t(`orders.take.status.${status}`)}</Badge>
-          {reason !== null ? <div class="dt-sub" data-testid={`take-reason-${s.e.txid}`}>{reason}</div> : null}
-          {status !== 'not-filled' ? <div class="dt-sub"><CopyText value={s.e.txid} ellipsis href={txUrl(s.e.txid)} data-testid={`take-tx-${s.e.txid}`} /></div> : null}
         </DtCell>
         <DtCell k="toggle" card="toggle" />
       </DtRow>
+      {/* why it did not fill, or the transaction that filled: a line under the row, across it */}
+      {reason !== null ? (
+        <div class="dt-rownote" data-testid={`take-reason-${s.e.txid}`}>{t('orders.take.reasonLine', { reason })}</div>
+      ) : (
+        <div class="dt-rownote"><CopyText value={s.e.txid} ellipsis href={txUrl(s.e.txid)} data-testid={`take-tx-${s.e.txid}`} /></div>
+      )}
     </DtGroup>
   );
 }

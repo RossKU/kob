@@ -120,6 +120,11 @@ export interface ActivityRow {
   settled: boolean;
   /** Sort key after `daa`, newest first: an event id or a placement's block sequence. */
   seq: number;
+  /**
+   * A fill row: the keys that funded its transaction (the fills' `payer`, lower case), the
+   * wallet's own for its direct take. Empty or absent when the indexer names none.
+   */
+  payers?: Hex[];
 }
 
 /**
@@ -197,6 +202,7 @@ function fillRowOf(txid: Hex, evs: EventView[], ctx: RowContext): ActivityRow | 
   const common = {
     key: txid, txid, kind: 'fill' as const, kinds: ['fill' as const], daa, seq, timeMs: ts > 0 ? ts : null, timeEstimated: false,
     confirmations: confs.length ? Math.min(...confs) : null, settled: evs.every((e) => e.settled), placed: 0,
+    payers: uniq(evs.flatMap((e) => (typeof e.payer === 'string' && /^([0-9a-fA-F]{64}|[0-9a-fA-F]{66})$/.test(e.payer) ? [e.payer.toLowerCase()] : []))),
   };
   const pairs = evs.map((e) => ({ e, p: pairDetail(e) })).filter((x): x is { e: EventView; p: NonNullable<ReturnType<typeof pairDetail>> } => x.p !== null);
   if (pairs.length) {
@@ -510,12 +516,17 @@ export function shownKinds(p: ActivityPrefs, available: readonly ActivityKind[] 
 }
 
 /**
- * True when a row is the wallet's: an order it names is the wallet's (`me`, its x-only key), or
- * its transaction is one of the wallet's own direct fills from the book (`ownTxids`, the take
- * store's filled takes), whose orders are other makers'.
+ * True when a row is the wallet's (`me`, its x-only key):
+ * - an order it names is the wallet's,
+ * - or the wallet funded its transaction (a fill's `payer`): its own direct fill from the book,
+ *   whose orders are other makers',
+ * - or its transaction is a direct fill the wallet's take store knows (`ownTxids`). A row of a
+ *   live notice or a node fill carries no payer until the next read of the fills names it.
  */
-export function isMineRow(r: Pick<ActivityRow, 'txid'>, me: Hex | null, makers: readonly Hex[], ownTxids?: ReadonlySet<string>): boolean {
-  return (me !== null && makers.includes(me.toLowerCase())) || !!ownTxids?.has(r.txid.toLowerCase());
+export function isMineRow(r: Pick<ActivityRow, 'txid' | 'payers'>, me: Hex | null, makers: readonly Hex[], ownTxids?: ReadonlySet<string>): boolean {
+  if (me === null) return !!ownTxids?.has(r.txid.toLowerCase());
+  const k = me.toLowerCase();
+  return makers.includes(k) || !!r.payers?.includes(k) || !!ownTxids?.has(r.txid.toLowerCase());
 }
 
 /**

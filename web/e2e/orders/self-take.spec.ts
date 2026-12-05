@@ -5,7 +5,7 @@
 // engine.
 import { mkdirSync } from 'node:fs';
 import { expect, test, type MockClient } from '../fixtures';
-import { TOKEN, fund, openMarket } from '../helpers/env';
+import { TOKEN, fund, gotoOrders, openMarket } from '../helpers/env';
 import { clickPlace, clickPlaceOnly, confirmReceipt, confirmUntil, fillFields, pickType, placedBy, readReceipt, cancelReceipt, settlePlan, waitReviewable, waitSubmitted } from '../helpers/ticket';
 
 test.use({ autoOpen: false });
@@ -118,16 +118,26 @@ test.describe('direct fill from the book', () => {
     if (HISTORY_SHOTS) {
       mkdirSync(HISTORY_SHOTS, { recursive: true });
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-      await fills.screenshot({ path: `${HISTORY_SHOTS}/trade-history-take.png` });
+      await fills.screenshot({ path: `${HISTORY_SHOTS}/2-trade-history-take.png` });
     }
     const history = await ordersTab(page, 'history');
-    await expect(history.getByTestId(`take-row-${txid}`)).toHaveAttribute('data-status', /^(filled|pending)$/);    // the market's Activity log: Mine only keeps the take's row, marked as the wallet's
+    await expect(history.getByTestId(`take-row-${txid}`)).toHaveAttribute('data-status', /^(filled|pending)$/);
+    // the market's Activity log: Mine only keeps the take's row, marked as the wallet's
     const log = page.getByTestId('activity');
     await log.scrollIntoViewIfNeeded();
     await page.getByTestId('activity-mine').click();
     await expect(page.getByTestId('activity-mine')).toHaveAttribute('aria-pressed', 'true');
     await expect(log.locator(`[data-testid=activity-row][data-txid="${txid}"]`)).toHaveAttribute('data-mine', '1', { timeout: 30_000 });
-    if (HISTORY_SHOTS) await log.screenshot({ path: `${HISTORY_SHOTS}/activity-mine-only.png` });
+    if (HISTORY_SHOTS) await log.screenshot({ path: `${HISTORY_SHOTS}/2-activity-mine-only.png` });
+    // a take known only to the indexer (this browser's take store wiped): Trade history shows it
+    // from the fills the wallet paid for (`/v1/fills?payer=`)
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('kob.takes.v1:')) localStorage.removeItem(k);
+    });
+    await gotoOrders(page, 'fills');
+    const portfolio = page.getByTestId('orders-view');
+    await expect(portfolio.locator(`[data-testid=wallet-fill-row][data-txid="${txid}"]`)).toHaveAttribute('data-take', '1', { timeout: 20_000 });
+    await expect(portfolio.locator(`[data-testid=wallet-fill-row][data-txid="${txid}"]`)).toHaveAttribute('data-pending', '0');
   });
 
   test('a partial cross: the crossing asks are taken, the rest rests at the limit in the same flow', async ({ appPage: page, mock, wallet }) => {
@@ -217,14 +227,14 @@ test.describe('direct fill from the book', () => {
     const history = await ordersTab(page, 'history');
     const lost = history.locator('[data-type=take][data-status=not-filled]');
     await expect(lost).toHaveCount(1);
-    await expect(lost.locator('[data-testid^=take-reason-]')).toHaveText('the order was taken first');
-    await expect(lost.getByText('Not filled')).toBeVisible();
+    await expect(lost.locator('[data-testid^=take-reason-]')).toHaveText('Not filled: the order was taken first');
+    await expect(lost.getByText('Not filled', { exact: true })).toBeVisible();
     await expect(lost.locator('[data-testid^=order-cancel-]')).toHaveCount(0);
     await expect(history.getByTestId('orders-tab-history')).toContainText(/(d+)/);
     if (HISTORY_SHOTS) {
       mkdirSync(HISTORY_SHOTS, { recursive: true });
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-      await history.screenshot({ path: `${HISTORY_SHOTS}/order-history-take-not-filled.png` });
+      await history.screenshot({ path: `${HISTORY_SHOTS}/2-order-history-take-not-filled.png` });
     }
     const fills = await ordersTab(page, 'fills');
     await expect(fills.locator('[data-testid=wallet-fill-row][data-take="1"]')).toHaveCount(0);

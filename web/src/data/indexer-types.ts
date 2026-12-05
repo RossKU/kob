@@ -536,6 +536,12 @@ export interface EventView {
   /** `amount` is the base units filled by a fill event. */
   token: Hex | null; side: number | null; amount: string | null; price: string | null; payout: string | null; closes: boolean;
   detail: unknown; confirmations: number | null; settled: boolean;
+  /**
+   * A fill: the public key that funded its transaction, 64 hex (x-only Schnorr) or 66 hex
+   * (compressed ECDSA). The wallet for its own direct take, the executor for a match. Null for any
+   * other kind and for a fill whose payer was not recorded. Absent from an older indexer.
+   */
+  payer?: Hex | null;
 }
 
 /** One item of `GET /v1/strays`. */

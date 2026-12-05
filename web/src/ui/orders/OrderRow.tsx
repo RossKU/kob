@@ -421,6 +421,11 @@ export function OrderRow(props: OrderRowProps) {
           <Fragment key={k}>{cells[k]}</Fragment>
         ))}
       </DtRow>
+      {row.status === 'not-found' ? (
+        // The node search finished without finding it: an ended row without a Cancel. Why is the
+        // line under it, across the row.
+        <div class="dt-rownote" data-testid={`order-not-found-why-${row.id}`}>{t('orders.notFound.why')}</div>
+      ) : null}
       {props.compact && !open ? null : (
       <div class="dt-details or-details" id={`order-details-${row.id}`} hidden={!open} data-testid={`order-details-${row.id}`}>
       <div class="row-between">
@@ -609,9 +614,6 @@ export function OrderRow(props: OrderRowProps) {
       {row.oldTemplate ? (
         // Nothing in this build can spend it, so there is no Cancel button and one line says why.
         <p class="small muted" style="margin-top:8px" data-testid={`order-old-template-why-${row.id}`}>{t('orders.oldTemplate.noCancel')}</p>
-      ) : row.status === 'not-found' ? (
-        // The node search finished without finding it: an ended row without a Cancel, and one line says why.
-        <p class="small muted" style="margin-top:8px" data-testid={`order-not-found-why-${row.id}`}>{t('orders.notFound.why')}</p>
       ) : row.live || row.status === 'unknown' ? (
         <div class="order-actions" style="margin-top:8px">
           {/* in the details, not the line: the line's action cell keeps its width (the Portfolio layout) */}

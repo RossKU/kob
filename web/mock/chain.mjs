@@ -75,6 +75,16 @@ const big = (v, what) => {
 // parent(32) 0x08 rptPrice(8) [0x08 rptPre(8)] 0x08 rptUntil(8)`.
 const EXIT_TAIL = { KobCondAsk: '20' + '00'.repeat(32) + '08' + '00'.repeat(8) + '08' + '00'.repeat(8), KobCondBid: '20' + '00'.repeat(32) + '08' + '00'.repeat(8) + '08' + '00'.repeat(8) + '08' + '00'.repeat(8) };
 
+/** The public key of a transaction's first P2PK input (x-only Schnorr or compressed ECDSA), or null. */
+function payerOfTx(tx) {
+  for (const inp of tx.inputs ?? []) {
+    const spk = String(inp.utxo?.scriptPublicKey ?? '').toLowerCase();
+    const m = /^0000(?:20([0-9a-f]{64})ac|21([0-9a-f]{66})ab)$/.exec(spk);
+    if (m) return m[1] ?? m[2];
+  }
+  return null;
+}
+
 export class MockChain {
   /**
    * @param {import('../src/kob/wasm').KobWasm} kob @param {{network?: string, settleDepthDaa?:
@@ -201,6 +211,9 @@ export class MockChain {
       payout: e.payout ?? null,
       closes: !!e.closes,
       detail: e.detail ?? null,
+      // a fill: the key that funded its transaction (kobd `payer`), null when not recorded (a fill
+      // the mock simulates)
+      payer: e.kind === 'fill' ? (this.txPayers?.get(e.txid) ?? null) : null,
     };
     this.events.push(ev);
     return ev;
@@ -570,6 +583,10 @@ export class MockChain {
 
   applyTx(tx, spent, fee) {
     const txid = tx.id;
+    // the payer of its fills: the key of its first plain P2PK input (kobd `reads::payer_script`)
+    this.txPayers ??= new Map();
+    const payer = payerOfTx(tx);
+    if (payer) this.txPayers.set(txid, payer);
     const daa = this.daa();
     const seq = ++this.blockSeq;
     this.txs.add(txid);

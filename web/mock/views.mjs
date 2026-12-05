@@ -575,6 +575,11 @@ export function orderEventsPage(chain, covId, q) {
 
 export function fillsPage(chain, q) {
   const token = hashParam(q, 'token');
+  // `payer`: the fills whose transaction this key funded (kobd `parse_payer`; the mock takes the
+  // key in hex only)
+  const payerRaw = q.get('payer');
+  if (payerRaw !== null && !/^([0-9a-f]{64}|[0-9a-f]{66})$/.test(payerRaw.toLowerCase())) throw badRequest('payer must be a public key in hex (64 digits, x-only) or a Kaspa P2PK address');
+  const payer = payerRaw === null ? null : payerRaw.toLowerCase();
   const sideRaw = q.get('side');
   let side = null;
   if (sideRaw !== null) {
@@ -586,7 +591,7 @@ export function fillsPage(chain, q) {
   const limit = limitParam(q, 'limit', 50);
   const ctx = ctxOf(chain);
   const rows = chain.events
-    .filter((e) => e.kind === 'fill' && (token === null || e.token === token) && (side === null || e.side === side) && (before === null || e.id < before))
+    .filter((e) => e.kind === 'fill' && (payer === null || e.payer === payer) && (token === null || e.token === token) && (side === null || e.side === side) && (before === null || e.id < before))
     .reverse();
   const page = rows.slice(0, limit);
   return { items: page.map((e) => eventView(e, ctx)), next_cursor: rows.length > limit ? String(page[page.length - 1].id) : null };

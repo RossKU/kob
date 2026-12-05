@@ -7,10 +7,11 @@ import { MemoryRecordStore, recordsFromBuilt } from '../../kob/records';
 import { TakeStore, takeFilled, type TakeEntry, type TakeStorage } from '../../kob/takes';
 import { loadKobNode } from '../../kob/wasm.node';
 import { MAKER, placeGolden } from '../../testing/chain-fixtures';
-import { DEFAULT_PREFS, filterRows, isMineRow, type ActivityRow } from '../activity/activity-model';
+import { DEFAULT_PREFS, fillRows, filterRows, isMineRow, type ActivityRow } from '../activity/activity-model';
 import { filterItems, itemMemberIds, tabCounts, withTakeItems, type ListItem } from './list-model';
 import { applyImport, backupFileText, parseImport } from './recover';
-import { confirmTakes, listedTakeTxids, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
+import { PAYER_PAGE, PAYER_PAGES, confirmTakes, indexerTakes, payerFills, reconcileTakes, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
+import type { EventView } from '../../data/indexer-types';
 
 const kob = loadKobNode();
 const NET = 'testnet-10';
@@ -35,36 +36,85 @@ const entry = (n: number, o: Partial<TakeEntry> = {}): TakeEntry => ({
   orders: ['cd'.repeat(32)], daa: null, atUnix: String(1_790_000_000 + n), status: 'accepted', ...o,
 });
 
-const indexerListing = (txids: Record<string, string[]>) => {
-  const asked: string[] = [];
+const ME = MAKER.pk;
+const MAKER_B = '99'.repeat(32);
+/** A fill event of `/v1/fills`; `payer` absent when `undefined` is given (an older indexer). */
+const fill = (id: number, txid: string, o: Partial<EventView> & { payer?: string | null } = {}, noPayer = false): EventView => {
+  const e: EventView = {
+    id, covenant_id: 'cd'.repeat(32), block_seq: id, daa: 1000 + id, ts: 1_790_000_000_000 + id * 1000, txid, tx_pos: 0, kind: 'fill', token: TOKEN, side: 1,
+    amount: '200000000', price: '25100000', payout: null, closes: false, detail: null, confirmations: 50, settled: true, payer: ME, ...o,
+  };
+  if (noPayer) delete (e as { payer?: unknown }).payer;
+  return e;
+};
+/** An indexer answering `fills` from pages; records the queries. */
+const fillsIndexer = (pages: { items: EventView[]; next_cursor: string | null }[]) => {
+  const asked: Record<string, unknown>[] = [];
   return {
     asked,
-    trades: async (token: string) => {
-      asked.push(token);
-      return { token, price_basis: '', items: (txids[token] ?? []).map((txid, id) => ({ id, txid, ts: 0, daa: 0, price: '0', amount: '0', quote: '0', side: 'buy' as const, fills: 1, confirmations: null, settled: true })), next_cursor: null };
+    fills: async (q: Record<string, unknown> = {}) => {
+      asked.push(q);
+      return pages[asked.length - 1] ?? { items: [], next_cursor: null };
     },
   };
 };
+const scale = () => 100_000_000n;
 
-describe('the status of an attempt', () => {
-  it('an accepted take is pending until the indexer lists its txid, then filled; a dropped one listed later is filled too', async () => {
+describe('the wallet\'s takes from the indexer and the store', () => {
+  it('reads the payer\'s fills by its key, following the cursor of short pages, within PAYER_PAGES', async () => {
+    const pages = Array.from({ length: PAYER_PAGES + 3 }, (_, i) => ({ items: i % 2 ? [] : [fill(100 - i, (i + 1).toString(16).padStart(64, 'a'))], next_cursor: String(100 - i) }));
+    const ix = fillsIndexer(pages);
+    const got = await payerFills(ix as never, ME.toUpperCase());
+    expect(ix.asked).toHaveLength(PAYER_PAGES);
+    expect(ix.asked[0]).toMatchObject({ payer: ME, limit: PAYER_PAGE });
+    expect(ix.asked[1]).toMatchObject({ before: '100' });
+    expect(got).toHaveLength(Math.ceil(PAYER_PAGES / 2));
+    const done = fillsIndexer([{ items: [fill(1, 'aa'.repeat(32))], next_cursor: null }]);
+    expect(await payerFills(done as never, ME)).toHaveLength(1);
+    expect(done.asked).toHaveLength(1);
+  });
+
+  it('an older indexer that ignores `payer` (items without the field, or another payer) is not used', async () => {
+    expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32), {}, true)], next_cursor: null }]) as never, ME)).toBeNull();
+    expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32)), fill(2, 'bb'.repeat(32), { payer: MAKER_B })], next_cursor: null }]) as never, ME)).toBeNull();
+    expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32), { payer: null })], next_cursor: null }]) as never, ME)).toBeNull();
+    expect(await payerFills({ fills: async () => { throw new Error('down'); } } as never, ME)).toBeNull();
+    // the store alone then
+    const local = [entry(1, { status: 'accepted' })];
+    expect(reconcileTakes(local, null)).toEqual(local);
+  });
+
+  it('indexer only: several fills of one transaction are one take; a fill of the wallet\'s own order is not one', () => {
+    const tx = 'ab'.repeat(32);
+    const fills = [fill(2, tx, { covenant_id: '01'.repeat(32) }), fill(1, tx, { covenant_id: '02'.repeat(32), amount: '100000000' }), fill(3, 'cc'.repeat(32), { covenant_id: '03'.repeat(32), side: 2 })];
+    const listed = indexerTakes(fills, new Set(['03'.repeat(32)]), scale);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ txid: tx, token: TOKEN, side: 'buy', amount: '300000000', kas: String(3n * 25_100_000n), status: 'confirmed', atUnix: '1790000002' });
+    expect(listed[0]!.orders.sort()).toEqual(['01'.repeat(32), '02'.repeat(32)]);
+    expect(reconcileTakes([], listed)).toEqual(listed);
+    // a bid filled by the wallet is its sell
+    expect(indexerTakes([fill(4, 'dd'.repeat(32), { side: 2 })], new Set(), scale)[0]!.side).toBe('sell');
+  });
+
+  it('both: a stored attempt the indexer lists is Filled (in the store too); attempts it cannot know stay; the rest comes from the indexer', () => {
     const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
     store.put(entry(1));
     store.put(entry(2, { status: 'dropped', reason: 'race' }));
-    store.put(entry(3, { token: OTHER_TOKEN }));
-    store.put(entry(4, { status: 'failed', reason: 'race' }));
-    expect(takeRowStatus(store.list().find((e) => e.txid === entry(1).txid)!)).toBe('pending');
-    const idx = indexerListing({ [TOKEN]: [entry(1).txid, entry(2).txid] });
-    const listed = await listedTakeTxids(idx, store.list());
-    // one read per token with an unsettled attempt
-    expect(idx.asked.sort()).toEqual([TOKEN, OTHER_TOKEN].sort());
-    expect(confirmTakes(store, store.list(), listed)).toBe(true);
-    const by = new Map(store.list().map((e) => [e.txid, e]));
-    expect(by.get(entry(1).txid)!.status).toBe('confirmed');
+    store.put(entry(3, { status: 'failed', reason: 'race' }));
+    store.put(entry(4));
+    const listed = indexerTakes([fill(10, entry(1).txid), fill(11, entry(2).txid), fill(12, 'ee'.repeat(32))], new Set(), scale);
+    const all = reconcileTakes(store.list(), listed);
+    const by = new Map(all.map((e) => [e.txid, e]));
+    expect(all).toHaveLength(5);
     expect(takeRowStatus(by.get(entry(1).txid)!)).toBe('filled');
-    expect(by.get(entry(2).txid)!.status).toBe('confirmed');
-    expect(by.get(entry(3).txid)!.status).toBe('accepted');
-    expect(by.get(entry(4).txid)!.status).toBe('failed');
+    // the stored figures win over the indexer's for a take the store has
+    expect(by.get(entry(1).txid)!.kas).toBe(entry(1).kas);
+    expect(takeRowStatus(by.get(entry(2).txid)!)).toBe('filled');
+    expect(takeRowStatus(by.get(entry(3).txid)!)).toBe('not-filled');
+    expect(takeRowStatus(by.get(entry(4).txid)!)).toBe('pending');
+    expect(by.get('ee'.repeat(32))).toMatchObject({ status: 'confirmed', fee: '0' });
+    expect(confirmTakes(store, store.list(), new Set(listed.map((e) => e.txid)))).toBe(true);
+    expect(new Map(store.list().map((e) => [e.txid, e.status]))).toEqual(new Map([[entry(1).txid, 'confirmed'], [entry(2).txid, 'confirmed'], [entry(3).txid, 'failed'], [entry(4).txid, 'accepted']]));
   });
 
   it('not filled: a lost race says the order was taken first, a refusal its own text', () => {
@@ -116,6 +166,22 @@ describe('the Activity log\'s "Mine only"', () => {
     expect(isMineRow(row(mine), MAKER.pk, [], new Set([mine]))).toBe(true);
     expect(isMineRow(row(other), MAKER.pk, [], new Set([mine]))).toBe(false);
     expect(filterRows([row(mine), row(other)], { prefs, market: { kind: 'all' }, mine: MAKER.pk, makersOf: () => [] })).toEqual([]);
+  });
+
+  it('a fill the wallet paid for is its row, on any device: the payer comes with the row from the indexer\'s fills', () => {
+    const prefs = { ...DEFAULT_PREFS, mine: true };
+    const tx = 'f1'.repeat(32);
+    const rows = fillRows([fill(1, tx, { payer: ME.toUpperCase() })], { order: () => undefined, tokenScale: () => 100_000_000n } as never);
+    expect(rows[0]!.payers).toEqual([ME]);
+    expect(isMineRow(rows[0]!, ME, ['99'.repeat(32)])).toBe(true);
+    expect(filterRows(rows, { prefs, market: { kind: 'all' }, mine: ME, makersOf: () => ['99'.repeat(32)] }).map((r) => r.txid)).toEqual([tx]);
+    // an executor's match of other makers' orders is not the wallet's
+    const theirs = fillRows([fill(2, 'f2'.repeat(32), { payer: MAKER_B })], { order: () => undefined, tokenScale: () => 100_000_000n } as never);
+    expect(filterRows(theirs, { prefs, market: { kind: 'all' }, mine: ME, makersOf: () => ['99'.repeat(32)] })).toEqual([]);
+    // a row without a payer (an older indexer, a node fill) is the wallet's by its take store only
+    const bare = fillRows([fill(3, 'f3'.repeat(32), {}, true)], { order: () => undefined, tokenScale: () => 100_000_000n } as never);
+    expect(isMineRow(bare[0]!, ME, [])).toBe(false);
+    expect(isMineRow(bare[0]!, ME, [], new Set(['f3'.repeat(32)]))).toBe(true);
   });
 });
 

@@ -102,9 +102,9 @@ test('an order under an older contract version that the node search does not fin
   await gotoOrders(page, 'history');
   const row = page.getByTestId(`order-row-${id}`);
   await expect(row).toHaveAttribute('data-status', 'not-found', { timeout: 30_000 });
-  await expect(row.getByTestId('order-status')).toHaveText('not found on the node');
+  await expect(row.getByTestId('order-status')).toHaveText('not found');
   await expect(page.getByTestId(`order-cancel-${id}`)).toHaveCount(0);
-  await expect(page.getByTestId(`order-not-found-why-${id}`)).toHaveText(/^No unspent output at its known states\./);
+  await expect(page.getByTestId(`order-not-found-why-${id}`)).toHaveText(/^Not found on the node: no unspent output at its known states\./);
   // not in Open orders
   await page.getByTestId('orders-tab-active').click();
   await expect(page.getByTestId(`order-row-${id}`)).toHaveCount(0);
@@ -115,6 +115,6 @@ test('an order under an older contract version that the node search does not fin
     mkdirSync(shots, { recursive: true });
     await page.getByTestId('orders-tab-history').click();
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await page.getByTestId('orders-section').screenshot({ path: `${shots}/order-history-not-found.png` });
+    await page.getByTestId('orders-section').screenshot({ path: `${shots}/2-order-history-not-found.png` });
   }
 });
