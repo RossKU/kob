@@ -157,6 +157,7 @@ export default {
   'signer.token.declared': '{ticker}, {decimals} decimals, declared on chain',
   'signer.token.listed': '{ticker}, {decimals} decimals, from the pinned token table',
   'signer.token.appCalls': 'the app calls it {ticker} (not verified by this signer)',
+  'signer.token.unshown': 'a ticker this signer does not show',
   'signer.token.unit': 'token',
   'signer.token.label': 'Token',
   'signer.token.wholeId': 'Token id',

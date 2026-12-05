@@ -219,9 +219,12 @@ describe('a ticker is a row label, a heading or a unit only when it has the shap
       expect(place.lines.find((l) => l.id === 'token')!.short).toBe('Token');
       expect(place.orders[0]!.heading).toBe('Sell limit order · Token');
       expect(place.orders[0]!.rows.find((r) => r.id === 'amount')!.value).toBe('10 token');
-      // what the token declares is said as a caveat under it, never as a label
-      expect(place.lines.find((l) => l.id === 'token')!.sub).toContain(`(${ticker}, 3 decimals, declared on chain)`);
-      for (const l of [...take.lines, ...place.lines]) expect(l.short ?? '').not.toContain(ticker);
+      // the caveat under it says the frame does not show such a ticker, and never quotes it
+      expect(place.lines.find((l) => l.id === 'token')!.sub).toContain('(a ticker this signer does not show, 3 decimals, declared on chain)');
+      for (const l of [...take.lines, ...place.lines]) {
+        expect(l.short ?? '').not.toContain(ticker);
+        expect(l.sub ?? '').not.toContain(ticker);
+      }
     });
   }
 

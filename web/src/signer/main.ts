@@ -338,8 +338,8 @@ function orderView(o: SummaryOrder, testid: string, cells: Cells, key: string, f
     else rows.append(row);
   });
   if (fold.length) folded.push({ title: o.heading ?? o.title, rows: fold });
-  // The heading names the ticker when a row above names the token in full, and the order does not
-  // repeat its id.
+  // The heading names the ticker when a row above names the token, and the order does not repeat
+  // its id.
   const title = el('span', {}, o.title);
   const h2 = el('h2', {}, title, ...(o.heading ? [el('span', { class: 'h-token' }, o.heading.slice(o.title.length))] : []));
   cells.text.set(`${key}:title`, title);

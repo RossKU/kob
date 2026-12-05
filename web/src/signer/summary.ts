@@ -294,12 +294,19 @@ function frameTokenFacts(h: TokenHint | undefined): { known: string; appName: st
         : h.source === 'issued'
           ? t('signer.token.issued', { decimals: h.decimals })
           : h.source === 'declared'
-            ? t('signer.token.declared', { ticker: h.ticker, decimals: h.decimals })
-            : t('signer.token.listed', { ticker: h.ticker, decimals: h.decimals });
+            ? t('signer.token.declared', { ticker: quotedTicker(h.ticker), decimals: h.decimals })
+            : t('signer.token.listed', { ticker: quotedTicker(h.ticker), decimals: h.decimals });
   const named = h?.appName ?? (h && h.ticker && !verifiedTicker(h) ? h.ticker : null);
-  const appName = named ? ` ${t('signer.token.appCalls', { ticker: named })}` : '';
+  const appName = named ? ` ${t('signer.token.appCalls', { ticker: quotedTicker(named) })}` : '';
   return { known, appName };
 }
+
+/**
+ * A ticker as the frame quotes it inside a sentence of its own: the ticker when it has the shape of
+ * `LABEL_TICKER`, else words that say the frame does not show it. A ticker with brackets or spaces
+ * could otherwise close the sentence and add words of its own.
+ */
+const quotedTicker = (ticker: string): string => (LABEL_TICKER.test(ticker) ? ticker : t('signer.token.unshown'));
 
 /**
  * The shape of a ticker the frame uses as a row label, a heading or a unit. A ticker is any
@@ -743,7 +750,8 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
   // Every token figure carries its unit, as in "−2 EXKCC". A token nothing names has none to
   // carry. That is an assumed one, whose amount is raw and whose label is its covenant id.
   // In the frame the unit is a ticker the frame vouches for, else the word "token" (the token is
-  // named in full in the line's label): never the app's ticker, never an id fragment.
+  // named by the short id under the line's label and by its whole id under Details): never the
+  // app's ticker, never an id fragment.
   const unitOf = (hint: TokenHint | undefined): string =>
     terms ? (hint && hint.source !== 'assumed' ? ` ${frameTicker(hint) ?? t('signer.token.unit')}` : '') : hint && hint.source !== 'assumed' && hint.ticker ? ` ${signUnit(hint.ticker, hint.covenantId)}` : '';
   // Whom a payment or transfer to other keys goes to: each WHOLE key (never shortened in the
@@ -870,7 +878,7 @@ export function summaryLines(s: SigningSummary, appHints: TokenHint[], kob?: Kob
           exit: sum.exit ? { ...sum.exit, rows: withRefundTipTier(sum.exit.rows.map((r) => frameRow(r, pair)), exitTip, null) } : null,
         }
       : sum;
-    // a plain order's token, named in full by a token row above
+    // a plain order's token, named by a token row above
     const d0 = o.description;
     if (terms) for (let d: OrderDescription | null | undefined = d0; d; d = d.entry?.exit) named.push(...(d.pair ? [d.pair.base.covId, d.pair.quote.covId] : [d.tokenCovId]));
     const above = new Set(terms && !o.description.pair ? s.net.tokens.filter((x) => x.ref.covenantId === o.description.tokenCovId && x.walletDelta !== 0n).map((x) => frameTokenText(x.ref.covenantId, hint, true)) : []);
