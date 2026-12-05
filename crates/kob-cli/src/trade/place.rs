@@ -690,7 +690,7 @@ pub fn plan_lines(plan: &Plan, m: &TokenMarket, quote: Option<&TokenMarket>) -> 
     // An IOC / FOK order's tip raised for the network fee now (`plan::refund_tip_for`) says so.
     let default_tip = plan.states.first().and_then(|s| kob_protocol::defaults::tips_for(s).ok()).map(|t| t.refund_tip as i64);
     let raised = if default_tip.is_some_and(|t| d.refund_tip > t) {
-        "; raised for the network fee now, returned unless someone else ends the order"
+        "; raised for the network fee now, kept by whoever ends the order if it does not fill"
     } else {
         ""
     };

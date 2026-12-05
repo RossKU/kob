@@ -425,6 +425,22 @@ fn an_ioc_fok_or_market_refund_tip_follows_the_priority_rate() {
             }),
         );
         assert_eq!(tip_of(&small), m.refund_tip);
+        // A timed IOC is killed only after it starts: it keeps the default.
+        let timed = valid(
+            &busy,
+            Intent::Immediate(ImmediateIntent {
+                fok: false,
+                side: Side::Sell,
+                amount: 4 * TOK,
+                price: 245_000_000,
+                tip: 0,
+                min_fill: None,
+                life_daa: None,
+                active_from: Some(Activation::Daa(CLOCK.daa + 36_000)),
+            }),
+        );
+        assert!(ask(&timed).active_from > CLOCK.daa);
+        assert_eq!(tip_of(&timed), m.refund_tip);
         // A resting order keeps the default, and its line says nothing more.
         let rest = valid(&busy, Intent::Limit(limit(Side::Sell, 3 * TOK, 300_000_000)));
         assert_eq!(tip_of(&rest), m.refund_tip);

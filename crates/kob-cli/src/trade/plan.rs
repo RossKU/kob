@@ -1494,14 +1494,16 @@ pub(crate) fn verify_built(
 
 /// The refund tip of a new plain KAS order (`KobAsk` / `KobBid`).
 ///
-/// An IOC / FOK order (`tif` not GTC, market orders included) ends within a minute by a keeper's
-/// kill at the priority rate, so its tip is [`scaled_refund_tip`] at `env.kill_rate` over the relay
-/// floor, at most 5 % of `value`, the KAS the order trades (sompi). Every other order, and any
-/// order without a rate, carries the program's default.
-pub(crate) fn refund_tip_for(env: &Env, tif: i64, value: Option<i128>) -> i64 {
+/// An IOC / FOK order (`tif` not GTC, market orders included) that is active at once ends within
+/// a minute by a keeper's kill at the priority rate. Its tip is [`scaled_refund_tip`] at
+/// `env.kill_rate` over the relay floor, at most 5 % of `value`, the KAS the order trades (sompi).
+/// A timed one (`activates_at` in the future) is killed only after it starts, so today's rate does
+/// not size it. Every other order, and any order without a rate, carries the program's default.
+pub(crate) fn refund_tip_for(env: &Env, p: &Draft, value: Option<i128>) -> i64 {
     let m = &env.market;
+    let at_once = p.activates_at.is_none_or(|a| a <= env.clock.daa);
     match env.kill_rate {
-        Some(rate) if tif != TIF_GTC && m.refund_fee >= 0 && m.refund_tip >= 0 => {
+        Some(rate) if p.tif != TIF_GTC && at_once && m.refund_fee >= 0 && m.refund_tip >= 0 => {
             let value = value.unwrap_or(0).clamp(0, u64::MAX as i128) as u64;
             scaled_refund_tip(m.refund_fee as u64, m.refund_tip as u64, rate, MIN_FEE_RATE, value).min(i64::MAX as u64) as i64
         }
@@ -1524,7 +1526,7 @@ pub(crate) fn make_ask(env: &Env, p: &Draft, min_fill: i64) -> AnyState {
         tif: p.tif,
         active_from: p.active_from,
         expiry_daa: p.expiry_daa,
-        refund_tip: refund_tip_for(env, p.tif, quote_exact(p.amount, p.price, m.scale, Round::Down)),
+        refund_tip: refund_tip_for(env, p, quote_exact(p.amount, p.price, m.scale, Round::Down)),
         interval: p.interval,
         max_fill: p.max_fill,
         slope: p.slope,
@@ -1555,7 +1557,7 @@ pub(crate) fn make_bid(env: &Env, p: &Draft, min_fill: i64, dl: &Resolved) -> An
         tif: p.tif,
         active_from: p.active_from,
         expiry_daa: p.expiry_daa,
-        refund_tip: refund_tip_for(env, p.tif, quote_exact(p.amount, p.limit_price, m.scale, Round::Down)),
+        refund_tip: refund_tip_for(env, p, quote_exact(p.amount, p.limit_price, m.scale, Round::Down)),
         reserve: 0,
         delivery_carrier: env.carrier(),
         interval: p.interval,
