@@ -206,11 +206,11 @@ describe('the decoder\'s fee sanity bounds follow the policy cap', () => {
   });
 
   it('a declared rate above max(maxRate, floor) blocks; at the limit it passes; the floor is the limit when the policy is off', () => {
-    expect(codes(decodeWith(atRate(1000n), policy()))).toEqual([]);
-    const over = decodeWith(atRate(1001n), policy());
+    expect(codes(decodeWith(atRate(10_000n), policy()))).toEqual([]);
+    const over = decodeWith(atRate(10_001n), policy());
     expect(codes(over)).toContain('fee-rate-excessive');
     expect(over.ok).toBe(false);
-    expect(over.blocking.find((b) => b.code === 'fee-rate-excessive')!.params).toMatchObject({ rate: '1001', max: 1000n });
+    expect(over.blocking.find((b) => b.code === 'fee-rate-excessive')!.params).toMatchObject({ rate: '10001', max: 10_000n });
     expect(codes(decodeWith(atRate(400n), policy({ maxRate: 300n })))).toContain('fee-rate-excessive');
     expect(codes(decodeWith(atRate(300n), policy({ maxRate: 300n })))).toEqual([]);
     // maxRate below the floor means the floor

@@ -39,7 +39,7 @@ describe('mergeConfig', () => {
   it('defaults: mainnet, empty indexer/node (public resolver), bundled registry, kastle off, no query overrides', () => {
     expect(mergeConfig()).toEqual({
       network: 'mainnet', indexerUrl: '', extraIndexerUrls: [], nodeUrl: '', registryUrl: './registry/tokens.json',
-      features: { kastle: false, test: false, priorityFee: false }, fees: { dynamic: true, maxRate: 1000, maxFeeKas: 1 }, allowQueryOverrides: false,
+      features: { kastle: false, test: false, priorityFee: false }, fees: { dynamic: true, maxRate: 10_000, maxFeeKas: 1 }, allowQueryOverrides: false,
       quoteTokens: {}, home: 'landing', explorerUrl: '', tokenNamesUrl: 'https://kascov.io/data', marketStartToleranceBps: 1000,
       logoBlocklistUrl: '', ipfsGatewayUrl: 'https://dweb.link/ipfs', standalone: { manual: false, auto: true, autoReturn: true },
       deploymentNetwork: 'mainnet', hostNetwork: 'mainnet', serverNetworks: ['mainnet'], lockNetwork: false, incident: null,
@@ -219,13 +219,13 @@ describe('extraIndexerUrls (cross-check indexers)', () => {
 });
 
 describe('fees (dynamic priority fee)', () => {
-  it('default: dynamic on, maxRate 1000 sompi per gram, 1 KAS per transaction', () => {
-    expect(mergeConfig().fees).toEqual({ dynamic: true, maxRate: 1000, maxFeeKas: 1 });
-    expect(DEFAULT_CONFIG.fees).toEqual({ dynamic: true, maxRate: 1000, maxFeeKas: 1 });
+  it('default: dynamic on, maxRate 10000 sompi per gram, 1 KAS per transaction', () => {
+    expect(mergeConfig().fees).toEqual({ dynamic: true, maxRate: 10_000, maxFeeKas: 1 });
+    expect(DEFAULT_CONFIG.fees).toEqual({ dynamic: true, maxRate: 10_000, maxFeeKas: 1 });
   });
 
   it('every key can be set by file, injected and settings (later wins); keys are independent', () => {
-    expect(mergeConfig({ file: { fees: { dynamic: false } } }).fees).toEqual({ dynamic: false, maxRate: 1000, maxFeeKas: 1 });
+    expect(mergeConfig({ file: { fees: { dynamic: false } } }).fees).toEqual({ dynamic: false, maxRate: 10_000, maxFeeKas: 1 });
     expect(mergeConfig({ file: { fees: { maxRate: 400, maxFeeKas: 0.25 } }, injected: { fees: { maxRate: 600 } }, settings: { fees: { dynamic: 'off' } } }).fees)
       .toEqual({ dynamic: false, maxRate: 600, maxFeeKas: 0.25 });
     expect(mergeConfig({ injected: { fees: { maxRate: '250', maxFeeKas: '0' } } }).fees).toEqual({ dynamic: true, maxRate: 250, maxFeeKas: 0 });
@@ -262,7 +262,7 @@ describe('fees (dynamic priority fee)', () => {
     expect(readSettings(st)).toEqual({ fees: { dynamic: false, maxRate: 500, maxFeeKas: 3 } });
     expect(saveSettings({ fees: { maxRate: 5 } }, st)).toBe(true);
     expect(readSettings(st)).toEqual({ fees: { dynamic: false, maxFeeKas: 3 } });
-    expect(mergeConfig({ settings: readSettings(st) }).fees).toEqual({ dynamic: false, maxRate: 1000, maxFeeKas: 3 });
+    expect(mergeConfig({ settings: readSettings(st) }).fees).toEqual({ dynamic: false, maxRate: 10_000, maxFeeKas: 3 });
   });
 });
 

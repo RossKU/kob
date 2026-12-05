@@ -59,6 +59,12 @@ export interface TokenMarket {
   refundTip: bigint;
   keeperTip: bigint;
   /**
+   * The program's measured refund fee at the relay minimum in sompi (`kob.keeperTips()`
+   * `refundFee`). The refund tip of an order that ends within a minute is sized from it
+   * (`scaledRefundTip`). Absent keeps that order at `refundTip`.
+   */
+  refundFee?: bigint;
+  /**
    * True when the registry checked every genesis output of the token (`genesis_verified: true`).
    * For a KCC-20 token this proves no unit of it was minted outside its program. Absent or false
    * (every open-list token) means not verified, so trades of units minted outside the program can
@@ -247,6 +253,12 @@ export interface PlanEnv {
   fees?: FeeContext;
   /** Set by the planner: the pick behind `feeRate`, for the disclosure. */
   feePick?: RatePick;
+  /**
+   * Set by `planOrder` for a new order on a KAS market that ends within a minute
+   * (`endsWithinAMinute`): the high-urgency rate of `fees` in sompi per gram. The order's refund tip
+   * is sized at it and at the order's value (`scaledRefundTip`). Absent means the default tip.
+   */
+  refundTipRate?: bigint;
   /** Protocol default for carriers. Tests override it. */
   carrier?: bigint;
   /**
@@ -361,6 +373,8 @@ export interface Disclosure {
   /** Refund tip and keeper tip reserved in the order, in sompi. */
   refundTip: bigint;
   keeperTip: bigint;
+  /** True when the refund tip was raised above the program's default for the current network fee. */
+  refundTipRaised?: boolean;
   /** Expiry as the on-chain DAA, the approximate wall clock in unix seconds, and the kind. */
   expiry: { kind: 'gtc' | 'gtd' | 'day' | 'ioc' | 'fok' | 'none'; daa: bigint | null; approxUnixSeconds: bigint | null; deadlineUnixSeconds: bigint | null };
   /** Timed activation. The order starts at this DAA and approximate unix seconds. */

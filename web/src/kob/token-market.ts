@@ -102,6 +102,7 @@ export function toTokenMarket(kob: KobWasm, token: RegistryTokenLike, templates?
     tick,
     refundTip: BigInt(tips.refundTip),
     keeperTip: BigInt(tips.keeperTip),
+    refundFee: BigInt(tips.refundFee),
     genesisVerified: token.genesis_verified === true,
   };
 }

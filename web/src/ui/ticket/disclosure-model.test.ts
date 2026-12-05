@@ -217,3 +217,19 @@ describe('disclosure model of a token/token pair', () => {
     expect(buildDisclosureModel(plan as unknown as Parameters<typeof buildDisclosureModel>[0], CD)!.pair).toBeNull();
   });
 });
+
+describe('the refund tip row', () => {
+  const disclosure = {
+    side: 'sell' as const, tokenAmount: 400_000_000n, scale: TOKEN, minFill: 1n, minTouch: null,
+    limitPrice: 250_000_000n, allInPrice: 250_000_000n, allInTotal: null, expectedPrice: null, worstPrice: null, tip: 0n,
+    carriers: [{ kind: 'orderCarrier', amount: 100_000_000n, count: 1 }], kasLocked: 100_000_000n, tokensEscrowed: 400_000_000n, fee: 3_000_000n,
+    refundTip: 34_800_000n, keeperTip: 0n, expiry: { kind: 'ioc' as const, daa: null, approxUnixSeconds: null, deadlineUnixSeconds: null }, activatesAt: null, notes: [],
+  };
+  const model = (d: object) => buildDisclosureModel({ ok: true, issues: [], states: [], request: null, built: null, disclosure: d } as unknown as Parameters<typeof buildDisclosureModel>[0], CD)!;
+  it('a raised tip names its value and that it returns unless someone else ends the order; a default tip keeps the usual hint', () => {
+    const raised = row(model({ ...disclosure, refundTipRaised: true }).reserves, 'refundTip');
+    expect(raised.value).toBe('0.348 KAS');
+    expect(raised.detail).toEqual({ key: 'ticket.disc.refundTipRaised', params: { tip: '0.348 KAS' } });
+    expect(row(model(disclosure).reserves, 'refundTip').detail).toEqual({ key: 'ticket.disc.refundTipHint', params: {} });
+  });
+});

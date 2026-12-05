@@ -9,7 +9,7 @@
 // digests) stays in kob-wasm. This module only prepares requests.
 import type { CarrierLine, Disclosure, OrderPlan, PlanEnv, PlanIssue } from '../plan-types';
 import type { AskState, BidState, BuiltTx, CreateOrderRequest, DeliveryFields, KeyUtxo, OrderState, PayloadRecord, TokenUtxo } from '../types';
-import { atFloor, buildWithCap, recordFee } from '../fee-policy';
+import { atFloor, buildWithCap, floorOf, recordFee, scaledRefundTip } from '../fee-policy';
 import { guardRequest } from '../request-guard';
 import { KobError } from '../wasm';
 import { InsufficientFunds, DEFAULT_FEE_RESERVE, selectFunding, selectTokens } from '../funding';
@@ -17,6 +17,7 @@ import { MAX_TOKEN_INPUTS } from '../guards';
 import { daaToUnix } from '../daa';
 import { isKind, kindFor } from '../order-facts';
 import { curveRestKas } from '../curve';
+import { quoteOf } from '../units';
 import { KRON_MAX_OUTPUT_AMOUNT, extensionOfState, isKeyOwned, isKronState, isSpendableHolding } from '../token-state';
 import { issue, hasError } from './common-issues';
 
@@ -130,6 +131,26 @@ export interface AskParams {
 export const refundTipFor = (m: Pick<PlanEnv['token'], 'refundTip'>, want?: bigint): bigint =>
   want !== undefined && want > m.refundTip ? want : m.refundTip;
 
+/**
+ * The default refund tip of a new order in `env`, from the program's `tips`.
+ *
+ * It is `tips.refundTip`, raised by `scaledRefundTip` when the planner set `env.refundTipRate` (an
+ * order on a KAS market that ends within a minute) and the program's refund fee is known. The floor
+ * is the fee policy's. `orderValue` is the KAS the order trades at its own stated price in sompi,
+ * rounded down (`orderValueOf`).
+ */
+export function defaultRefundTipOf(env: Pick<PlanEnv, 'refundTipRate' | 'fees'>, tips: { refundTip: bigint; refundFee?: bigint }, orderValue: bigint): bigint {
+  if (env.refundTipRate === undefined || tips.refundFee === undefined || !env.fees) return tips.refundTip;
+  return scaledRefundTip(tips.refundFee, tips.refundTip, env.refundTipRate, floorOf(env.fees.policy), orderValue);
+}
+
+/**
+ * The KAS an order of `amount` base units trades at `price` sompi per `scale` base units, rounded
+ * down: `amount * price / scale`. It is 0 when the amount is unknown.
+ */
+export const orderValueOf = (amount: bigint | undefined, price: bigint, scale: bigint): bigint =>
+  amount === undefined || amount <= 0n || price <= 0n ? 0n : quoteOf(amount, price, scale, 'down');
+
 /** Builds the KobAsk state of an order for the token in `env`. */
 export function makeAsk(env: PlanEnv, p: AskParams): OrderState {
   const m = env.token;
@@ -146,7 +167,7 @@ export function makeAsk(env: PlanEnv, p: AskParams): OrderState {
     tif: String(p.tif ?? 0),
     activeFrom: str(p.activeFrom ?? 0n),
     expiryDaa: str(p.expiryDaa),
-    refundTip: str(refundTipFor(m, p.refundTip)),
+    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
     interval: str(p.interval ?? 0n),
     maxFill: str(p.maxFill ?? 0n),
     slope: str(p.slope ?? 0n),
@@ -160,6 +181,11 @@ export function makeAsk(env: PlanEnv, p: AskParams): OrderState {
 
 /** Parameters of a KobBid: AskParams plus the budget knobs. Its quantity is the escrow. */
 export interface BidParams extends Omit<AskParams, 'amount'> {
+  /**
+   * Base units the bid is sized for, when known. It sizes the order value that bounds a raised
+   * refund tip (`orderValueOf`). The state itself has no amount: its quantity is the escrow.
+   */
+  amount?: bigint;
   reserve?: bigint;
   deliveryCarrier?: bigint;
   /**
@@ -186,7 +212,7 @@ export function makeBid(env: PlanEnv, p: BidParams): OrderState {
     tif: String(p.tif ?? 0),
     activeFrom: str(p.activeFrom ?? 0n),
     expiryDaa: str(p.expiryDaa),
-    refundTip: str(refundTipFor(m, p.refundTip)),
+    refundTip: str(refundTipFor({ refundTip: defaultRefundTipOf(env, m, orderValueOf(p.amount, p.price, m.scale)) }, p.refundTip)),
     reserve: str(p.reserve ?? 0n),
     deliveryCarrier: str(p.deliveryCarrier ?? carrierOf(env)),
     interval: str(p.interval ?? 0n),

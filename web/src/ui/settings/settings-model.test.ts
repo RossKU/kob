@@ -143,7 +143,7 @@ describe('settingsPatch + saveSettings', () => {
     const clean = validateSettings({ ...formFromConfig(base()), dynamicFee: false }).clean;
     expect(saveSettings(settingsPatch(clean), st)).toBe(true);
     expect((readSettings(st) as { fees: unknown }).fees).toEqual({ dynamic: false });
-    expect(mergeConfig({ settings: readSettings(st) }).fees).toEqual({ dynamic: false, maxRate: 1000, maxFeeKas: 1 });
+    expect(mergeConfig({ settings: readSettings(st) }).fees).toEqual({ dynamic: false, maxRate: 10_000, maxFeeKas: 1 });
   });
 
   it('an empty indexer URL is stored as "no indexer" and overrides an earlier value', () => {

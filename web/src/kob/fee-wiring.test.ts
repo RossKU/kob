@@ -2,7 +2,7 @@
 // the fallback to the floor, the total-fee cap rebuild, the funds fallback and the remembered fee
 // choice. Oracle: the BUILT transaction's own feeRate / fee (kob-wasm), never the planner's claim.
 import { describe, expect, it } from 'vitest';
-import { feeChoiceOf, normalizePolicy, type FeeContext, type FeeEstimate, type FeePolicy } from './fee-policy';
+import { SCALED_REFUND_TIP_MAX as REFUND_TIP_CAP_KOB, feeChoiceOf, normalizePolicy, scaledRefundTip, type FeeContext, type FeeEstimate, type FeePolicy } from './fee-policy';
 import { planOrder, orderUrgency } from './plan';
 import type { Intent } from './plan';
 import type { PairPlanEnv } from './plan-types';
@@ -11,6 +11,7 @@ import { planCancel, planCancelReplace, planRefund, type CancelEnv, type OrderSn
 import { planIssue, emptyIssueForm, type IssueForm } from './issue';
 import { pubkeyOf } from '../testing/local-signer';
 import { KAS, TOK, kob, makeEnv } from '../testing/fixtures';
+import { quoteOf } from './units';
 import { MAKER, keyUtxo, placeGolden } from '../testing/chain-fixtures';
 
 const estimate: FeeEstimate = { priority: 300.2, normal: 150, low: 110, seconds: { priority: 0.8, normal: 40, low: 1500 } };
@@ -137,7 +138,7 @@ describe('planOrder pays the bucket of its urgency', () => {
 
   it('maxFeeSompi 0 means no cap', () => {
     const p = planOrder({ ...makeEnv(), fees: ctx({ maxFeeSompi: 0n }, flat(5000)) }, resting);
-    expect(rateOf(p)).toBe(1000n);
+    expect(rateOf(p)).toBe(5000n);
     expect(feeChoiceOf(p.built!)).toMatchObject({ overCap: false });
     expect(feeChoiceOf(p.built!)!.cappedFrom).toBeUndefined();
   });
@@ -172,6 +173,100 @@ describe('pair orders (planOrder with a PairPlanEnv)', () => {
     // at 1450 it crosses (HIGH)
     expect(orderUrgency(makePairEnv(), { type: 'limit', side: 'sell', amount: 5_000n, price: 1_451n, tip: 100n * KAS })).toBe('normal');
     expect(orderUrgency(makePairEnv(), { type: 'limit', side: 'sell', amount: 5_000n, price: 1_450n })).toBe('high');
+  });
+});
+
+describe('the refund tip of a KAS-market order that ends within a minute follows the high-urgency rate', () => {
+  const busy: FeeEstimate = { priority: 1851.3, normal: 1500, low: 1200 };
+  const stateOf = (p: { states: { state: unknown }[] }) => p.states[0]!.state as { refundTip: string; price: string; scale: string };
+  const tipOf = (p: { states: { state: unknown }[] }): bigint => BigInt(stateOf(p).refundTip);
+  // The KAS the order trades at its own stated price, rounded down.
+  const valueOf = (p: { states: { state: unknown }[] }, amount: bigint): bigint => quoteOf(amount, BigInt(stateOf(p).price), BigInt(stateOf(p).scale), 'down');
+  const immediate: Intent[] = [
+    { type: 'ioc', side: 'sell', price: 300_000_000n, amount: 2n * TOK },
+    { type: 'ioc', side: 'buy', price: 255_000_000n, amount: 2n * TOK },
+    { type: 'fok', side: 'buy', price: 255_000_000n, amount: 2n * TOK },
+    { type: 'market', side: 'buy', amount: 2n * TOK },
+    { type: 'market', side: 'sell', amount: 2n * TOK, maxFills: 3n },
+  ];
+
+  it('IOC, FOK and market orders carry scaledRefundTip at the priority rate (1852) and their own value; the KAS locked is unchanged', () => {
+    for (const intent of immediate) {
+      const env = makeEnv();
+      const p = planOrder({ ...env, fees: ctx({}, busy) }, intent);
+      expect(p.ok, `${intent.type}: ${js(p.issues)}`).toBe(true);
+      const value = valueOf(p, 2n * TOK);
+      const want = scaledRefundTip(env.token.refundFee!, env.token.refundTip, 1852n, 100n, value);
+      expect(tipOf(p), intent.type).toBe(want);
+      expect(want > env.token.refundTip, intent.type).toBe(true);
+      expect(want <= value / 20n, intent.type).toBe(true);
+      expect(p.disclosure!.refundTip).toBe(want);
+      expect(p.disclosure!.refundTipRaised).toBe(true);
+      // The tip is paid out of the order's own value at a refund: the same intent at the default tip
+      // locks the same KAS and builds the same order value.
+      const plain = planOrder({ ...env, fees: ctx({}, null) }, intent);
+      expect(tipOf(plain)).toBe(env.token.refundTip);
+      expect(plain.disclosure!.refundTipRaised).toBeUndefined();
+      expect(p.request!.value).toBe(plain.request!.value);
+      expect(p.disclosure!.kasLocked).toBe(plain.disclosure!.kasLocked);
+    }
+  });
+
+  it('a small order stays near its default (5% of its value), a large one is raised to 0.5 KAS', () => {
+    const env = makeEnv();
+    const small = planOrder({ ...env, fees: ctx({}, busy) }, { type: 'ioc', side: 'buy', price: 255_000_000n, amount: TOK / 2n });
+    expect(small.ok, js(small.issues)).toBe(true);
+    const smallValue = valueOf(small, TOK / 2n);
+    expect(tipOf(small)).toBe(smallValue / 20n > env.token.refundTip ? smallValue / 20n : env.token.refundTip);
+    const large = planOrder({ ...env, fees: ctx({}, busy) }, { type: 'ioc', side: 'buy', price: 255_000_000n, amount: 300n * TOK });
+    expect(large.ok, js(large.issues)).toBe(true);
+    expect(tipOf(large)).toBe(REFUND_TIP_CAP_KOB);
+  });
+
+  it('a resting limit, a crossing limit (it rests after its auction) and a TWAP keep the default tip', () => {
+    const env = makeEnv();
+    const intents: Intent[] = [
+      resting,
+      { type: 'limit', side: 'buy', price: 255_000_000n, amount: 1n * TOK },
+      { type: 'twap', amount: 4n * TOK, sliceAmount: 2n * TOK, interval: { seconds: 60n }, price: 300_000_000n },
+    ];
+    for (const intent of intents) {
+      const p = planOrder({ ...env, fees: ctx({}, busy) }, intent);
+      expect(p.ok, `${intent.type}: ${js(p.issues)}`).toBe(true);
+      expect(tipOf(p), intent.type).toBe(env.token.refundTip);
+      expect(p.disclosure!.refundTipRaised).toBeUndefined();
+    }
+  });
+
+  it('a quiet network, no estimate or the policy off keeps the default tip', () => {
+    const env = makeEnv();
+    const ioc = immediate[0]!;
+    expect(tipOf(planOrder({ ...env, fees: ctx({}, flat(100)) }, ioc))).toBe(env.token.refundTip);
+    expect(tipOf(planOrder({ ...env, fees: ctx({}, null) }, ioc))).toBe(env.token.refundTip);
+    expect(tipOf(planOrder({ ...env, fees: ctx({ dynamic: false }, busy) }, ioc))).toBe(env.token.refundTip);
+    expect(tipOf(planOrder(env, ioc))).toBe(env.token.refundTip);
+  });
+
+  it('the rate is clamped to maxRate before it sizes the tip', () => {
+    const env = makeEnv();
+    const p = planOrder({ ...env, fees: ctx({ maxRate: 150n }, busy) }, immediate[0]!);
+    expect(tipOf(p)).toBe(scaledRefundTip(env.token.refundFee!, env.token.refundTip, 150n, 100n, valueOf(p, 2n * TOK)));
+  });
+
+  it('a pair IOC, FOK or market order keeps the pair table default', () => {
+    const base = makePairEnv();
+    const t = base.kob.pairTips(base.token.program, base.pair.quote.program);
+    const intents: Intent[] = [
+      { type: 'ioc', side: 'sell', amount: 5_000n, price: 1_450n },
+      { type: 'fok', side: 'sell', amount: 5_000n, price: 1_450n },
+      { type: 'market', side: 'buy', amount: 5_000n },
+    ];
+    for (const intent of intents) {
+      const p = planOrder({ ...base, fees: ctx({}, busy) }, intent);
+      expect(p.ok, `${intent.type}: ${js(p.issues)}`).toBe(true);
+      expect(tipOf(p), intent.type).toBe(BigInt(t.refundTip));
+      expect(p.disclosure!.refundTipRaised).toBeUndefined();
+    }
   });
 });
 

@@ -27,11 +27,11 @@ function services(fees: Services['fees'] | undefined, node: Partial<MockNode> = 
 }
 
 describe('feeServiceFor', () => {
-  it('the default config is dynamic: floor 100, maxRate 1000, 1 KAS per transaction, an oracle on the node', async () => {
+  it('the default config is dynamic: floor 100, maxRate 10000, 1 KAS per transaction, an oracle on the node', async () => {
     const node = new MockNode();
     node.feeEstimate = estimate;
     const f = feeServiceFor(mergeConfig(), node);
-    expect(f.policy).toMatchObject({ dynamic: true, floor: 100n, maxRate: 1000n, maxFeeSompi: 100_000_000n });
+    expect(f.policy).toMatchObject({ dynamic: true, floor: 100n, maxRate: 10_000n, maxFeeSompi: 100_000_000n });
     expect(f.oracle).not.toBeNull();
     expect(await f.oracle!.get()).toEqual(estimate);
   });

@@ -15,6 +15,7 @@ import { golden, goldenRequest, MAKER } from '../testing/chain-fixtures';
 import { summarize } from './summary';
 import { KEEPER_TIP_CAP, REFUND_TIP_CAP } from './terms';
 import { TOPUP_TIP_MAX } from '../kob/orders/delivery';
+import { SCALED_REFUND_TIP_MAX } from '../kob/fee-policy';
 
 const kob = loadKobNode();
 /** A built request and the previous transactions of the inputs it does not sign. */
@@ -130,6 +131,9 @@ describe('the honest goldens stay within the cap', () => {
     for (const g of golden().transactions) walk(g.request);
     expect(tips.length).toBeGreaterThan(100);
     expect(tips.every((x) => x <= REFUND_TIP_CAP)).toBe(true);
+  });
+  it('the most the planners raise a refund tip to for the network fee is this cap', () => {
+    expect(SCALED_REFUND_TIP_MAX).toBe(REFUND_TIP_CAP);
   });
 });
 

@@ -28,7 +28,9 @@ import { t } from '../i18n';
  * The web planners set the token program's default (kob-protocol `data/keeper_tips.json` and
  * `data/pair_keeper_tips.json`, twice the measured refund fee). The largest default is 0.254 KAS,
  * a pair order of two KCC20KaspaCom_0_2_5 tokens, and 0.128 KAS for a KAS-quoted order. The cap
- * leaves about twice the largest default for a re-measured table.
+ * leaves about twice the largest default for a re-measured table. The tip of an IOC, FOK or market
+ * order on a KAS market is raised for the network fee at placement, to at most 5% of its value and
+ * this cap (kob/fee-policy.ts `scaledRefundTip`, whose `SCALED_REFUND_TIP_MAX` equals it).
  */
 export const REFUND_TIP_CAP = 50_000_000n;
 

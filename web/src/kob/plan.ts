@@ -8,7 +8,7 @@ import { COND_TYPES } from './intent-cond';
 import type { SimpleIntent } from './intent-simple';
 import { planCond } from './orders/cond';
 import { planSimple } from './orders/simple';
-import { withUrgency, type Urgency } from './fee-policy';
+import { pickRate, withUrgency, type Urgency } from './fee-policy';
 import { crossingTouch, referencePrice } from './guards';
 import { issue } from './orders/common-issues';
 import { planPair } from './orders/pair-plan';
@@ -52,13 +52,35 @@ export function orderUrgency(env: Pick<PlanEnv, 'book'> & { pair?: unknown }, in
 }
 
 /**
+ * True when a new order of `intent` ends within a minute of its placement, so a keeper kills it at
+ * about the network fee of the moment it is placed. These are the HIGH orders of `orderUrgency`
+ * except a limit: IOC, FOK, market, streaming and close. A limit that crosses the book is HIGH as
+ * well, but it rests at its limit after its auction and ends with its lifetime.
+ */
+export function endsWithinAMinute(urgency: Urgency, intent: Pick<Intent, 'type'>): boolean {
+  return urgency === 'high' && intent.type !== 'limit';
+}
+
+/** Marks the disclosure when the plan's refund tip is above the program's default. */
+function withRaisedTip(env: PlanEnv, plan: OrderPlan): OrderPlan {
+  const d = plan.disclosure;
+  if (env.refundTipRate === undefined || !d) return plan;
+  const base = env.token.refundTip;
+  return d.refundTip > base ? { ...plan, disclosure: { ...d, refundTipRaised: true } } : plan;
+}
+
+/**
  * Plans any order type. It never throws for user-input problems, which come back as `issues` with
  * severity 'error'. A pair environment returns a `PairOrderPlan` with `pair` (a `PairDisclosure`)
  * and, for conditional and if-done intents, `cond`.
  */
 export function planOrder(env0: PlanEnv, intent: Intent): OrderPlan {
-  const env = withUrgency(env0, orderUrgency(env0, intent));
-  const plan = isPairEnv(env) ? planPair(env, intent) : isCondIntent(intent) ? planCond(env, intent) : planSimple(env, intent);
+  const urgency = orderUrgency(env0, intent);
+  const env1 = withUrgency(env0, urgency);
+  // The refund tip of a KAS-market order a keeper kills within a minute follows the high-urgency
+  // rate of the same estimate (no further node request). A pair order keeps the pair table's tip.
+  const env = env1.fees && !isPairEnv(env1) && endsWithinAMinute(urgency, intent) ? { ...env1, refundTipRate: pickRate(env1.fees.policy, env1.fees.estimate, 'high').rate } : env1;
+  const plan = withRaisedTip(env, isPairEnv(env) ? planPair(env, intent) : isCondIntent(intent) ? planCond(env, intent) : planSimple(env, intent));
   const extra = [...envIssues(env), ...chainTimeIssues(env, intent, plan), ...marketStartIssues(env, intent, plan), ...stopEvidenceIssues(env, plan)];
   if (!extra.length) return plan;
   return { ...plan, issues: [...plan.issues, ...extra], ok: plan.ok && !extra.some((i) => i.severity === 'error') };

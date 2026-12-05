@@ -174,7 +174,7 @@ function place(env: PlanEnv, d: Draft, pre: PlanIssue[]): OrderPlan {
   } else {
     dlv = resolveDelivery({ codec: m.family, program: m.program, cls: d.cls, carrier: carrierOf(env), scale: m.scale, minFill, price: d.limitPrice }, d.delivery, issues);
     if (hasError(issues)) return failedPlan(issues);
-    order = makeBid(env, { ...common, delivery: dlv.fields });
+    order = makeBid(env, { ...common, amount: d.amount, delivery: dlv.fields });
     fills = fundedFills(dlv.choice, d.fills);
     if (dlv.choice === 'collected') d.notes.push('deliveryCollected');
     if (dlv.choice === 'topup') d.notes.push('deliveryTopup');

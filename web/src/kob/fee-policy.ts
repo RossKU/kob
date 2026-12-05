@@ -65,7 +65,7 @@ export interface FeePolicy {
 export const DEFAULT_FEE_POLICY: Readonly<FeePolicy> = Object.freeze({
   dynamic: true,
   floor: RELAY_FEE_FLOOR,
-  maxRate: 1_000n,
+  maxRate: 10_000n,
   maxFeeSompi: 100_000_000n,
   refreshMs: 10_000,
   maxAgeMs: 60_000,
@@ -98,6 +98,47 @@ export function policyFromSettings(s: { dynamic: boolean; maxRate: number; maxFe
   return normalizePolicy({ dynamic: s.dynamic, maxRate: BigInt(Math.max(0, Math.floor(s.maxRate))), maxFeeSompi: BigInt(Math.max(0, Math.round(s.maxFeeKas * 1e8))) });
 }
 
+// --- Refund tip ---
+
+/**
+ * The most `scaledRefundTip` raises a refund tip to, in sompi (0.5 KAS), whatever the order's
+ * value. It is the largest refund
+ * tip the private-key signer frame signs (signer/terms.ts `REFUND_TIP_CAP`).
+ */
+export const SCALED_REFUND_TIP_MAX = 50_000_000n;
+
+/**
+ * The refund tip of a new order that a keeper kills within a minute of its placement (an IOC, FOK
+ * or market order on a KAS market), sized from the fee rate a kill pays now. It mirrors
+ * kob_protocol `defaults::scaled_refund_tip`.
+ *
+ * - `refundFee` is the program's measured refund fee at the relay minimum (`kob.keeperTips()`
+ *   `refundFee`), `defaultTip` its default refund tip, `rate` the high-urgency rate of the fee
+ *   estimate at placement and `floor` the relay minimum (sompi, sompi per gram).
+ * - The kill's fee at `rate` is `ceil(refundFee * rate / floor)`. The tip for it is twice that fee,
+ *   rounded up to a multiple of 100,000 sompi, as the default tips are (kob_protocol
+ *   `tip_for_fee`).
+ * - `orderValue` is the KAS the order trades at its own stated price in sompi, rounded down. The
+ *   raise is at most 5% of it (`orderValue / 20`, rounded down), so a small order keeps about its
+ *   default.
+ * - The result is at least `defaultTip` and at most
+ *   `max(defaultTip, min(SCALED_REFUND_TIP_MAX, orderValue / 20))`.
+ * - A `rate` at or below `floor`, or a `floor` of 0, gives `defaultTip`.
+ *
+ * The tip is paid only to whoever refunds or kills the order. Otherwise it returns to the maker.
+ */
+export function scaledRefundTip(refundFee: bigint, defaultTip: bigint, rate: bigint, floor: bigint, orderValue: bigint): bigint {
+  if (floor <= 0n || rate <= floor) return defaultTip;
+  const share = orderValue > 0n ? orderValue / 20n : 0n;
+  const bound = share < SCALED_REFUND_TIP_MAX ? share : SCALED_REFUND_TIP_MAX;
+  const cap = defaultTip > bound ? defaultTip : bound;
+  const fee = (refundFee * rate + floor - 1n) / floor;
+  const rounding = 100_000n;
+  const tip = ((2n * fee + rounding - 1n) / rounding) * rounding;
+  const atLeast = tip > defaultTip ? tip : defaultTip;
+  return atLeast < cap ? atLeast : cap;
+}
+
 // --- Settings ---
 
 /**
@@ -118,7 +159,7 @@ export const FEE_MAX_RATE_MAX = 1_000_000;
 export const FEE_MAX_KAS_MAX = 1_000;
 
 /** The default fee settings. */
-export const DEFAULT_FEES: Readonly<FeeSettings> = Object.freeze({ dynamic: true, maxRate: 1_000, maxFeeKas: 1 });
+export const DEFAULT_FEES: Readonly<FeeSettings> = Object.freeze({ dynamic: true, maxRate: 10_000, maxFeeKas: 1 });
 
 /**
  * Parses `fees.maxRate`, a whole number of sompi per gram from 100 to 1,000,000, as a number or

@@ -299,7 +299,8 @@ export function buildDisclosureModel(plan: OrderPlan, ctx: DisclosureCtx): Discl
   const reserves: DisclosureRow[] = [];
   // Paid only to whoever refunds the order after its expiry. It returns to you with a cancel or the
   // last fill.
-  if (d.refundTip > 0n) reserves.push({ id: 'refundTip', labelKey: 'ticket.disc.refundTip', tone: 'muted', value: kasText(d.refundTip), detail: tx('ticket.disc.refundTipHint') });
+  // A tip raised for the current network fee (an order that ends within a minute) says so instead.
+  if (d.refundTip > 0n) reserves.push({ id: 'refundTip', labelKey: 'ticket.disc.refundTip', tone: 'muted', value: kasText(d.refundTip), detail: d.refundTipRaised ? tx('ticket.disc.refundTipRaised', { tip: kasText(d.refundTip) }) : tx('ticket.disc.refundTipHint') });
   if (d.keeperTip > 0n) reserves.push({ id: 'keeperTip', labelKey: 'ticket.disc.keeperTip', tone: 'muted', value: kasText(d.keeperTip) });
   // The delivery of a buy (orders/delivery.ts): its name, and a Top-up's tip per fill with the most
   // it can pay.

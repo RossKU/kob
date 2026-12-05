@@ -528,6 +528,7 @@ export default {
   'ticket.val.topupTip': '{tip} per fill',
   'ticket.val.topupTipTotal': 'up to {total}, from the carriers',
   'ticket.disc.refundTipHint': 'Paid only to whoever refunds the expired order; otherwise returned to you.',
+  'ticket.disc.refundTipRaised': 'Raised to {tip} for the current network fee. Returned to you unless someone else ends the order.',
   'ticket.covenantSign.title': 'Check that this wallet can cancel orders',
   'ticket.covenantSign.body': 'Cancelling needs a signature on the order\'s own input, which some {wallet} versions cannot give. Sign one test cancel (never sent) to enable ordering.',
   'ticket.covenantSign.run': 'Sign a test cancel',

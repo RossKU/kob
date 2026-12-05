@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FEE_POLICY, FeeOracle, RELAY_FEE_FLOOR, buildWithCap, capForTotal, describeFee, feeChoiceOf, normalizePolicy, parseFeeEstimate, pickRate,
-  readFeeContext, rememberFeeChoice, type FeeEstimate, type FeePolicy,
+  readFeeContext, rememberFeeChoice, scaledRefundTip, type FeeEstimate, type FeePolicy,
 } from './fee-policy';
 
 const policy = (o: Partial<FeePolicy> = {}): FeePolicy => normalizePolicy(o);
 const est = (priority: number, normal: number, low: number, seconds?: FeeEstimate['seconds']): FeeEstimate => ({ priority, normal, low, ...(seconds ? { seconds } : {}) });
 
 describe('defaults', () => {
-  it('floor 100, maxRate 1000, 1 KAS total cap, refresh 10 s, max age 60 s, dynamic on', () => {
-    expect(DEFAULT_FEE_POLICY).toEqual({ dynamic: true, floor: 100n, maxRate: 1000n, maxFeeSompi: 100_000_000n, refreshMs: 10_000, maxAgeMs: 60_000 });
+  it('floor 100, maxRate 10000, 1 KAS total cap, refresh 10 s, max age 60 s, dynamic on', () => {
+    expect(DEFAULT_FEE_POLICY).toEqual({ dynamic: true, floor: 100n, maxRate: 10_000n, maxFeeSompi: 100_000_000n, refreshMs: 10_000, maxAgeMs: 60_000 });
     expect(RELAY_FEE_FLOOR).toBe(100n);
   });
   it('a floor below the relay minimum is raised to it', () => {
@@ -72,7 +72,7 @@ describe('pickRate: clamps', () => {
     const p = pickRate(policy({ maxRate: 500n }), est(5000, 700, 100), 'high');
     expect(p).toMatchObject({ rate: 500n, source: 'estimate', clamped: true, clampedTo: 'maxRate', bucketFeerate: 5000 });
     expect(pickRate(policy({ maxRate: 500n }), est(5000, 500, 100), 'normal')).toMatchObject({ rate: 500n, clamped: false });
-    expect(pickRate(policy(), est(5000, 700, 100), 'high').rate).toBe(1000n);
+    expect(pickRate(policy(), est(20_000, 700, 100), 'high').rate).toBe(10_000n);
   });
   it('maxRate below the floor means the floor (never an error, never below it)', () => {
     expect(pickRate(policy({ maxRate: 50n }), est(900, 900, 900), 'high')).toMatchObject({ rate: 100n, clamped: true, clampedTo: 'maxRate' });
@@ -282,5 +282,32 @@ describe('FeeOracle', () => {
     expect(called).toBe(0);
     expect((await readFeeContext(policy(), o)).estimate).toEqual(est(1, 2, 3));
     expect((await readFeeContext(policy(), null)).estimate).toBeNull();
+  });
+});
+
+describe('scaledRefundTip', () => {
+  // The same vectors as kob_protocol defaults::scaled_refund_tip.
+  const BIG = 10_000_000_000n;
+  const f = (rate: bigint, value: bigint) => scaledRefundTip(1_740_000n, 3_500_000n, rate, 100n, value);
+  it('follows the kill rate: twice the scaled refund fee, rounded up to 100,000 sompi, between the default and 0.5 KAS', () => {
+    expect(f(100n, BIG)).toBe(3_500_000n);
+    expect(f(50n, BIG)).toBe(3_500_000n);
+    expect(f(196n, BIG)).toBe(6_900_000n);
+    expect(f(1000n, BIG)).toBe(34_800_000n);
+    expect(f(1852n, BIG)).toBe(50_000_000n);
+    expect(scaledRefundTip(6_300_000n, 12_600_000n, 10_000n, 100n, BIG)).toBe(50_000_000n);
+  });
+  it('is at most 5% of the order value, never below the default', () => {
+    expect(f(1852n, 400_000_000n)).toBe(20_000_000n);
+    expect(f(1852n, 100_000_000n)).toBe(5_000_000n);
+    expect(f(1852n, 50_000_000n)).toBe(3_500_000n);
+    expect(f(196n, 100_000_000n)).toBe(5_000_000n);
+    expect(f(1852n, 0n)).toBe(3_500_000n);
+  });
+  it('a default above 0.5 KAS is its own cap', () => {
+    expect(scaledRefundTip(30_000_000n, 60_000_000n, 500n, 100n, BIG)).toBe(60_000_000n);
+  });
+  it('a floor of 0 gives the default', () => {
+    expect(scaledRefundTip(1_740_000n, 3_500_000n, 1000n, 0n, BIG)).toBe(3_500_000n);
   });
 });
