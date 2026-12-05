@@ -9,7 +9,9 @@
 // RESOLVE_TIMEOUT_MS (RETIRED_RESOLVE_TIMEOUT_MS for a retired template), and the list is handed
 // over again with them (`onUpdate`). A verdict that the order is gone is kept for the session. A
 // live one is kept for LIVE_CACHE_MS. A finished search that found nothing of a record under a
-// retired template is also kept in browser storage, so that record is searched once.
+// retired template is also kept in browser storage for NOT_FOUND_KEEP_MS, so that record is not
+// searched on every load. Such a record stays in Open orders as unknown: only the node's exhaustive
+// search ('spent') ends it. "Search again" (`forgetVerdicts`) drops the kept verdicts of a record.
 import { OWN_LIST_PAGES, readClock } from '../../app/env';
 import type { Services } from '../../app/services';
 import type { IndexerApi } from '../../data/indexer';
@@ -158,17 +160,30 @@ export interface LoadOrdersOptions {
   verdictStorage?: StorageLike | null;
 }
 
+/** How long a kept verdict of a retired record stands before the record is searched again. */
+export const NOT_FOUND_KEEP_MS = 24 * 3600 * 1000;
+
 /**
  * Finished node searches that found nothing of a record under a retired template of the cancel-only
- * table, kept in browser storage so that each such record is searched once and not on every load.
+ * table, kept in browser storage so that such a record is not searched on every load. The verdict
+ * proves nothing: the record stays 'unknown' (in Open orders, with "Search again").
  *
  * One entry per order under `kob.notfound.v1:<network>:<covenant id>` holds the record's placed
- * state and last proven state it was searched from. It applies only while the record still has
- * both. A record that changed drops it, and is searched again. Every storage access is guarded, and
- * without storage nothing is kept.
+ * state and last proven state it was searched from, and when. It applies only while the record
+ * still has both, and for NOT_FOUND_KEEP_MS. A record that changed, an expired entry and `forget`
+ * drop it, and the record is searched again. Every storage access is guarded, and without storage
+ * nothing is kept.
  */
 export class NotFoundVerdicts {
-  constructor(private storage: StorageLike | null, private network: string) {}
+  constructor(private storage: StorageLike | null, private network: string, private now: () => number = Date.now) {}
+  /** Drops the kept verdict of this order. */
+  forget(covenantId: Hex): void {
+    try {
+      this.storage?.removeItem(this.keyOf(covenantId));
+    } catch {
+      /* Nothing kept then. */
+    }
+  }
   keyOf(covenantId: Hex): string {
     return `kob.notfound.v1:${this.network}:${covenantId}`;
   }
@@ -181,7 +196,9 @@ export class NotFoundVerdicts {
       if (raw === null) return null;
       const v: unknown = JSON.parse(raw);
       const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
-      if (o.state !== r.state || o.last !== (r.last?.state ?? null) || typeof o.retired !== 'string' || !/^[0-9a-f]{64}$/.test(o.retired)) {
+      const at = typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : null;
+      const fresh = at !== null && this.now() - at >= 0 && this.now() - at < NOT_FOUND_KEEP_MS;
+      if (!fresh || o.state !== r.state || o.last !== (r.last?.state ?? null) || typeof o.retired !== 'string' || !/^[0-9a-f]{64}$/.test(o.retired)) {
         this.storage.removeItem(key);
         return null;
       }
@@ -195,20 +212,30 @@ export class NotFoundVerdicts {
   put(r: PlacementRecord, res: ResolvedRecord): void {
     if (!this.storage || res.status !== 'unknown' || !res.retired || res.covenantId !== r.covenantId) return;
     try {
-      this.storage.setItem(this.keyOf(r.covenantId), JSON.stringify({ state: r.state, last: r.last?.state ?? null, retired: res.retired, checked: res.checked }));
+      this.storage.setItem(this.keyOf(r.covenantId), JSON.stringify({ state: r.state, last: r.last?.state ?? null, retired: res.retired, checked: res.checked, at: this.now() }));
     } catch {
       /* Quota or blocked storage: the verdict is kept for the session only. */
     }
   }
 }
 
-const browserStorage = (): StorageLike | null => {
+/**
+ * "Search again" of one record: drops its verdict of this session and its kept one, so the next
+ * load asks the node again.
+ */
+export function forgetVerdicts(s: Pick<Services, 'node' | 'config'>, r: Pick<PlacementRecord, 'covenantId'>, storage: StorageLike | null = browserStorage()): void {
+  const v = verdictsOf(s.node);
+  for (const k of [...v.keys()]) if (k.startsWith(`${r.covenantId}:`)) v.delete(k);
+  new NotFoundVerdicts(storage, s.config.network).forget(r.covenantId);
+}
+
+function browserStorage(): StorageLike | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
     return null;
   }
-};
+}
 
 /**
  * Pages of the unfiltered order history, newest first, loaded next to every live order. It is
@@ -343,6 +370,9 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
   const kept = new NotFoundVerdicts(o.verdictStorage === undefined ? browserStorage() : o.verdictStorage, s.config.network);
   const known = new Map<Hex, ResolvedRecord>();
   const pending: PlacementRecord[] = [];
+  // A record the indexer now settles needs no kept verdict.
+  const searched = new Set(unknown.map((r) => r.covenantId));
+  for (const r of stored) if (!searched.has(r.covenantId) && recordCodec(s.kob, r)?.retired) kept.forget(r.covenantId);
   for (const r of unknown) {
     const v = cachedVerdict(verdicts, r, at) ?? kept.get(r);
     if (v) known.set(r.covenantId, v);
@@ -378,7 +408,8 @@ export async function loadOrders(s: Services, pubkey: Hex, store: RecordStore, o
       }
       resolved.set(r.covenantId, res);
       verdicts.set(verdictKey(r), { res, at: now });
-      kept.put(r, res);
+      if (res.status === 'unknown') kept.put(r, res);
+      else kept.forget(r.covenantId);
     }
     return { resolved, failures };
   };

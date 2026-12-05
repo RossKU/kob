@@ -186,7 +186,7 @@ function ActivityLogView(props: ActivityLogProps) {
     }
   };
   // The wallet's own direct fills from the book: their rows name other makers' orders only.
-  const takes = useWalletTakes(wallet.takes, null);
+  const { takes } = useWalletTakes(wallet.takes, null);
   const ownTxids = useMemo(() => new Set(takes.filter(takeFilled).map((e) => e.txid)), [takes]);
   const all = filterRows(data.rows, { prefs, market: props.market, mine: me, makersOf: (r) => rowMakers(r, data), ownTxids });
 

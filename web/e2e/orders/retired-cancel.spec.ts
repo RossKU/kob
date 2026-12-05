@@ -75,7 +75,7 @@ test('an order under an older contract version: shown cancel-only, counted by Ca
   expect(sub.tx.outputs.some((o: { scriptPublicKey: string }) => o.scriptPublicKey === `000020${TEST_KEYS.alice.pubkey}ac`)).toBe(true);
 });
 
-test('an order under an older contract version that the node search does not find: Order history, "not found on the node", no Cancel', async ({ appPage: page, mock }) => {
+test('an order under an older contract version that the node search does not find: stays in Open orders as unknown, Search again instead of a Cancel', async ({ appPage: page, mock }) => {
   await fund(mock);
   // alice's record of an ask placed by an older build under `KobAsk` 070bb3b2, whose order is not
   // on the node: its search over the continuations finishes without finding it
@@ -99,22 +99,26 @@ test('an order under an older contract version that the node search does not fin
   }, [`kob.records.v1:testnet-10:${TEST_KEYS.alice.pubkey}`, JSON.stringify({ [id]: rec })] as const);
   await openMarket(page, mock, { connect: false });
   await connectKey(page);
-  await gotoOrders(page, 'history');
+  await gotoOrders(page, 'open');
   const row = page.getByTestId(`order-row-${id}`);
-  await expect(row).toHaveAttribute('data-status', 'not-found', { timeout: 30_000 });
-  await expect(row.getByTestId('order-status')).toHaveText('not found');
+  // a search that is not exhaustive proves nothing: the order stays in Open orders
+  await expect(page.getByTestId(`order-not-found-why-${id}`)).toHaveText(/^Its current state was not found on the node/, { timeout: 30_000 });
+  await expect(row).toHaveAttribute('data-status', 'unknown');
   await expect(page.getByTestId(`order-cancel-${id}`)).toHaveCount(0);
-  await expect(page.getByTestId(`order-not-found-why-${id}`)).toHaveText(/^Not found on the node: no unspent output at its known states\./);
-  // not in Open orders
-  await page.getByTestId('orders-tab-active').click();
-  await expect(page.getByTestId(`order-row-${id}`)).toHaveCount(0);
-  // the verdict is kept: the record is searched once
-  expect(await page.evaluate((k) => localStorage.getItem(k) !== null, `kob.notfound.v1:testnet-10:${id}`)).toBe(true);
+  await expect(page.getByTestId(`order-search-${id}`)).toBeEnabled();
+  // the verdict is kept for a day, so the next load does not search again
+  const key = `kob.notfound.v1:testnet-10:${id}`;
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) !== null, key)).toBe(true);
   const shots = process.env.KOB_TAKE_HISTORY_SHOTS ?? '';
   if (shots) {
     mkdirSync(shots, { recursive: true });
-    await page.getByTestId('orders-tab-history').click();
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await page.getByTestId('orders-section').screenshot({ path: `${shots}/2-order-history-not-found.png` });
+    await page.getByTestId('orders-section').screenshot({ path: `${shots}/3-open-orders-search-again.png` });
   }
+  // Search again drops it and asks the node once more
+  await page.getByTestId(`order-search-${id}`).click();
+  await expect(page.getByTestId(`order-not-found-why-${id}`)).toBeVisible({ timeout: 30_000 });
+  // not in Order history
+  await page.getByTestId('orders-tab-history').click();
+  await expect(page.getByTestId(`order-row-${id}`)).toHaveCount(0);
 });

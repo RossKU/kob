@@ -64,6 +64,8 @@ export interface ApplyResult {
   kept: number;
   /** Direct fill attempts added to the take store (an attempt already kept stays as it is). */
   takes?: number;
+  /** Direct fill attempts of the backup that another key sent, or that name no key: not imported. */
+  takesSkipped?: number;
 }
 
 /**
@@ -83,13 +85,13 @@ export async function applyImport(store: RecordStore, result: ImportResult, take
     have.add(r.covenantId);
     added++;
   }
-  let takesAdded = 0;
+  let m = { added: 0, skipped: 0 };
   if (takes && result.takes?.length) {
     try {
-      takesAdded = takes.merge(result.takes);
+      m = takes.merge(result.takes);
     } catch {
       /* The take store is best effort. */
     }
   }
-  return { added, kept, ...(takes && result.takes ? { takes: takesAdded } : {}) };
+  return { added, kept, ...(takes && result.takes ? { takes: m.added, takesSkipped: m.skipped } : {}) };
 }

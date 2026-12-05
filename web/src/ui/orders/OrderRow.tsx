@@ -25,7 +25,7 @@ import { displayToken } from '../../app/token-display';
 import type { EventView } from '../../data/indexer-types';
 import type { Hex } from '../../kob/types';
 import { OrderFills, filledAmountOf } from './OrderFills';
-import { GTC_RULE, type OrderRowModel, type OrderStatusUi } from './orders-model';
+import { GTC_RULE, searchMissed, type OrderRowModel, type OrderStatusUi } from './orders-model';
 import { bidSpentByFills, filledAmount, orderEnded, orderTotalKas, placedUnix, statusText } from './orders-sort';
 import { amountCell, longDate, priceDpOf, tokenUnit, type AmountText } from './cells';
 import { tCount } from './plural';
@@ -33,7 +33,7 @@ import { unlistedHint, unlistedText } from './unlisted';
 import { CurveDetails } from './CurveDetails';
 import './order-line.css';
 
-const STATUS_TONE: Record<OrderStatusUi, Tone> = { open: 'ok', partial: 'info', filled: 'neutral', cancelled: 'neutral', refunded: 'neutral', killed: 'neutral', closed: 'neutral', 'not-found': 'warn', unknown: 'warn' };
+const STATUS_TONE: Record<OrderStatusUi, Tone> = { open: 'ok', partial: 'info', filled: 'neutral', cancelled: 'neutral', refunded: 'neutral', killed: 'neutral', closed: 'neutral', unknown: 'warn' };
 
 /** The cells of a row in the order of its table. The keys are the columns' (orders-sort.ts). */
 const OPEN_CELLS = ['time', 'market', 'type', 'side', 'price', 'amount', 'total', 'filled', 'status', 'act', 'toggle'] as const;
@@ -49,6 +49,11 @@ export interface OrderRowActions {
    * Claim, Claim and merge, and Claim and sell of what a mode-1 order bought. The order stays open.
    */
   onClaim?(row: OrderRowModel): void;
+  /**
+   * An order whose current state is unknown: look it up on the node again (its kept verdicts are
+   * dropped, orders-data.ts `forgetVerdicts`).
+   */
+  onSearchAgain?(row: OrderRowModel): void;
 }
 
 export interface OrderRowProps {
@@ -302,7 +307,10 @@ export function OrderRow(props: OrderRowProps) {
       <Num value={text} />
     );
   const marketText = tk && row.pair ? `${tickerUnit(tk.ticker, tk.covenantId)}/${bToken ? tickerUnit(bToken.ticker, bToken.covenantId) : shortId(row.pair.quote)}` : tk ? `${tickerUnit(tk.ticker, tk.covenantId)}/KAS` : row.token ? longId(row.token) : '—';
-  const cancellable = !row.oldTemplate && (row.live || row.status === 'unknown');
+  const cancellable = !row.oldTemplate && row.live;
+  // An order whose current state is unknown cannot be cancelled from here: it is looked up again
+  // instead.
+  const searchable = !row.oldTemplate && !row.live && row.status === 'unknown' && !!actions.onSearchAgain;
   // What a mode-1 order bought and holds, in the bought token. A pair order's T may be B.
   const boughtTk = row.bought && row.pair && row.bought.token === row.pair.quote ? bToken : tk;
   const boughtText = row.bought ? amountCell(row.bought.amount, boughtTk?.decimals ?? RAW_TOKEN_DECIMALS).text : null;
@@ -409,6 +417,12 @@ export function OrderRow(props: OrderRowProps) {
             {t('orders.cancel')}
           </Button>
         </span>
+      ) : searchable ? (
+        <span class="dt-act">
+          <Button small disabled={props.busy} title={t('orders.searchAgain.hint')} onClick={() => actions.onSearchAgain!(row)} data-testid={`order-search-${row.id}`}>
+            {t('orders.searchAgain')}
+          </Button>
+        </span>
       ) : null}
     </DtCell>
   );
@@ -421,9 +435,9 @@ export function OrderRow(props: OrderRowProps) {
           <Fragment key={k}>{cells[k]}</Fragment>
         ))}
       </DtRow>
-      {row.status === 'not-found' ? (
-        // The node search finished without finding it: an ended row without a Cancel. Why is the
-        // line under it, across the row.
+      {searchMissed(row.entry) && !row.oldTemplate ? (
+        // The node search did not find its current state: why there is no Cancel, on the line
+        // under the row.
         <div class="dt-rownote" data-testid={`order-not-found-why-${row.id}`}>{t('orders.notFound.why')}</div>
       ) : null}
       {props.compact && !open ? null : (

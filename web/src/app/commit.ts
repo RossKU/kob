@@ -72,7 +72,7 @@ export async function commitAccepted(a: CommitArgs): Promise<PlacementRecord[]> 
   if (a.takes) {
     try {
       const take = takeAttemptOf(a.services.kob, a.built, a.maker);
-      if (take) a.takes.put({ version: 1, ...take, daa: String(a.clock.daa), atUnix: String(a.clock.unixSeconds), status: 'accepted' });
+      if (take) a.takes.put({ version: 1, ...take, daa: String(a.clock.daa), atUnix: String(a.clock.unixSeconds), status: 'accepted', payer: a.maker.toLowerCase() });
     } catch {
       /* The take store is best effort, like the placement records. */
     }

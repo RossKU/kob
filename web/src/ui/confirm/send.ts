@@ -250,7 +250,7 @@ export function recordTakeFailure(kob: Services['kob'], takes: TakeStore | null 
     const take = takeAttemptOf(kob, built, maker);
     if (!take) return;
     const race = LOST_RACE.has(code ?? '');
-    takes.put({ version: 1, ...take, daa: null, atUnix: nowUnix.toString(), status: 'failed', reason: race ? 'race' : 'other', reasonText: race ? null : (text ?? null) });
+    takes.put({ version: 1, ...take, daa: null, atUnix: nowUnix.toString(), status: 'failed', reason: race ? 'race' : 'other', reasonText: race ? null : (text ?? null), payer: maker.toLowerCase() });
   } catch {
     /* The take store is best effort. */
   }

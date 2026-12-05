@@ -193,6 +193,17 @@ export class MockChain {
     for (const l of this.listeners) l(full);
   }
 
+  /** The scale of an order the mock knows, as a number, or null. */
+  scaleOfOrder(cov) {
+    const o = this.orders.get(cov);
+    try {
+      const sc = o ? termsOf(o.state).scale : null;
+      return sc == null ? null : Number(sc);
+    } catch {
+      return null;
+    }
+  }
+
   pushEvent(e) {
     const ev = {
       id: ++this.eventId,
@@ -214,6 +225,8 @@ export class MockChain {
       // a fill: the key that funded its transaction (kobd `payer`), null when not recorded (a fill
       // the mock simulates)
       payer: e.kind === 'fill' ? (this.txPayers?.get(e.txid) ?? null) : null,
+      // a fill: the filled order's scale (kobd `scale`), null when unknown
+      scale: e.kind === 'fill' ? this.scaleOfOrder(e.cov) : null,
     };
     this.events.push(ev);
     return ev;

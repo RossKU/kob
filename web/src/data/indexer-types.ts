@@ -542,6 +542,11 @@ export interface EventView {
    * other kind and for a fill whose payer was not recorded. Absent from an older indexer.
    */
   payer?: Hex | null;
+  /**
+   * A fill: its order's scale (the base units of the "whole token" of its `price`), null when the
+   * indexer has none. Absent from an older indexer.
+   */
+  scale?: number | null;
 }
 
 /** One item of `GET /v1/strays`. */

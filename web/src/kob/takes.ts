@@ -8,8 +8,9 @@
 //   newest first, at most TAKES_CAP. Every storage access is guarded: when the storage throws or
 //   holds corrupt data the store keeps working from memory.
 // - A status moves `accepted` (the node took the transaction) to `confirmed` (the indexer lists
-//   its txid) or `dropped` (accepted, then not taken into the chain: it lost the race after
-//   acceptance). `failed` is a send the node refused, with the reason.
+//   its txid). `failed` is a send the node refused, with the reason. `dropped` is read from
+//   stores of earlier builds and is treated as `accepted` (ui/orders/take-history.ts decides what an
+//   unconfirmed take shows).
 import { decodeSigning } from './decode';
 import type { BuiltTx, Hex, U64 } from './types';
 import type { KobWasm } from './wasm';
@@ -49,7 +50,19 @@ export interface TakeEntry {
   reason?: TakeReason | null;
   /** The readable error text of a 'failed' attempt whose reason is 'other'. */
   reasonText?: string | null;
+  /** The key that sent it (the wallet's x-only key). A backup's attempts are imported only for it. */
+  payer?: Hex | null;
+  /** Imported from a backup: shown as unverified until the indexer lists it. */
+  imported?: boolean;
+  /**
+   * Known from the indexer without the scale of the orders it filled: the amount is exact, the KAS
+   * and the price are unknown (`kas` and `scale` are '0').
+   */
+  priceUnknown?: boolean;
 }
+
+/** Longest reason text kept. */
+export const TAKE_REASON_MAX = 200;
 
 /** Most attempts kept per wallet and network. */
 export const TAKES_CAP = 500;
@@ -68,7 +81,9 @@ export function isTakeEntry(x: unknown): x is TakeEntry {
     o.version === 1 && isHex(o.txid, 32) && isHex(o.token, 32) && (o.side === 'buy' || o.side === 'sell') && isDec(o.amount) && isDec(o.kas) && isDec(o.fee) &&
     isDec(o.scale) && Array.isArray(o.orders) && o.orders.every((id) => isHex(id, 32)) && (o.daa === null || isDec(o.daa)) && (o.atUnix === null || isDec(o.atUnix)) &&
     typeof o.status === 'string' && STATUSES.includes(o.status) && (o.reason === undefined || o.reason === null || o.reason === 'race' || o.reason === 'other') &&
-    (o.reasonText === undefined || o.reasonText === null || typeof o.reasonText === 'string')
+    (o.reasonText === undefined || o.reasonText === null || typeof o.reasonText === 'string') &&
+    (o.payer === undefined || o.payer === null || isHex(o.payer, 32) || isHex(o.payer, 33)) &&
+    (o.imported === undefined || typeof o.imported === 'boolean') && (o.priceUnknown === undefined || typeof o.priceUnknown === 'boolean')
   );
 }
 
@@ -122,6 +137,9 @@ export function capTakes(list: readonly TakeEntry[], nowUnix: bigint, cap = TAKE
   return kept.slice(0, cap);
 }
 
+/** The entry with its reason text cut to TAKE_REASON_MAX characters. */
+const capReason = (e: TakeEntry): TakeEntry => (typeof e.reasonText === 'string' && e.reasonText.length > TAKE_REASON_MAX ? { ...e, reasonText: e.reasonText.slice(0, TAKE_REASON_MAX) } : e);
+
 /** Newest first by time sent; an attempt without a time keeps its place after those with one. */
 const newestFirst = (a: TakeEntry, b: TakeEntry): number => (atOf(a) === atOf(b) ? 0 : atOf(a) > atOf(b) ? -1 : 1);
 
@@ -133,7 +151,7 @@ export class TakeStore {
   private mem: TakeEntry[] = [];
   private degraded: boolean;
   readonly key: string;
-  constructor(private storage: TakeStorage | null, network: string, maker: Hex, private now: () => bigint = () => BigInt(Math.floor(Date.now() / 1000))) {
+  constructor(private storage: TakeStorage | null, network: string, readonly maker: Hex, private now: () => bigint = () => BigInt(Math.floor(Date.now() / 1000))) {
     this.key = `kob.takes.v1:${network}:${maker}`;
     this.degraded = storage === null;
   }
@@ -168,18 +186,36 @@ export class TakeStore {
     }
   }
   /** Adds an attempt, or replaces the one with its txid. The list stays newest first. */
-  put(e: TakeEntry): void {
+  put(e0: TakeEntry): void {
+    const e = capReason(e0);
     if (!isTakeEntry(e)) return;
     const rest = this.list().filter((x) => x.txid !== e.txid);
     this.save([e, ...rest].sort(newestFirst));
   }
-  /** Adds the attempts whose txid is not kept yet. Returns how many were added. */
-  merge(entries: readonly TakeEntry[]): number {
+  /**
+   * Imports a backup's attempts: only those the wallet of this store sent (`payer`), not kept yet,
+   * marked imported (unverified until the indexer lists them). Returns how many were added and how
+   * many were another key's or had none.
+   */
+  merge(entries: readonly TakeEntry[]): { added: number; skipped: number } {
     const have = this.list();
     const ids = new Set(have.map((e) => e.txid));
-    const add = entries.filter((e) => isTakeEntry(e) && !ids.has(e.txid) && !!ids.add(e.txid));
+    const me = this.maker.toLowerCase();
+    let skipped = 0;
+    const add: TakeEntry[] = [];
+    for (const e0 of entries) {
+      const e = capReason(e0);
+      if (!isTakeEntry(e)) continue;
+      if (!e.payer || e.payer.toLowerCase() !== me) {
+        skipped++;
+        continue;
+      }
+      if (ids.has(e.txid)) continue;
+      ids.add(e.txid);
+      add.push({ ...e, imported: true });
+    }
     if (add.length) this.save([...have, ...add].sort(newestFirst));
-    return add.length;
+    return { added: add.length, skipped };
   }
   /**
    * Moves the status of the attempt `txid` when `from` allows it. Returns true when something

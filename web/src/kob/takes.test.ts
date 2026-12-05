@@ -86,7 +86,7 @@ describe('the take store', () => {
     s.put(entry(3, { status: 'confirmed' }));
     expect(s.list().map((e) => [e.txid.slice(-1), e.status])).toEqual([['3', 'confirmed'], ['2', 'accepted'], ['1', 'accepted']]);
     expect(storage.m.has(`kob.takes.v1:${NET}:${MAKER_PK}`)).toBe(true);
-    expect(s.merge([entry(1, { status: 'failed' }), entry(4)])).toBe(1);
+    expect(s.merge([entry(1, { status: 'failed', payer: MAKER_PK }), entry(4, { payer: MAKER_PK })])).toEqual({ added: 1, skipped: 0 });
     expect(s.list().find((e) => e.txid.endsWith('1'))!.status).toBe('accepted');
     expect(s.setStatus(entry(2).txid, 'confirmed', ['accepted'])).toBe(true);
     expect(s.setStatus(entry(2).txid, 'dropped', ['accepted'])).toBe(false);
@@ -134,7 +134,7 @@ describe('where an attempt is recorded', () => {
     const takes = new TakeStore(new MapStorage(), NET, MAKER_PK);
     const p = aTake();
     await commitAccepted({ services, records: new MemoryRecordStore(), built: p.built!, maker: MAKER_PK, txid: p.built!.tx.id, clock, takes });
-    expect(takes.list()).toEqual([expect.objectContaining({ txid: p.built!.tx.id, status: 'accepted', daa: '5000', atUnix: '1790000123' })]);
+    expect(takes.list()).toEqual([expect.objectContaining({ txid: p.built!.tx.id, status: 'accepted', daa: '5000', atUnix: '1790000123', payer: MAKER_PK.toLowerCase() })]);
     await commitAccepted({ services, records: new MemoryRecordStore(), built: aLimit().built!, maker: MAKER_PK, txid: aLimit().built!.tx.id, clock, takes });
     expect(takes.list()).toHaveLength(1);
     // a store that throws does not break the commit
@@ -146,7 +146,7 @@ describe('where an attempt is recorded', () => {
     const takes = new TakeStore(new MapStorage(), NET, MAKER_PK);
     const p = aTake();
     recordTakeFailure(K, takes, p.built!, MAKER_PK, 'double-spend', 'An input of this transaction is already being spent by another transaction.', 1_790_000_200n);
-    expect(takes.list()[0]).toMatchObject({ status: 'failed', reason: 'race', reasonText: null, atUnix: '1790000200' });
+    expect(takes.list()[0]).toMatchObject({ status: 'failed', reason: 'race', reasonText: null, atUnix: '1790000200', payer: MAKER_PK.toLowerCase() });
     recordTakeFailure(K, takes, p.built!, MAKER_PK, 'fee-too-low', 'The fee is below the node\'s minimum.');
     expect(takes.list()[0]).toMatchObject({ status: 'failed', reason: 'other', reasonText: 'The fee is below the node\'s minimum.' });
     recordTakeFailure(K, takes, aLimit().built!, MAKER_PK, 'orphan', 'x');

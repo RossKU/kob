@@ -43,7 +43,7 @@ describe('HttpIndexer requests', () => {
     await ix.order(H1);
     await ix.orders({ maker: 'ABCD', token: H2, status: 'open', limit: 10, cursor: 'c1' });
     await ix.orderEvents(H1, { after: 7, limit: 3 });
-    await ix.fills({ token: H1, side: 'ask', limit: 5, before: 99 });
+    await ix.fills({ token: H1, side: 'ask', limit: 5, before: '99' });
     await ix.strays({ maker: 'ab12', limit: 9 });
     await ix.tokenEvents({ token: H2, limit: 1 });
     await ix.tokenUtxos({ owner: H1, token: H2 });

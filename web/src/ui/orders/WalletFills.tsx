@@ -20,8 +20,8 @@ import { fillHistory, type FillRow } from './fills-model';
 import { PortfolioPager, pageOf } from './portfolio-paging';
 import type { OrderRowModel } from './orders-model';
 import { amountCell, priceDpOf, tokenUnit, type AmountText, type UnitText } from './cells';
-import type { TakeEntry } from '../../kob/takes';
-import { takePrice } from './take-history';
+import type { TakeView as TakeEntry } from './take-history';
+import { takeKas, takePrice } from './take-history';
 import { TakeFillRow, takeMarketText } from './TakeRows';
 
 export const FILL_SORT_KEYS = ['time', 'market', 'side', 'price', 'amount', 'value', 'tx'] as const;
@@ -154,7 +154,7 @@ export function WalletFills(props: {
       case 'amount':
         return scaledUnits(BigInt(e.amount), token?.decimals ?? RAW_TOKEN_DECIMALS);
       case 'value':
-        return BigInt(e.kas);
+        return takeKas(e);
       case 'tx':
         return e.txid;
     }
@@ -195,7 +195,7 @@ export function WalletFills(props: {
     ...fillsOnly.filter((w) => !w.row.pair).map((w) => ({ price: w.fill.price, decimals: w.token?.decimals ?? RAW_TOKEN_DECIMALS, scale: w.row.scale })),
     ...takesOnly.map((l) => ({ price: takePrice(l.take), decimals: l.token?.decimals ?? RAW_TOKEN_DECIMALS, scale: BigInt(l.take.scale) })),
   ]);
-  const kasDp = Math.min(KAS_FRACTION_MAX, columnFraction([...fillsOnly.map((w) => (!w.row.pair && w.fill.price !== null ? quoteOf(w.fill.amount, w.fill.price, w.row.scale, 'down') : null)), ...takesOnly.map((l) => BigInt(l.take.kas))], 8));
+  const kasDp = Math.min(KAS_FRACTION_MAX, columnFraction([...fillsOnly.map((w) => (!w.row.pair && w.fill.price !== null ? quoteOf(w.fill.amount, w.fill.price, w.row.scale, 'down') : null)), ...takesOnly.map((l) => takeKas(l.take))], 8));
   const cols = fillColumns(!!fiat);
   const ownCol = cols.find((c) => c.key === 'time') as DtColumn<FillSortKey>;
   const pager = all ? <PortfolioPager id="wallet-fills" window={win} total={all.length} onPage={props.onPage} /> : null;

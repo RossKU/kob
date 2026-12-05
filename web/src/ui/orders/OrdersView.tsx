@@ -69,9 +69,10 @@ import { amendKind, describeEntries, entryState, countByStatus, isOwnFill, ownOr
 import { buildListItems, cancellableIds, filterItems, itemMemberIds, tabCounts, withTakeItems } from './list-model';
 import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKas, placedUnix, type OrderSortKey } from './orders-sort';
 import { takeFilled } from '../../kob/takes';
-import { takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
+import { takeKas, takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
 import { TakeHistoryRow, takeMarketText } from './TakeRows';
-import { loadOrderEvents, loadOrders, type OrdersData } from './orders-data';
+import { useSystemStatus } from '../shell/StatusProvider';
+import { forgetVerdicts, loadOrderEvents, loadOrders, type OrdersData } from './orders-data';
 import '../market/market.css';
 
 interface Flow {
@@ -286,10 +287,13 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // The indexer's fills paid by this key are read once the wallet's own orders are known, so a
   // fill of its own order is never taken for a direct fill.
   const ownOrders = useMemo(() => ownOrderIds(d?.entries ?? [], d?.records ?? []), [d]);
-  const takes = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data, {
+  // An accepted take the indexer does not list reads as not filled only while the indexer follows
+  // the chain (take-history.ts).
+  const following = useSystemStatus().indexer.health?.state === 'following';
+  const { takes, olderCut: takesCut } = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data, {
     payer: d ? (pubkey ?? null) : null,
     ownOrders,
-    scaleOf: (token) => services.kob.defaultScale(displayToken(services.registry, services.config.network, token)?.decimals ?? RAW_TOKEN_DECIMALS),
+    following,
   });
   const marketTakes = useMemo(() => takesOfMarket(takes, embed && onlyHere ? { base: embed.base, quote: embed.quote ?? null } : null), [takes, embed?.base, embed?.quote, onlyHere]);
   const filledTakes = useMemo(() => marketTakes.filter(takeFilled), [marketTakes]);
@@ -345,7 +349,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
         case 'filled':
           return key === 'filled' && takeRowStatus(e) !== 'filled' ? 0n : scaledUnits(BigInt(e.amount), tk?.decimals ?? RAW_TOKEN_DECIMALS);
         case 'total':
-          return takeRowStatus(e) === 'filled' ? BigInt(e.kas) : null;
+          return takeRowStatus(e) === 'filled' ? takeKas(e) : null;
         case 'status':
           return t(`orders.take.status.${takeRowStatus(e)}`);
       }
@@ -481,6 +485,11 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
 
   const actions: OrderRowActions = {
     onCancel: (row) => cancelOne(row),
+    // the order's kept verdicts go, and the list reads again: the node is asked once more
+    onSearchAgain: (row) => {
+      forgetVerdicts(services, { covenantId: row.id });
+      data.reload();
+    },
     onSweep: (row) =>
       void guarded(row.id, async () => {
         if (!pubkey) return;
@@ -1030,12 +1039,15 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
                 )}
               </DataTable>
               {d ? <PortfolioPager id="portfolio" window={shownWindow} total={shownAll.length} onPage={setPageNo} /> : null}
+              {/* the indexer's list of the wallet's direct fills was read to its bound: older ones are not in it */}
+              {tab === 'history' && takesCut ? <p class="small muted" data-testid="orders-takes-cut">{t('orders.take.olderCut')}</p> : null}
             </ListFrame>
           ) : null}
 
           {tab === 'fills' ? (
             <ListFrame embed={!!embed} title={t('orders.fills.title')} data-testid="orders-fills-section" actions={exportButton}>
               <WalletFills rows={filledRows} takes={filledTakes} tokenOf={shownToken} loadEvents={loadEvents} iconOf={iconOf} sort={fillsSort} onSort={setFillsSort} size={rowsPer} page={pageNo} onPage={setPageNo} />
+              {takesCut ? <p class="small muted" data-testid="orders-takes-cut">{t('orders.take.olderCut')}</p> : null}
             </ListFrame>
           ) : null}
         </div>

@@ -587,12 +587,21 @@ export function fillsPage(chain, q) {
     else if (['2', 'bid', 'buy'].includes(sideRaw)) side = 2;
     else throw badRequest('side must be 1|2|ask|bid');
   }
-  const before = intParam(q, 'before');
+  // with `payer` the cursor is `<block_seq>:<id>` of the last fill of the page (kobd): a bare id is refused
+  let before = null;
+  const beforeRaw = q.get('before');
+  if (payer !== null && beforeRaw !== null) {
+    const m = /^(\d+):(\d+)$/.exec(beforeRaw);
+    if (!m) throw badRequest('before must be <block_seq>:<id> with payer');
+    before = Number(m[2]);
+  } else before = intParam(q, 'before');
   const limit = limitParam(q, 'limit', 50);
   const ctx = ctxOf(chain);
   const rows = chain.events
     .filter((e) => e.kind === 'fill' && (payer === null || e.payer === payer) && (token === null || e.token === token) && (side === null || e.side === side) && (before === null || e.id < before))
     .reverse();
   const page = rows.slice(0, limit);
-  return { items: page.map((e) => eventView(e, ctx)), next_cursor: rows.length > limit ? String(page[page.length - 1].id) : null };
+  const last = page[page.length - 1];
+  const cursor = rows.length > limit ? (payer !== null ? `${last.block_seq}:${last.id}` : String(last.id)) : null;
+  return { items: page.map((e) => eventView(e, ctx)), next_cursor: cursor };
 }

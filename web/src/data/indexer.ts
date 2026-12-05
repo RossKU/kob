@@ -180,8 +180,11 @@ export interface FillsQuery {
   token?: Hex;
   side?: 'ask' | 'bid' | 'sell' | 'buy' | 1 | 2;
   limit?: number;
-  /** The id of the oldest fill already seen, for paging backwards. */
-  before?: number | string;
+  /**
+   * The previous page's `next_cursor`, passed back unchanged (with `payer` it is `<block_seq>:<id>`;
+   * never built from an item's id).
+   */
+  before?: string;
 }
 /** The filters of `GET /v1/token-utxos`. */
 export interface TokenUtxosQuery {

@@ -435,17 +435,12 @@ export function useSend(): Sender {
     set(id, { phase: 'submitted', txid, confirmed: 'waiting' });
     void (async () => {
       let ok = false;
-      let answered = false;
       try {
         ok = (await waitForAcceptance(services.node, expectedOutputs(services.sdk, services.config.network, built.tx), { timeoutMs: ACCEPTANCE_TIMEOUT_MS, signal: abort.current.signal })).accepted;
-        answered = true;
       } catch {
         ok = false;
       }
       set(id, { phase: 'submitted', txid, confirmed: ok ? 'confirmed' : 'unconfirmed' });
-      // A direct fill the node accepted whose outputs never reached its UTXO set lost the race after
-      // acceptance. It reads as not filled until the indexer lists its txid.
-      if (!ok && answered && !abort.current.signal.aborted) w.takes?.setStatus(built.tx.id, 'dropped', ['accepted'], { reason: 'race' });
       // An accepted transaction's line goes after ACCEPTED_CLEAR_MS, unless a later send replaced
       // it. An unconfirmed one or an error stays.
       if (ok) setTimeout(() => set(id, null), ACCEPTED_CLEAR_MS);
