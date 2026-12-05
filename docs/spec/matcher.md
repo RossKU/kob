@@ -1347,8 +1347,8 @@ tick. Planning time with pair books is not measured.
    the touch to the limit (then resting at the limit), or warn that a crossing limit fills at its
    limit (the matcher keeps the difference).
 6. **Stop-market / stop-limit**: `slipBps` default 300 (3%),
-   `bandDaa` default 300 (30 s auction), `keeperTip` default: 0.022 KAS on the KCC-20 programs, 0.020 KAS on KRON,
-   0.038 KAS for a pair order (2× the marginal fee of an update inside a batch, rounded up to 0.001 KAS; `kob_protocol::defaults`;
+   `bandDaa` default 300 (30 s auction), `keeperTip` default: 0.024 KAS on the KCC-20 programs, 0.021 KAS on KRON,
+   0.047 KAS for a pair order (2× the marginal fee of an update inside a batch, rounded up to 0.001 KAS; `kob_protocol::defaults`;
    `data/keeper_tips.json` per token program, `data/pair_keeper_tips.json` per program pair of a pair stop). Trigger rules (§4) are
    per order; the wallet MUST expose both on every stop, stop-limit, trailing stop, OCO stop leg and stop entry:
    - rest time `minRestDaa`: default 50 DAA (5 s);

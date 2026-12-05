@@ -291,7 +291,7 @@ next template generation can let a fill take `min(⌈n·prefund / scale(A)⌉, c
 
 **Keeper tip per cycle.** On every repeating entry (`KobIfdBid`, `KobIfdAsk`, `KobIfdPair` and their KRON twins) `update` pays
 `keeperTip` out of the entry's own KAS, and the placement amounts do not include it. Each re-arm cycle (fill, take profit,
-merge, keeper `update`) therefore costs the entry one keeper tip, up to 0.022 KAS. After many cycles a fill may need the
+merge, keeper `update`) therefore costs the entry one keeper tip, up to 0.024 KAS. After many cycles a fill may need the
 filler to top up the carriers, or the entry waits for its refund. Nothing is stolen.
 
 ## Stop entries (IFD / IFO)
@@ -526,7 +526,7 @@ KAS price series; a netted or inventory pair fill shows as volume only.
 | fills of a buy that crosses the book (a limit buy, a rising bid whose end crosses) | the default `min(⌈amount / minFill⌉, 3)` raised to what the visible asks it crosses need (3 per transaction, one more when a rest will rest), at most 10 (`MAX_DEFAULT_CROSSING_FILLS`); the user's own value stands, with a warning when it is short |
 | stop band / auction | 3% (`slipBps` 300) over 300 DAA (30 s) |
 | trigger rest / threshold (per order, the wallet exposes both) | 5 s (`minRestDaa` 50) / `minTouch` = the larger of the order's own `minFill` and 25% of its amount, at most the amount (`defaults::default_min_touch`, `matcher.md` §4.3; presets: min fill / 25% / 50% / 100% of the order's own amount, or custom); a pair stop in mode 0 also needs `⌈minTouch·stop / scale(A)⌉` of B traded |
-| keeper tip (arm / trail, taken by the arming matcher) | 0.022 KAS (KCC-20 programs), 0.020 KAS (KRON), 0.038 KAS (pair orders): measured per token program (`data/keeper_tips.json`) and per program pair of a pair order (`data/pair_keeper_tips.json`); `matcher.md` §10.6 |
+| keeper tip (arm / trail, taken by the arming matcher) | 0.024 KAS (KCC-20 programs), 0.021 KAS (KRON), 0.047 KAS (pair orders): measured per token program (`data/keeper_tips.json`) and per program pair of a pair order (`data/pair_keeper_tips.json`); `matcher.md` §10.6 |
 | refund tip | per token program: 0.038 KAS on the standard 3/3 program (public-mint build 0.042, KRON 0.033 / 0.034; 0.033 to 0.128 KAS over every program, KaspaCom the highest); a pair order by the program pair of its custodies, 0.073 KAS for two 3/3 tokens (0.069 to 0.254 KAS) (`data/keeper_tips.json`, `data/pair_keeper_tips.json`, `matcher.md` §5); an IOC / FOK / market order on a KAS market that is active at once: raised from the priority fee estimate at placement to twice its kill's fee at that rate, at most 5 % of its KAS value and 0.5 KAS, never below the default (`matcher.md` §5) |
 | day order | until 00:00 UTC |
 | GTC | 90 days idle (renew before day 85) |
