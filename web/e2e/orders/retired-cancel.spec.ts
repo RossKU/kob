@@ -117,6 +117,8 @@ test('an order under an older contract version that the node search does not fin
   }
   // Search again drops it and asks the node once more
   await page.getByTestId(`order-search-${id}`).click();
+  // busy while it searches, then ready again
+  await expect(page.getByTestId(`order-search-${id}`)).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByTestId(`order-not-found-why-${id}`)).toBeVisible({ timeout: 30_000 });
   // not in Order history
   await page.getByTestId('orders-tab-history').click();

@@ -10,7 +10,7 @@ import { MAKER, placeGolden } from '../../testing/chain-fixtures';
 import { DEFAULT_PREFS, fillRows, filterRows, isMineRow, type ActivityRow } from '../activity/activity-model';
 import { filterItems, itemMemberIds, tabCounts, withTakeItems, type ListItem } from './list-model';
 import { applyImport, backupFileText, parseImport } from './recover';
-import { PAYER_PAGE, PAYER_PAGES, TAKE_UNLISTED_SECONDS, confirmTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
+import { PAYER_PAGE, PAYER_PAGES, DECIDE_EVENT_PAGES, DECIDE_EVERY_MS, DECIDE_ORDERS, DECIDE_TAKES, TAKE_SETTLE_SECONDS, confirmTakes, decideTake, decideTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
 import type { EventView } from '../../data/indexer-types';
 
 const kob = loadKobNode();
@@ -126,23 +126,86 @@ describe('the wallet\'s takes from the indexer and the store', () => {
     expect(new Map(store.list().map((e) => [e.txid, e.status]))).toEqual(new Map([[entry(1).txid, 'confirmed'], [entry(2).txid, 'confirmed'], [entry(3).txid, 'failed'], [entry(4).txid, 'accepted']]));
   });
 
-  it('an accepted take not listed: Pending; after 10 min Not filled when the indexer lists payers and follows, else Pending, not confirmed', () => {
+  it('an accepted take not listed stays Pending, and "Pending, not confirmed" after 10 min: never Not filled by time alone', () => {
     const young = entry(1, { atUnix: String(NOW - 60n) });
-    const old = entry(2, { atUnix: String(NOW - TAKE_UNLISTED_SECONDS - 1n) });
+    const old = entry(2, { atUnix: String(NOW - TAKE_SETTLE_SECONDS - 1n) });
     const legacyDropped = entry(3, { atUnix: String(NOW - 60n), status: 'dropped', reason: 'race' });
-    const withPayers = reconcileTakes([young, old, legacyDropped], [], { nowUnix: NOW, following: true });
-    const by = new Map(withPayers.map((e) => [e.txid, e]));
-    expect(takeRowStatus(by.get(young.txid)!)).toBe('pending');
-    expect(takeRowStatus(by.get(legacyDropped.txid)!)).toBe('pending');
-    expect(takeRowStatus(by.get(old.txid)!)).toBe('not-filled');
-    expect(takeReasonText(by.get(old.txid)!)).toBe('the indexer does not list it');
-    // not following: no verdict yet
-    expect(takeRowStatus(reconcileTakes([old], [], { nowUnix: NOW, following: false })[0]!)).toBe('pending');
-    // no payer list: pending, not confirmed
-    const noList = reconcileTakes([old], null, { nowUnix: NOW, following: true })[0]!;
-    expect([takeRowStatus(noList), noList.note]).toEqual(['pending', 'unconfirmed']);
+    for (const listed of [[], null]) {
+      const by = new Map(reconcileTakes([young, old, legacyDropped], listed, { nowUnix: NOW }).map((e) => [e.txid, e]));
+      expect(takeRowStatus(by.get(young.txid)!)).toBe('pending');
+      expect(takeRowStatus(by.get(legacyDropped.txid)!)).toBe('pending');
+      expect([takeRowStatus(by.get(old.txid)!), by.get(old.txid)!.note]).toEqual(['pending', 'unconfirmed']);
+    }
     // listed later: Filled
-    expect(takeRowStatus(reconcileTakes([old], indexerTakes([fill(1, old.txid)], new Set()), { nowUnix: NOW, following: true })[0]!)).toBe('filled');
+    expect(takeRowStatus(reconcileTakes([old], indexerTakes([fill(1, old.txid)], new Set()), { nowUnix: NOW })[0]!)).toBe('filled');
+  });
+
+  it('decided from its orders\' events: its txid there is Filled; another spend after it, read 10 min on, is the lost race; else Pending', async () => {
+    const ORDER = 'cd'.repeat(32);
+    const at = 1_790_000_000;
+    const take = entry(1, { daa: '5000', atUnix: String(at), orders: [ORDER, '0a'.repeat(32), '0b'.repeat(32), '0c'.repeat(32)] });
+    const ev = (txid: string, daa: number, kind = 'fill') => ({ ...fill(1, txid), kind, daa, covenant_id: ORDER });
+    const events = (items: EventView[], asked: string[] = []) => ({
+      asked,
+      orderEvents: async (id: string, q: { after?: string | number } = {}) => {
+        asked.push(`${id}:${q.after ?? ''}`);
+        return id === ORDER ? { items: q.after ? [] : items, next_cursor: q.after ? null : 'x' } : { items: [], next_cursor: null };
+      },
+    });
+    const later = (at + 601) * 1000;
+    expect(await decideTake(events([ev('aa'.repeat(32), 4000, 'create'), ev(take.txid, 5002)]), take, later)).toBe('filled');
+    // another transaction spent the order at or after the take's DAA
+    const lostIx = events([ev('aa'.repeat(32), 4000, 'create'), ev('bb'.repeat(32), 5001)]);
+    expect(await decideTake(lostIx, take, later)).toBe('lost');
+    // only the first DECIDE_ORDERS orders are read, each to its last page within the bound
+    expect(lostIx.asked.filter((x) => x.startsWith('0c'))).toEqual([]);
+    expect(lostIx.asked.length).toBeLessThanOrEqual(DECIDE_ORDERS * DECIDE_EVENT_PAGES);
+    // too early to tell, a spend before the take, nothing at all, a failed read: open
+    expect(await decideTake(events([ev('bb'.repeat(32), 5001)]), take, (at + 60) * 1000)).toBe('open');
+    expect(await decideTake(events([ev('bb'.repeat(32), 4999)]), take, later)).toBe('open');
+    expect(await decideTake(events([]), take, later)).toBe('open');
+    expect(await decideTake({ orderEvents: async () => { throw new Error('down'); } }, take, later)).toBe('open');
+  });
+
+  it('decideTakes writes what is proven, at most DECIDE_TAKES per load and each take once per minute', async () => {
+    const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
+    const at = 1_790_000_000;
+    const takes = Array.from({ length: DECIDE_TAKES + 2 }, (_, i) => entry(i + 1, { daa: '5000', atUnix: String(at + 10 - i), orders: [(i + 1).toString(16).padStart(64, '0')] }));
+    for (const e of takes) store.put(e);
+    const asked: string[] = [];
+    const ix = {
+      orderEvents: async (id: string) => {
+        asked.push(id);
+        const n = parseInt(id.slice(-2), 16);
+        // take 1 filled, take 2 lost, the rest nothing
+        const items = n === 1 ? [{ ...fill(1, takes[0]!.txid), covenant_id: id }] : n === 2 ? [{ ...fill(2, 'bb'.repeat(32)), covenant_id: id, daa: 6000 }] : [];
+        return { items, next_cursor: null };
+      },
+    };
+    const now = (at + 700) * 1000;
+    expect(await decideTakes(ix, store, store.list(), new Set(), now)).toBe(true);
+    expect(asked).toHaveLength(DECIDE_TAKES);
+    const by = new Map(store.list().map((e) => [e.txid, e]));
+    expect(by.get(takes[0]!.txid)!.status).toBe('confirmed');
+    expect(by.get(takes[1]!.txid)).toMatchObject({ status: 'failed', reason: 'race' });
+    expect(takeReasonText(by.get(takes[1]!.txid)!)).toBe('the order was taken first');
+    // within the minute nothing decided is asked again; the two not reached yet are
+    asked.length = 0;
+    await decideTakes(ix, store, store.list(), new Set(), now + 1000);
+    expect(asked).toHaveLength(2);
+    asked.length = 0;
+    await decideTakes(ix, store, store.list(), new Set(), now + 2000);
+    expect(asked).toHaveLength(0);
+    // a minute on, the open ones are asked again (at most DECIDE_TAKES)
+    await decideTakes(ix, store, store.list(), new Set(), now + DECIDE_EVERY_MS + 2000);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThanOrEqual(DECIDE_TAKES);
+    // a take the payer list shows is not asked
+    asked.length = 0;
+    const fresh = new TakeStore(new MapStorage(), NET, MAKER.pk);
+    fresh.put(entry(40, { orders: ['dd'.repeat(32)] }));
+    await decideTakes({ ...ix }, fresh, fresh.list(), new Set([entry(40).txid]), now);
+    expect(asked).toEqual([]);
   });
 
   it('not filled: a lost race says the order was taken first, a refusal its own text', () => {
@@ -234,7 +297,7 @@ describe('the KOB backup carries the attempts', () => {
     expect(store.list().map((e) => [e.txid.slice(-1), e.status, !!e.imported])).toEqual([['2', 'accepted', false], ['1', 'failed', true]]);
     const accepted = entry(7, { payer: ME, atUnix: String(NOW - 60n) });
     expect(store.merge([accepted])).toEqual({ added: 1, skipped: 0 });
-    const shown = reconcileTakes(store.list().filter((e) => e.txid === accepted.txid), [], { nowUnix: NOW, following: true })[0]!;
+    const shown = reconcileTakes(store.list().filter((e) => e.txid === accepted.txid), [], { nowUnix: NOW })[0]!;
     expect(shown.note).toBe('unverified');
     expect(reconcileTakes(store.list().filter((e) => e.txid === accepted.txid), indexerTakes([fill(9, accepted.txid)], new Set()))[0]).toMatchObject({ status: 'confirmed' });
     expect(reconcileTakes(store.list().filter((e) => e.txid === accepted.txid), indexerTakes([fill(9, accepted.txid)], new Set()))[0]!.imported).toBeUndefined();
@@ -261,5 +324,15 @@ describe('the take store keeps a short reason', () => {
     const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
     store.put(entry(1, { status: 'failed', reason: 'other', reasonText: 'x'.repeat(5000) }));
     expect(store.list()[0]!.reasonText).toHaveLength(TAKE_REASON_MAX);
+  });
+});
+
+describe('an imported attempt', () => {
+  it('is unverified whatever status the backup gave it, until the indexer lists it', () => {
+    const imported = entry(1, { status: 'confirmed', imported: true, payer: MAKER.pk });
+    expect(reconcileTakes([imported], null)[0]!.note).toBe('unverified');
+    expect(reconcileTakes([imported], [])[0]!.note).toBe('unverified');
+    const listed = reconcileTakes([imported], indexerTakes([fill(1, imported.txid)], new Set()))[0]!;
+    expect([listed.status, listed.note, listed.imported]).toEqual(['confirmed', undefined, undefined]);
   });
 });

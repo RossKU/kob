@@ -150,6 +150,18 @@ export function isCancelOnly(e: OrderEntry, kob: KobWasm | null): boolean {
  */
 export const searchMissed = (e: Pick<OrderEntry, 'view' | 'resolved'>): boolean => !e.view && e.resolved?.status === 'unknown';
 
+/**
+ * The actions of a row's line. An order whose current state is unknown (`unknownState`) is looked
+ * up again ("Search again"). It keeps a Cancel where the indexer's single-order view may still
+ * locate it, which stops with "state unknown" when nothing does. A record-only order under a
+ * retired template has none: only a found state can be cancelled.
+ */
+export function rowActions(row: Pick<OrderRowModel, 'oldTemplate' | 'live' | 'status' | 'cancelOnly'> & { entry: Pick<OrderEntry, 'view'> }): { unknownState: boolean; cancellable: boolean } {
+  const unknownState = !row.oldTemplate && !row.live && row.status === 'unknown';
+  const recordOnlyRetired = row.cancelOnly && !row.entry.view;
+  return { unknownState, cancellable: !row.oldTemplate && (row.live || (unknownState && !recordOnlyRetired)) };
+}
+
 function statusOf(e: OrderEntry): OrderStatusUi {
   if (e.view) {
     const s = e.view.status;

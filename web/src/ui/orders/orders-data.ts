@@ -229,6 +229,37 @@ export function forgetVerdicts(s: Pick<Services, 'node' | 'config'>, r: Pick<Pla
   new NotFoundVerdicts(storage, s.config.network).forget(r.covenantId);
 }
 
+/**
+ * "Search again" of one record: its kept verdicts go; the indexer's single-order view is read
+ * first, and a proven state it shows becomes the record's last one (`refreshFromView`), where the
+ * node search starts; then the node is asked (RESOLVE_TIMEOUT_MS or RETIRED_RESOLVE_TIMEOUT_MS). The
+ * answer is this session's verdict, so the list's next load uses it. Null when the node did not
+ * answer in time.
+ */
+export async function searchAgain(
+  s: Pick<Services, 'kob' | 'node' | 'sdk' | 'config' | 'indexer'>, store: RecordStore, record: PlacementRecord,
+  o: { spkToAddress?: (spk: string) => string; storage?: StorageLike | null } = {},
+): Promise<ResolvedRecord | null> {
+  const storage = o.storage === undefined ? browserStorage() : o.storage;
+  forgetVerdicts(s, record, storage);
+  let rec = record;
+  if (s.indexer) {
+    try {
+      const v = await s.indexer.order(record.covenantId);
+      if (v) rec = refreshFromView(s.kob, rec, v);
+      if (rec !== record) await store.put(rec);
+    } catch {
+      /* the node search alone then */
+    }
+  }
+  const res = (await resolveRecords(s, [rec], o.spkToAddress)).get(rec.covenantId) ?? null;
+  if (!res) return null;
+  verdictsOf(s.node).set(verdictKey(rec), { res, at: Date.now() });
+  const kept = new NotFoundVerdicts(storage, s.config.network);
+  if (res.status === 'unknown') kept.put(rec, res);
+  return res;
+}
+
 function browserStorage(): StorageLike | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;

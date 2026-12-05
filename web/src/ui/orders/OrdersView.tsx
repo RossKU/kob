@@ -71,8 +71,7 @@ import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKa
 import { takeFilled } from '../../kob/takes';
 import { takeKas, takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
 import { TakeHistoryRow, takeMarketText } from './TakeRows';
-import { useSystemStatus } from '../shell/StatusProvider';
-import { forgetVerdicts, loadOrderEvents, loadOrders, type OrdersData } from './orders-data';
+import { forgetVerdicts, loadOrderEvents, loadOrders, searchAgain, type OrdersData } from './orders-data';
 import '../market/market.css';
 
 interface Flow {
@@ -104,6 +103,8 @@ const COMPACT_TABS_BELOW = 560;
  * The panel can be drawn anew, because the page behind it re-reads its market, and must not fall
  * back to Open orders under the viewer's finger.
  */
+/** The longest "Search again" waits for the list's reload. */
+const RELOAD_WAIT_MS = 15_000;
 const embedMemory = new Map<string, { tab: PortfolioTab; onlyHere: boolean }>();
 
 /**
@@ -152,6 +153,8 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // the background (orders-data.ts). They replace it for as long as it is the list they were looked
   // up for, and a refresh starts a new one.
   const [late, setLate] = useState<{ base: OrdersData; next: OrdersData } | null>(null);
+  // "Search again" waits for the list's reload (`onSearchAgain`)
+  const reloadWait = useRef<{ started: boolean; finish: () => void } | null>(null);
   const data = useAsync(
     async (signal) => {
       if (!pubkey) return null;
@@ -171,6 +174,12 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // placement record, and not every fill of the market.
   const ownIds = useRef<ReadonlySet<string>>(new Set());
   useLiveRefresh(services, ['fills'], (e) => isOwnFill(ownIds.current, e), data.refresh, REFRESH_MS);
+  useEffect(() => {
+    const w = reloadWait.current;
+    if (!w) return;
+    if (data.loading) w.started = true;
+    else if (w.started) w.finish();
+  }, [data.loading]);
   // The wallet's own accepted transaction, such as a placement, an amend or a cancel, is no fill.
   // The list reads again at once.
   useEffect(() => onOwnTxAccepted(() => data.refresh()), [data.refresh]);
@@ -287,13 +296,9 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // The indexer's fills paid by this key are read once the wallet's own orders are known, so a
   // fill of its own order is never taken for a direct fill.
   const ownOrders = useMemo(() => ownOrderIds(d?.entries ?? [], d?.records ?? []), [d]);
-  // An accepted take the indexer does not list reads as not filled only while the indexer follows
-  // the chain (take-history.ts).
-  const following = useSystemStatus().indexer.health?.state === 'following';
   const { takes, olderCut: takesCut } = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data, {
     payer: d ? (pubkey ?? null) : null,
     ownOrders,
-    following,
   });
   const marketTakes = useMemo(() => takesOfMarket(takes, embed && onlyHere ? { base: embed.base, quote: embed.quote ?? null } : null), [takes, embed?.base, embed?.quote, onlyHere]);
   const filledTakes = useMemo(() => marketTakes.filter(takeFilled), [marketTakes]);
@@ -485,10 +490,26 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
 
   const actions: OrderRowActions = {
     onCancel: (row) => cancelOne(row),
-    // the order's kept verdicts go, and the list reads again: the node is asked once more
+    // the indexer's single view, then the node, once more; the row is busy until the list has the
+    // answer, and a press meanwhile is ignored
     onSearchAgain: (row) => {
-      forgetVerdicts(services, { covenantId: row.id });
-      data.reload();
+      if (busy !== null) return;
+      void guarded(row.id, async () => {
+        if (row.entry.record) await searchAgain(services, wallet.records, row.entry.record);
+        else forgetVerdicts(services, { covenantId: row.id });
+        await new Promise<void>((done) => {
+          // the reload is over when the list has been loading and is not any more (or after
+          // RELOAD_WAIT_MS)
+          const timer = setTimeout(() => finish(), RELOAD_WAIT_MS);
+          const finish = () => {
+            clearTimeout(timer);
+            reloadWait.current = null;
+            done();
+          };
+          reloadWait.current = { started: false, finish };
+          data.reload();
+        });
+      });
     },
     onSweep: (row) =>
       void guarded(row.id, async () => {

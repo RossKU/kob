@@ -12,13 +12,18 @@
 //   or refused by the node. A stored attempt the indexer lists is confirmed (Filled), in the store
 //   too.
 //
-// An accepted take the indexer does not list stays Pending. After TAKE_UNLISTED_SECONDS it reads
-// "Not filled" when the indexer serves the payer's list and is following the chain, and "Pending,
-// not confirmed" when it cannot tell (no payer list).
+// An accepted take the payer list does not show is decided from the orders it filled, on evidence
+// only (`decideTake`): an event of one of them carrying its txid makes it Filled; one of them spent
+// by another transaction at or after the take's DAA, read more than TAKE_SETTLE_SECONDS after the
+// take, makes it "Not filled: the order was taken first". Otherwise it stays Pending, and after
+// TAKE_SETTLE_SECONDS "Pending, not confirmed": never Not filled by time alone.
 //
 // Budget: one paged read of the payer's fills per load or refresh of a list, PAYER_PAGE fills a
-// page, following `next_cursor` for at most PAYER_PAGES pages; a list cut there says so. No node
-// request. An indexer that does not filter by payer (an older one ignores the parameter and serves
+// page, following `next_cursor` for at most PAYER_PAGES pages; a list cut there says so. Then, for
+// at most DECIDE_TAKES undecided takes per load, each at most once per DECIDE_EVERY_MS, the events
+// of at most DECIDE_ORDERS of its orders (`GET /v1/orders/{id}/events`, at most DECIDE_EVENT_PAGES
+// pages of 100): at most 5 x 3 x 3 = 45 reads per load, one per order in the usual case. A
+// decision is kept for the session. No node request. An indexer that does not filter by payer (an older one ignores the parameter and serves
 // every fill) is detected by an item without a `payer` field or with another payer: its answer is
 // not used, and the list is the local store's alone, so other wallets' fills are never shown as
 // the wallet's.
@@ -35,8 +40,19 @@ import { quoteOf } from '../../kob/units';
 export const PAYER_PAGE = 200;
 /** Most pages of the payer's list one read follows. */
 export const PAYER_PAGES = 5;
-/** How long an accepted take may stay unlisted before the rule above decides what it reads. */
-export const TAKE_UNLISTED_SECONDS = 600n;
+/**
+ * How long after a take its orders' events are read before another transaction's spend of them
+ * counts as the lost race, and after which an undecided take reads "Pending, not confirmed".
+ */
+export const TAKE_SETTLE_SECONDS = 600n;
+/** Undecided takes whose orders' events one load reads. */
+export const DECIDE_TAKES = 5;
+/** Orders of one take whose events are read. */
+export const DECIDE_ORDERS = 3;
+/** Pages of 100 events read per order. */
+export const DECIDE_EVENT_PAGES = 3;
+/** How often one take is checked again while undecided. */
+export const DECIDE_EVERY_MS = 60_000;
 
 /** A take as a row shows it: a stored or listed take, with what is not proven about it. */
 export interface TakeView extends TakeEntry {
@@ -128,11 +144,9 @@ export function indexerTakes(fills: readonly EventView[], ownOrders: ReadonlySet
 
 const atOf = (e: TakeEntry): bigint => (e.atUnix !== null ? BigInt(e.atUnix) : 0n);
 
-/** What decides an unlisted take (see the head of this file). */
+/** When the list is shown, for the "not confirmed" note (see the head of this file). */
 export interface ReconcileContext {
   nowUnix: bigint;
-  /** The indexer is following the chain. */
-  following: boolean;
 }
 
 /**
@@ -141,7 +155,7 @@ export interface ReconcileContext {
  * lists that the store does not have is shown from the indexer's data. An accepted take the indexer
  * does not list reads as the head of this file says.
  */
-export function reconcileTakes(local: readonly TakeEntry[], listed: readonly TakeEntry[] | null, ctx: ReconcileContext = { nowUnix: 0n, following: false }): TakeView[] {
+export function reconcileTakes(local: readonly TakeEntry[], listed: readonly TakeEntry[] | null, ctx: ReconcileContext = { nowUnix: 0n }): TakeView[] {
   const ids = new Set((listed ?? []).map((e) => e.txid));
   const have = new Set(local.map((e) => e.txid));
   const view = (e0: TakeEntry): TakeView => {
@@ -151,13 +165,11 @@ export function reconcileTakes(local: readonly TakeEntry[], listed: readonly Tak
       const { imported: _imported, ...rest } = e;
       return { ...rest, status: 'confirmed' };
     }
-    if (e.status === 'confirmed') return e;
-    const imported = e.imported ? { note: 'unverified' as const } : {};
-    if (e.status !== 'accepted') return { ...e, ...imported };
-    const old = ctx.nowUnix > 0n && e.atUnix !== null && ctx.nowUnix - atOf(e) > TAKE_UNLISTED_SECONDS;
-    if (!old) return { ...e, ...imported };
-    if (listed && ctx.following) return { ...e, status: 'dropped', reason: null, reasonText: null };
-    return { ...e, note: e.imported ? 'unverified' : 'unconfirmed' };
+    // imported from a backup: unverified whatever it says, until the indexer lists it
+    if (e.imported) return { ...e, note: 'unverified' };
+    if (e.status !== 'accepted') return e;
+    const old = ctx.nowUnix > 0n && e.atUnix !== null && ctx.nowUnix - atOf(e) > TAKE_SETTLE_SECONDS;
+    return old ? { ...e, note: 'unconfirmed' } : e;
   };
   const merged: TakeView[] = [...local.map(view), ...(listed ?? []).filter((e) => !have.has(e.txid))];
   return merged.sort((a, b) => (atOf(a) === atOf(b) ? 0 : atOf(a) > atOf(b) ? -1 : 1));
@@ -167,6 +179,84 @@ export function reconcileTakes(local: readonly TakeEntry[], listed: readonly Tak
 export function confirmTakes(store: Pick<TakeStore, 'setStatus'>, takes: readonly TakeEntry[], listed: ReadonlySet<string>): boolean {
   let changed = false;
   for (const e of takes) if (e.status !== 'confirmed' && listed.has(e.txid) && store.setStatus(e.txid, 'confirmed', ['accepted', 'dropped', 'failed'])) changed = true;
+  return changed;
+}
+
+/** What the events of a take's orders establish: Filled, the race lost, or nothing yet. */
+export type TakeDecision = 'filled' | 'lost' | 'open';
+
+/**
+ * Decides an accepted take the payer list does not show, from the events of its first
+ * DECIDE_ORDERS orders (oldest first, DECIDE_EVENT_PAGES pages of 100 each):
+ * - an event carrying its txid: 'filled';
+ * - read more than TAKE_SETTLE_SECONDS after the take, an event of another transaction that spent
+ *   one of them (any kind but its creation) at or after the take's DAA: 'lost', the order was taken
+ *   first. An event's DAA at or after the take's shows the indexer has passed it;
+ * - anything else, or a failed read: 'open'.
+ */
+export async function decideTake(indexer: Pick<IndexerApi, 'orderEvents'>, take: Pick<TakeEntry, 'txid' | 'orders' | 'daa' | 'atUnix'>, nowMs: number, signal?: AbortSignal): Promise<TakeDecision> {
+  const txid = take.txid.toLowerCase();
+  const daa = take.daa !== null ? Number(take.daa) : null;
+  const atMs = take.atUnix !== null ? Number(take.atUnix) * 1000 : null;
+  const settled = atMs !== null && nowMs - atMs > Number(TAKE_SETTLE_SECONDS) * 1000;
+  let lost = false;
+  for (const id of take.orders.slice(0, DECIDE_ORDERS)) {
+    let after: string | undefined;
+    try {
+      for (let page = 0; page < DECIDE_EVENT_PAGES; page++) {
+        const r = await indexer.orderEvents(id, { limit: 100, ...(after !== undefined ? { after } : {}) }, signal ? { signal } : {});
+        if (!r) break;
+        for (const e of r.items) {
+          if (e.txid.toLowerCase() === txid) return 'filled';
+          if (settled && daa !== null && e.kind !== 'create' && e.daa >= daa) lost = true;
+        }
+        if (!r.next_cursor || r.items.length === 0) break;
+        after = r.next_cursor;
+      }
+    } catch {
+      /* this order proves nothing */
+    }
+  }
+  return lost ? 'lost' : 'open';
+}
+
+/** The decisions of this session, by indexer and txid: a final one is kept, 'open' is retried. */
+const decisions = new WeakMap<object, Map<string, { at: number; decision: TakeDecision }>>();
+const decisionsOf = (indexer: object) => {
+  let m = decisions.get(indexer);
+  if (!m) decisions.set(indexer, (m = new Map()));
+  return m;
+};
+
+/**
+ * Decides the undecided takes of `local` that `listed` does not show (at most DECIDE_TAKES, each at
+ * most once per DECIDE_EVERY_MS) and writes what is proven to the store: Filled as confirmed, a lost
+ * race as failed. Returns true when the store changed.
+ */
+export async function decideTakes(
+  indexer: Pick<IndexerApi, 'orderEvents'> & object, store: Pick<TakeStore, 'setStatus'>, local: readonly TakeEntry[], listed: ReadonlySet<string>, nowMs: number, signal?: AbortSignal,
+): Promise<boolean> {
+  const seen = decisionsOf(indexer);
+  const todo = local.filter((e) => (e.status === 'accepted' || e.status === 'dropped') && !listed.has(e.txid) && e.orders.length > 0).filter((e) => {
+    const d = seen.get(e.txid);
+    return !d || (d.decision === 'open' && nowMs - d.at >= DECIDE_EVERY_MS);
+  }).slice(0, DECIDE_TAKES);
+  let changed = false;
+  for (const e of todo) {
+    const d0 = seen.get(e.txid);
+    const decision = d0 && d0.decision !== 'open' ? d0.decision : await decideTake(indexer, e, nowMs, signal);
+    if (signal?.aborted) return changed;
+    seen.set(e.txid, { at: nowMs, decision });
+    if (decision === 'filled' && store.setStatus(e.txid, 'confirmed', ['accepted', 'dropped'])) changed = true;
+    if (decision === 'lost' && store.setStatus(e.txid, 'failed', ['accepted', 'dropped'], { reason: 'race', reasonText: null })) changed = true;
+  }
+  // a final decision of an earlier load applies to the store again (another tab may have written it)
+  for (const e of local) {
+    const d = seen.get(e.txid);
+    if (!d || (e.status !== 'accepted' && e.status !== 'dropped') || todo.includes(e)) continue;
+    if (d.decision === 'filled' && store.setStatus(e.txid, 'confirmed', ['accepted', 'dropped'])) changed = true;
+    if (d.decision === 'lost' && store.setStatus(e.txid, 'failed', ['accepted', 'dropped'], { reason: 'race', reasonText: null })) changed = true;
+  }
   return changed;
 }
 
@@ -180,13 +270,14 @@ export interface WalletTakes {
  * The wallet's takes (`reconcileTakes`), read again after each own accepted transaction and after
  * `reload` (the list's load or refresh). With an indexer and the wallet's key, the payer's fills
  * are read once per `reload` (`payerFills`); the list on screen stays until the new one is in.
- * `ownOrders` are the wallet's own orders, `following` whether the indexer follows the chain.
+ * `ownOrders` are the wallet's own orders. The takes the list does not show are decided from their
+ * orders' events (`decideTakes`).
  */
 export function useWalletTakes(
   store: TakeStore | null | undefined,
-  indexer: Pick<IndexerApi, 'fills'> | null,
+  indexer: (Pick<IndexerApi, 'fills'> & Partial<Pick<IndexerApi, 'orderEvents'>>) | null,
   reload: unknown = null,
-  o: { payer?: Hex | null; ownOrders?: ReadonlySet<string>; following?: boolean } = {},
+  o: { payer?: Hex | null; ownOrders?: ReadonlySet<string> } = {},
 ): WalletTakes {
   const [version, setVersion] = useState(0);
   useEffect(() => onOwnTxAccepted(() => setVersion((n) => n + 1)), []);
@@ -194,6 +285,8 @@ export function useWalletTakes(
   const [read, setRead] = useState<PayerFills | null>(null);
   const payer = o.payer ?? null;
   const source = useRef<unknown>(null);
+  // reads of the payer list that are over (an answer may be null: no list)
+  const [readsDone, setReadsDone] = useState(0);
   useEffect(() => {
     // another indexer or key: its list is not this one
     const key = indexer && payer ? [indexer, payer] : null;
@@ -202,7 +295,9 @@ export function useWalletTakes(
     if (!indexer || !payer) return;
     const ctl = new AbortController();
     void payerFills(indexer, payer, ctl.signal).then((f) => {
-      if (!ctl.signal.aborted) setRead(f);
+      if (ctl.signal.aborted) return;
+      setRead(f);
+      setReadsDone((n) => n + 1);
     });
     return () => ctl.abort();
   }, [indexer, payer, reload, version]);
@@ -211,8 +306,20 @@ export function useWalletTakes(
   useEffect(() => {
     if (store && listed && confirmTakes(store, local, new Set(listed.map((e) => e.txid)))) setVersion((n) => n + 1);
   }, [store, listed, local]);
-  const following = !!o.following;
-  const takes = useMemo(() => reconcileTakes(local, listed, { nowUnix: BigInt(Math.floor(Date.now() / 1000)), following }), [local, listed, following]);
+  // the takes the payer list does not show: decided from their orders' events, once the list (or
+  // its absence) is known
+  const listedKey = listed ? listed.map((e) => e.txid).join(',') : '-';
+  useEffect(() => {
+    const events = indexer?.orderEvents ? (indexer as Pick<IndexerApi, 'orderEvents'> & object) : null;
+    // with a payer list to read, its first answer comes first
+    if (!store || !events || (payer && indexer?.fills && readsDone === 0)) return;
+    const ctl = new AbortController();
+    void decideTakes(events, store, local, new Set((listed ?? []).map((e) => e.txid)), Date.now(), ctl.signal).then((changed) => {
+      if (changed && !ctl.signal.aborted) setVersion((n) => n + 1);
+    });
+    return () => ctl.abort();
+  }, [store, indexer, local, listedKey, readsDone]);
+  const takes = useMemo(() => reconcileTakes(local, listed, { nowUnix: BigInt(Math.floor(Date.now() / 1000)) }), [local, listed]);
   return { takes, olderCut: !!read?.more };
 }
 
@@ -226,7 +333,6 @@ export function takeRowStatus(e: Pick<TakeEntry, 'status'>): TakeRowStatus {
 /** Why an attempt did not fill, in words. Null for one that filled or may have. */
 export function takeReasonText(e: Pick<TakeEntry, 'status' | 'reason' | 'reasonText'>): string | null {
   if (takeFilled(e)) return null;
-  if (e.status === 'dropped') return t('orders.take.unlisted');
   if (e.reason === 'race') return t('orders.take.race');
   return e.reasonText ?? t('orders.take.otherReason');
 }

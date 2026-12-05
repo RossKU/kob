@@ -11,8 +11,8 @@ import type { OrderState } from '../../kob/types';
 import { loadKobNode } from '../../kob/wasm.node';
 import { FakeChain, MAKER, orderViewOf, placeGolden, testAddress } from '../../testing/chain-fixtures';
 import { cancellableIds, tabCounts } from './list-model';
-import { NOT_FOUND_KEEP_MS, NotFoundVerdicts, RESOLVE_TIMEOUT_MS, RETIRED_RESOLVE_TIMEOUT_MS, forgetVerdicts, loadOrders, resolveTimeoutOf } from './orders-data';
-import { buildEntries, countByStatus, describeEntry, searchMissed } from './orders-model';
+import { NOT_FOUND_KEEP_MS, NotFoundVerdicts, RESOLVE_TIMEOUT_MS, RETIRED_RESOLVE_TIMEOUT_MS, forgetVerdicts, loadOrders, resolveTimeoutOf, searchAgain } from './orders-data';
+import { buildEntries, countByStatus, describeEntry, rowActions, searchMissed } from './orders-model';
 
 const kob = loadKobNode();
 const NET = 'testnet-10';
@@ -179,5 +179,43 @@ describe('the kept verdict of a retired record', () => {
     expect(v.get(retired)).toBeNull();
     storage.setItem(`kob.notfound.v1:${NET}:${retired.covenantId}`, '{not json');
     expect(new NotFoundVerdicts(storage, NET).get(retired)).toBeNull();
+  });
+});
+
+describe('the actions of an unknown row and "Search again"', () => {
+  it('an unknown row keeps its Cancel (it stops safely when nothing locates it), except a record-only retired one; a live row has Cancel only', () => {
+    const pinnedRow = inOpenOrders(pinned, unknownOf(pinned, null)).row;
+    expect(rowActions(pinnedRow)).toEqual({ unknownState: true, cancellable: true });
+    const retiredRow = inOpenOrders(retired, unknownOf(retired, RETIRED_ASK)).row;
+    expect(rowActions(retiredRow)).toEqual({ unknownState: true, cancellable: false });
+    const liveRow = { ...pinnedRow, live: true, status: 'open' as const };
+    expect(rowActions(liveRow)).toEqual({ unknownState: false, cancellable: true });
+    expect(rowActions({ ...pinnedRow, oldTemplate: true })).toEqual({ unknownState: false, cancellable: false });
+  });
+
+  it('asks the indexer\'s single-order view first, starts the node search from the state it proves, and the next load uses the answer', async () => {
+    const st = kob.decodeState('KobAsk', retired.state) as OrderState;
+    const chain = new FakeChain();
+    chain.add({ transactionId: '7a'.repeat(32), index: 0, amount: retired.value, scriptPublicKey: kob.retiredScriptPublicKey(RETIRED_ASK, st), covenantId: retired.covenantId });
+    const asked: string[] = [];
+    const view = { ...orderViewOf(kob, placed.snapshots[0]!), current: { txid: '7a'.repeat(32), index: 0, value: retired.value }, state_known: true, current_daa: 1000 };
+    const svc = {
+      ...services(chain),
+      indexer: { allOrders: async () => [], strays: async () => [], order: async (id: string) => (asked.push(id), view) },
+    } as unknown as Services;
+    const storage = new MapStorage();
+    const store = new MemoryRecordStore();
+    await store.put(retired);
+    new NotFoundVerdicts(storage, NET).put(retired, unknownOf(retired, RETIRED_ASK));
+    const res = await searchAgain(svc, store, retired, { spkToAddress: testAddress, storage });
+    expect(asked).toEqual([retired.covenantId]);
+    expect(res?.status).toBe('live');
+    expect((await store.get(retired.covenantId))?.last?.txid).toBe('7a'.repeat(32));
+    // the kept verdict went; the session verdict answers the next load without the node
+    expect(storage.m.size).toBe(0);
+    const n = chain.calls.length;
+    const next = await loadOrders(svc, MAKER.pk, store, { spkToAddress: testAddress, verdictStorage: storage });
+    expect(chain.calls.length).toBe(n);
+    expect(describeEntry(next.entries[0]!, { kob, clock: next.clock }).status).toBe('open');
   });
 });
