@@ -998,12 +998,15 @@ bucket of its urgency:
   operator has free accepted coins: keep several coins for bursts of kills under fee pressure. An order whose tip
   does not pay even the floor is not subsidised (a maker cannot make the operator pay for its order's end), and closes and
   sweeps never are. With the default subsidy a kill (about 10,400 grams, 0.0104 KAS at the floor, a default refund tip of
-  twice that) reaches about 680 sompi per gram. An IOC / FOK / market order on a KAS market whose wallet sized its refund
-  tip from the priority bucket at placement (`docs/spec/matcher.md` §5, `kob_protocol::defaults::scaled_refund_tip`:
-  twice the kill's fee at that rate, at most 5 % of the order's KAS value and at most 0.5 KAS, never below the default)
-  pays its own kill at that rate, no subsidy needed, unless one of the caps bound it: on the standard 3/3 program the tip
-  reaches 0.5 KAS at about 1,340 sompi per gram (an order worth 10 KAS or more), and with it alone such a kill reaches
-  about 4,800 sompi per gram. Pair orders keep the default tip. Subsidised jobs are logged (`keeper job subsidised from the operator's
+  twice that) reaches about 680 sompi per gram. An IOC / FOK / market order on a KAS market, active at once, whose wallet
+  sized its refund tip from the priority bucket at placement (`docs/spec/matcher.md` §5,
+  `kob_protocol::defaults::scaled_refund_tip`: twice the program's measured refund fee at that rate, at most 5 % of the
+  order's KAS value and at most 0.5 KAS, never below the default) pays its own kill at that rate, no subsidy needed,
+  unless one of the caps bound it. On the standard 3/3 program `KCC20Ref` (`keeper_tips.json`: `refundFee` 1,864,600
+  sompi, 18,646 grams at the floor of 100; default tip 0.038 KAS) the tip reaches 0.5 KAS at 1,339 sompi per gram, for an
+  order worth 10 KAS or more, and 0.5 KAS alone pays that measured refund up to about 2,680 sompi per gram
+  (50,000,000 / 18,646). Timed IOC / FOK orders, multi-fill market orders and pair orders keep the default tip.
+  Subsidised jobs are logged (`keeper job subsidised from the operator's
   funding`, with the `subsidy` in sompi) and counted: `kob_keeper_subsidised_total`, `kob_keeper_subsidy_sompi_total`.
 * Subsidy budget: all subsidies together, the increase each replacement adds included, stay within
   `--keeper-subsidy-budget-kas` (default 1 KAS) over any rolling window of `--keeper-subsidy-window-daa` (default 864,000
