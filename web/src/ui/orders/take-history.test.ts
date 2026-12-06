@@ -10,7 +10,7 @@ import { MAKER, placeGolden } from '../../testing/chain-fixtures';
 import { DEFAULT_PREFS, fillRows, filterRows, isMineRow, type ActivityRow } from '../activity/activity-model';
 import { filterItems, itemMemberIds, tabCounts, withTakeItems, type ListItem } from './list-model';
 import { applyImport, backupFileText, parseImport } from './recover';
-import { PAYER_PAGE, PAYER_PAGES, DECIDE_EVENT_PAGES, DECIDE_EVERY_MS, DECIDE_ORDERS, DECIDE_TAKES, TAKE_SETTLE_SECONDS, confirmTakes, decideTake, decideTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
+import { PAYER_PAGE, PAYER_PAGES, PAYER_READ_EVERY_MS, refreshPayerReads, sharedPayerRead, DECIDE_EVENT_PAGES, DECIDE_EVERY_MS, DECIDE_ORDERS, DECIDE_TAKES, TAKE_SETTLE_SECONDS, confirmTakes, decideTake, decideTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
 import type { EventView } from '../../data/indexer-types';
 
 const kob = loadKobNode();
@@ -79,7 +79,7 @@ describe('the wallet\'s takes from the indexer and the store', () => {
     expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32), {}, true)], next_cursor: null }]) as never, ME)).toBeNull();
     expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32)), fill(2, 'bb'.repeat(32), { payer: MAKER_B })], next_cursor: null }]) as never, ME)).toBeNull();
     expect(await payerFills(fillsIndexer([{ items: [fill(1, 'aa'.repeat(32), { payer: null })], next_cursor: null }]) as never, ME)).toBeNull();
-    expect(await payerFills({ fills: async () => { throw new Error('down'); } } as never, ME)).toBeNull();
+    expect(await payerFills({ fills: async () => { throw new Error('down'); } } as never, ME)).toEqual({ fills: [], more: false, failed: true });
     const local = [entry(1, { status: 'accepted' })];
     expect(reconcileTakes(local, null)).toEqual(local);
   });
@@ -134,7 +134,8 @@ describe('the wallet\'s takes from the indexer and the store', () => {
       const by = new Map(reconcileTakes([young, old, legacyDropped], listed, { nowUnix: NOW }).map((e) => [e.txid, e]));
       expect(takeRowStatus(by.get(young.txid)!)).toBe('pending');
       expect(takeRowStatus(by.get(legacyDropped.txid)!)).toBe('pending');
-      expect([takeRowStatus(by.get(old.txid)!), by.get(old.txid)!.note]).toEqual(['pending', 'unconfirmed']);
+      // with a payer list it is not decided yet; without one the indexer cannot tell
+      expect([takeRowStatus(by.get(old.txid)!), by.get(old.txid)!.note]).toEqual(['pending', listed ? 'undecided' : 'unconfirmed']);
     }
     // listed later: Filled
     expect(takeRowStatus(reconcileTakes([old], indexerTakes([fill(1, old.txid)], new Set()), { nowUnix: NOW })[0]!)).toBe('filled');
@@ -334,5 +335,56 @@ describe('an imported attempt', () => {
     expect(reconcileTakes([imported], [])[0]!.note).toBe('unverified');
     const listed = reconcileTakes([imported], indexerTakes([fill(1, imported.txid)], new Set()))[0]!;
     expect([listed.status, listed.note, listed.imported]).toEqual(['confirmed', undefined, undefined]);
+  });
+});
+
+describe('the payer list is read from a cache', () => {
+  it('incremental: it stops at the first page that holds a confirmed take the store has', async () => {
+    const pages = [0, 1, 2, 3].map((i) => ({ items: [fill(100 - i, (i + 1).toString(16).padStart(64, 'a'))], next_cursor: `${100 - i}:${100 - i}` }));
+    const ix = fillsIndexer(pages);
+    const r = await payerFills(ix as never, ME, undefined, new Set([(2).toString(16).padStart(64, 'a')]));
+    expect(ix.asked).toHaveLength(2);
+    expect(r).toMatchObject({ more: false });
+    // nothing stored: the whole list, up to PAYER_PAGES pages
+    const full = fillsIndexer(pages);
+    await payerFills(full as never, ME);
+    expect(full.asked).toHaveLength(PAYER_PAGES);
+  });
+
+  it('one read per wallet per minute, shared by every view; a Refresh, an own transaction or a failure read again', async () => {
+    const ix = fillsIndexer(Array.from({ length: 10 }, () => ({ items: [fill(1, 'aa'.repeat(32))], next_cursor: null })));
+    const t0 = 5_000_000;
+    const [a, b] = await Promise.all([sharedPayerRead(ix as never, ME, new Set(), t0), sharedPayerRead(ix as never, ME.toUpperCase(), new Set(), t0 + 10)]);
+    expect(a).toBe(b);
+    expect(ix.asked).toHaveLength(1);
+    await sharedPayerRead(ix as never, ME, new Set(), t0 + PAYER_READ_EVERY_MS - 1);
+    expect(ix.asked).toHaveLength(1);
+    await sharedPayerRead(ix as never, ME, new Set(), t0 + PAYER_READ_EVERY_MS);
+    expect(ix.asked).toHaveLength(2);
+    refreshPayerReads();
+    await sharedPayerRead(ix as never, ME, new Set(), t0 + PAYER_READ_EVERY_MS + 1);
+    expect(ix.asked).toHaveLength(3);
+    // another wallet has its own read
+    await sharedPayerRead(ix as never, MAKER_B, new Set(), t0 + PAYER_READ_EVERY_MS + 2);
+    expect(ix.asked).toHaveLength(4);
+    // a failed read is not shared
+    const down = { calls: 0, fills: async () => { down.calls++; throw new Error('down'); } };
+    await sharedPayerRead(down as never, ME, new Set(), t0);
+    await new Promise((r) => setTimeout(r, 0));
+    await sharedPayerRead(down as never, ME, new Set(), t0 + 1);
+    expect(down.calls).toBe(2);
+  });
+
+  it('the takes only the indexer knows are kept in the store and shown from it with the indexer unreachable', () => {
+    const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
+    store.put(entry(1));
+    const listed = indexerTakes([fill(1, 'ee'.repeat(32)), fill(2, entry(1).txid)], new Set());
+    expect(store.remember(listed)).toBe(1);
+    expect(store.remember(listed)).toBe(0);
+    const kept = store.list().find((e) => e.txid === 'ee'.repeat(32))!;
+    expect(kept).toMatchObject({ status: 'confirmed', fromIndexer: true, payer: MAKER.pk.toLowerCase() });
+    // unreachable: no list, the store renders it
+    const shown = reconcileTakes(store.list(), null, { nowUnix: NOW, noPayerList: false });
+    expect(shown.map((e) => [e.txid, takeRowStatus(e)])).toContainEqual(['ee'.repeat(32), 'filled']);
   });
 });

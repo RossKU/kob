@@ -69,7 +69,7 @@ import { amendKind, describeEntries, entryState, countByStatus, isOwnFill, ownOr
 import { buildListItems, cancellableIds, filterItems, itemMemberIds, tabCounts, withTakeItems } from './list-model';
 import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKas, placedUnix, type OrderSortKey } from './orders-sort';
 import { takeFilled } from '../../kob/takes';
-import { takeKas, takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
+import { refreshPayerReads, takeKas, takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
 import { TakeHistoryRow, takeMarketText } from './TakeRows';
 import { forgetVerdicts, loadOrderEvents, loadOrders, searchAgain, type OrdersData } from './orders-data';
 import '../market/market.css';
@@ -781,7 +781,7 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
         <h1 style="margin:0">{t('orders.title')}</h1>
         <div class="row">
           {d?.clock ? <span class="small muted num" data-testid="orders-updated" title={rowTimeTitleUnix(d.clock.unixSeconds)}>{t('common.updated', { time: formatRowTimeUnix(d.clock.unixSeconds) })}</span> : null}
-          <Button small onClick={data.reload} loading={data.loading && !!d} data-testid="orders-refresh">{t('common.refresh')}</Button>
+          <Button small onClick={() => { refreshPayerReads(); data.reload(); }} loading={data.loading && !!d} data-testid="orders-refresh">{t('common.refresh')}</Button>
         </div>
       </div>
 

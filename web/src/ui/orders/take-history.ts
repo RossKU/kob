@@ -18,8 +18,17 @@
 // take, makes it "Not filled: the order was taken first". Otherwise it stays Pending, and after
 // TAKE_SETTLE_SECONDS "Pending, not confirmed": never Not filled by time alone.
 //
-// Budget: one paged read of the payer's fills per load or refresh of a list, PAYER_PAGE fills a
-// page, following `next_cursor` for at most PAYER_PAGES pages; a list cut there says so. Then, for
+// The wallet's confirmed takes are kept in the take store, those known only from the indexer too
+// (`fromIndexer`): a confirmed fill never changes, so the views render from the store at once,
+// with the indexer unreachable too.
+//
+// Budget: the payer's list is read at most once per PAYER_READ_EVERY_MS per indexer and wallet,
+// shared by every view of the page (`sharedPayerRead`), and again right after the wallet's own
+// accepted transaction and on an explicit Refresh (`refreshPayerReads`). A read is incremental: the
+// newest page of PAYER_PAGE fills, following `next_cursor` only until a page holds a take the store
+// already has as confirmed (the older ones are stored), at most PAYER_PAGES pages; the whole list,
+// up to that bound, only while the store has no confirmed take of this wallet. A list cut at the
+// bound says so. Then, for
 // at most DECIDE_TAKES undecided takes per load, each at most once per DECIDE_EVERY_MS, the events
 // of at most DECIDE_ORDERS of its orders (`GET /v1/orders/{id}/events`, at most DECIDE_EVENT_PAGES
 // pages of 100): at most 5 x 3 x 3 = 45 reads per load, one per order in the usual case. A
@@ -35,6 +44,39 @@ import { t } from '../../i18n';
 import { takeFilled, type TakeEntry, type TakeStore } from '../../kob/takes';
 import type { Hex } from '../../kob/types';
 import { quoteOf } from '../../kob/units';
+
+/** The reads of the payer's list of this page, by indexer and wallet key, with when they started. */
+const payerReads = new WeakMap<object, Map<string, { at: number; epoch: number; read: Promise<PayerFills | null> }>>();
+/** Bumped by an explicit Refresh and by the wallet's own accepted transaction: every read is old then. */
+let readEpoch = 0;
+onOwnTxAccepted(() => {
+  readEpoch++;
+});
+
+/**
+ * The payer's list, read at most once per PAYER_READ_EVERY_MS per indexer and wallet: a view that
+ * asks within that window shares the read in flight or its answer. The store's confirmed txids
+ * (known) make the read incremental (payerFills). A failed read is not shared.
+ */
+export function sharedPayerRead(indexer: Pick<IndexerApi, 'fills'> & object, payer: Hex, known: ReadonlySet<string>, nowMs = Date.now()): Promise<PayerFills | null> {
+  let m = payerReads.get(indexer);
+  if (!m) payerReads.set(indexer, (m = new Map()));
+  const key = payer.toLowerCase();
+  const had = m.get(key);
+  if (had && had.epoch === readEpoch && nowMs - had.at >= 0 && nowMs - had.at < PAYER_READ_EVERY_MS) return had.read;
+  const read = payerFills(indexer, key, undefined, known);
+  const entry = { at: nowMs, epoch: readEpoch, read };
+  m.set(key, entry);
+  void read.then((r) => {
+    if (r?.failed && m!.get(key) === entry) m!.delete(key);
+  });
+  return read;
+}
+
+/** Makes the next read of the payer's list go to the indexer (an explicit Refresh). */
+export function refreshPayerReads(): void {
+  readEpoch++;
+}
 
 /** Fills a page of the payer's list. */
 export const PAYER_PAGE = 200;
@@ -57,16 +99,23 @@ export const DECIDE_EVERY_MS = 60_000;
 /** A take as a row shows it: a stored or listed take, with what is not proven about it. */
 export interface TakeView extends TakeEntry {
   /**
-   * 'unconfirmed': accepted long ago, and the indexer cannot list it (no payer list).
+   * 'unconfirmed': accepted long ago, and the indexer has no list of a wallet's direct fills.
+   * 'undecided': accepted long ago, and neither its transaction nor another one is recorded on the
+   * orders it filled yet.
    * 'unverified': imported from a backup and not listed by the indexer.
    */
-  note?: 'unconfirmed' | 'unverified';
+  note?: 'unconfirmed' | 'undecided' | 'unverified';
 }
+
+/** How long one read of the payer's list serves every view of the page. */
+export const PAYER_READ_EVERY_MS = 60_000;
 
 /** The payer's fills, newest first, and whether the list was cut at PAYER_PAGES pages. */
 export interface PayerFills {
   fills: EventView[];
   more: boolean;
+  /** The read failed (the indexer unreachable): no list this time, which says nothing about support. */
+  failed?: boolean;
 }
 
 /**
@@ -75,22 +124,25 @@ export interface PayerFills {
  * is not filtered by payer (an item without a `payer` field, or with another payer) or the read
  * failed: the caller then has nothing from the indexer.
  */
-export async function payerFills(indexer: Pick<IndexerApi, 'fills'>, payer: Hex, signal?: AbortSignal): Promise<PayerFills | null> {
+export async function payerFills(indexer: Pick<IndexerApi, 'fills'>, payer: Hex, signal?: AbortSignal, known: ReadonlySet<string> = new Set()): Promise<PayerFills | null> {
   const me = payer.toLowerCase();
   const out: EventView[] = [];
   let before: string | undefined;
   try {
     for (let page = 0; page < PAYER_PAGES; page++) {
       const r = await indexer.fills({ payer: me, limit: PAYER_PAGE, ...(before !== undefined ? { before } : {}) }, signal ? { signal } : {});
+      let reached = false;
       for (const e of r.items ?? []) {
         if (!Object.prototype.hasOwnProperty.call(e, 'payer') || typeof e.payer !== 'string' || e.payer.toLowerCase() !== me) return null;
         out.push(e);
+        if (known.has(e.txid.toLowerCase())) reached = true;
       }
-      if (!r.next_cursor) return { fills: out, more: false };
+      // the older fills are stored already
+      if (!r.next_cursor || reached) return { fills: out, more: false };
       before = r.next_cursor;
     }
   } catch {
-    return null;
+    return { fills: [], more: false, failed: true };
   }
   return { fills: out, more: true };
 }
@@ -147,6 +199,8 @@ const atOf = (e: TakeEntry): bigint => (e.atUnix !== null ? BigInt(e.atUnix) : 0
 /** When the list is shown, for the "not confirmed" note (see the head of this file). */
 export interface ReconcileContext {
   nowUnix: bigint;
+  /** The indexer has no list of a wallet's direct fills (default: `listed` is null). */
+  noPayerList?: boolean;
 }
 
 /**
@@ -169,7 +223,7 @@ export function reconcileTakes(local: readonly TakeEntry[], listed: readonly Tak
     if (e.imported) return { ...e, note: 'unverified' };
     if (e.status !== 'accepted') return e;
     const old = ctx.nowUnix > 0n && e.atUnix !== null && ctx.nowUnix - atOf(e) > TAKE_SETTLE_SECONDS;
-    return old ? { ...e, note: 'unconfirmed' } : e;
+    return old ? { ...e, note: (ctx.noPayerList ?? listed === null) ? 'unconfirmed' : 'undecided' } : e;
   };
   const merged: TakeView[] = [...local.map(view), ...(listed ?? []).filter((e) => !have.has(e.txid))];
   return merged.sort((a, b) => (atOf(a) === atOf(b) ? 0 : atOf(a) > atOf(b) ? -1 : 1));
@@ -293,18 +347,26 @@ export function useWalletTakes(
     if (!key || source.current === null || (source.current as unknown[])[0] !== indexer || (source.current as unknown[])[1] !== payer) setRead(null);
     source.current = key;
     if (!indexer || !payer) return;
-    const ctl = new AbortController();
-    void payerFills(indexer, payer, ctl.signal).then((f) => {
-      if (ctl.signal.aborted) return;
+    let gone = false;
+    const known = new Set((store?.list() ?? []).filter((e) => e.status === 'confirmed').map((e) => e.txid));
+    void sharedPayerRead(indexer, payer, known).then((f) => {
+      if (gone) return;
       setRead(f);
       setReadsDone((n) => n + 1);
     });
-    return () => ctl.abort();
+    return () => {
+      gone = true;
+    };
   }, [indexer, payer, reload, version]);
   const ownKey = o.ownOrders ? [...o.ownOrders].sort().join(',') : '';
-  const listed = useMemo(() => (read ? indexerTakes(read.fills, o.ownOrders ?? new Set()) : null), [read, ownKey]);
+  const listed = useMemo(() => (read && !read.failed ? indexerTakes(read.fills, o.ownOrders ?? new Set()) : null), [read, ownKey]);
+  // an answer without the list: an indexer that does not serve it (a failed read is not that)
+  const noPayerList = readsDone > 0 && read === null;
   useEffect(() => {
-    if (store && listed && confirmTakes(store, local, new Set(listed.map((e) => e.txid)))) setVersion((n) => n + 1);
+    if (!store || !listed) return;
+    // the stored attempts it lists are confirmed, and the takes only it knows are kept
+    const confirmed = confirmTakes(store, local, new Set(listed.map((e) => e.txid)));
+    if (store.remember(listed) > 0 || confirmed) setVersion((n) => n + 1);
   }, [store, listed, local]);
   // the takes the payer list does not show: decided from their orders' events, once the list (or
   // its absence) is known
@@ -319,7 +381,7 @@ export function useWalletTakes(
     });
     return () => ctl.abort();
   }, [store, indexer, local, listedKey, readsDone]);
-  const takes = useMemo(() => reconcileTakes(local, listed, { nowUnix: BigInt(Math.floor(Date.now() / 1000)) }), [local, listed]);
+  const takes = useMemo(() => reconcileTakes(local, listed, { nowUnix: BigInt(Math.floor(Date.now() / 1000)), noPayerList }), [local, listed, noPayerList]);
   return { takes, olderCut: !!read?.more };
 }
 

@@ -124,6 +124,6 @@ export function TakeFillRow(props: TakeLineProps & { fiat: boolean }) {
 
 /** What is not proven about a take, as a few words after its transaction; null when nothing. */
 function takeNote(e: TakeView): JSX.Element | null {
-  const words = e.note === 'unconfirmed' ? t('orders.take.unconfirmed') : e.note === 'unverified' ? t('orders.take.unverified') : e.priceUnknown ? t('orders.take.priceUnknown') : null;
+  const words = e.note === 'unconfirmed' ? t('orders.take.unconfirmed') : e.note === 'undecided' ? t('orders.take.undecided') : e.note === 'unverified' ? t('orders.take.unverified') : e.priceUnknown ? t('orders.take.priceUnknown') : null;
   return words ? <span class="dt-muted" data-testid={`take-note-${e.txid}`}> · {words}</span> : null;
 }

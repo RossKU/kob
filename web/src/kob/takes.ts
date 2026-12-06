@@ -59,6 +59,8 @@ export interface TakeEntry {
    * and the price are unknown (`kas` and `scale` are '0').
    */
   priceUnknown?: boolean;
+  /** Known only from the indexer's list of the wallet's fills (confirmed, kept as a cache). */
+  fromIndexer?: boolean;
 }
 
 /** Longest reason text kept. */
@@ -83,7 +85,8 @@ export function isTakeEntry(x: unknown): x is TakeEntry {
     typeof o.status === 'string' && STATUSES.includes(o.status) && (o.reason === undefined || o.reason === null || o.reason === 'race' || o.reason === 'other') &&
     (o.reasonText === undefined || o.reasonText === null || typeof o.reasonText === 'string') &&
     (o.payer === undefined || o.payer === null || isHex(o.payer, 32) || isHex(o.payer, 33)) &&
-    (o.imported === undefined || typeof o.imported === 'boolean') && (o.priceUnknown === undefined || typeof o.priceUnknown === 'boolean')
+    (o.imported === undefined || typeof o.imported === 'boolean') && (o.priceUnknown === undefined || typeof o.priceUnknown === 'boolean') &&
+    (o.fromIndexer === undefined || typeof o.fromIndexer === 'boolean')
   );
 }
 
@@ -216,6 +219,18 @@ export class TakeStore {
     }
     if (add.length) this.save([...have, ...add].sort(newestFirst));
     return { added: add.length, skipped };
+  }
+  /**
+   * Keeps confirmed takes the indexer lists that the store does not have, marked `fromIndexer`:
+   * confirmed fills never change, so the views render them from the store. Returns how many were
+   * added.
+   */
+  remember(entries: readonly TakeEntry[]): number {
+    const have = this.list();
+    const ids = new Set(have.map((e) => e.txid));
+    const add = entries.filter((e) => e.status === 'confirmed' && isTakeEntry(e) && !ids.has(e.txid) && !!ids.add(e.txid)).map((e) => ({ ...e, fromIndexer: true, payer: this.maker.toLowerCase() }));
+    if (add.length) this.save([...have, ...add].sort(newestFirst));
+    return add.length;
   }
   /**
    * Moves the status of the attempt `txid` when `from` allows it. Returns true when something
