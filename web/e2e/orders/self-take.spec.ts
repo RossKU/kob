@@ -232,13 +232,23 @@ test.describe('direct fill from the book', () => {
     await clickPlaceOnly(page);
     // the second loss places the order on the book instead
     await confirmUntil(page, page.getByTestId('order-take-stepper').filter({ hasNot: page.locator('[data-state="waiting"], [data-state="current"]') }));
+    // The second try is planned again on a fresh book and clock, so it is the same transaction when the
+    // node's DAA did not move (one attempt) and another one when it did (two attempts). Either way no
+    // attempt filled, and every attempt is not filled with the race as its reason.
     const history = await ordersTab(page, 'history');
-    const lost = history.locator('[data-type=take][data-status=not-filled]');
-    await expect(lost).toHaveCount(1);
-    await expect(lost.locator('[data-testid^=take-reason-]')).toHaveText('Not filled: the order was taken first');
-    await expect(lost.getByText('Not filled', { exact: true })).toBeVisible();
-    await expect(lost.locator('[data-testid^=order-cancel-]')).toHaveCount(0);
-    await expect(history.getByTestId('orders-tab-history')).toContainText(/(d+)/);
+    const takes = history.locator('[data-type=take]');
+    const lost = takes.and(page.locator('[data-status=not-filled]'));
+    await expect(lost.first()).toBeVisible();
+    const n = await takes.count();
+    expect([1, 2]).toContain(n);
+    await expect(lost).toHaveCount(n);
+    for (let i = 0; i < n; i++) {
+      const row = lost.nth(i);
+      await expect(row.locator('[data-testid^=take-reason-]')).toHaveText('Not filled: the order was taken first');
+      await expect(row.getByText('Not filled', { exact: true })).toBeVisible();
+      await expect(row.locator('[data-testid^=order-cancel-]')).toHaveCount(0);
+    }
+    await expect(history.getByTestId('orders-tab-history')).toContainText(/\(\d+\)/);
     if (HISTORY_SHOTS) {
       mkdirSync(HISTORY_SHOTS, { recursive: true });
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
