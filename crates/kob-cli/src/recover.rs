@@ -34,9 +34,8 @@ use kob_protocol::Family;
 use serde_json::{json, Value};
 
 use crate::common::{
-    amount_is_the_only_mutable_field, amount_left_in, build_funded, kas, lookup, order_script,
-    outpoint_str, parse_amount, script_is_fixed, sign_validate_send, spk_bytes, utxo_of, with_amount_left, write_json, Funding,
-    OrderScript, Signer,
+    amount_is_the_only_mutable_field, amount_left_in, build_funded, kas, lookup, order_script, outpoint_str, parse_amount,
+    script_is_fixed, sign_validate_send, spk_bytes, utxo_of, with_amount_left, write_json, Funding, OrderScript, Signer,
 };
 use crate::inputs::{self, Entry, Rejected};
 use crate::token::{default_key, key_option, KeySource};

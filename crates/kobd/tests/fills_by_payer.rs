@@ -45,11 +45,8 @@ async fn a_wallets_take_is_paid_by_the_wallet_and_a_match_by_the_executor() {
     c.push(&[&take]).await;
 
     // 2. the wallet sells 2 whole tokens of its own into the bid: its token input is spent with its coin
-    let mut req = batch(
-        &c.w,
-        c.daa(),
-        vec![Leg::Bid { order: c.w.order(&create_b, 0, b.clone()), amount: 2 * WHOLE, t: None, delivery: None }],
-    );
+    let mut req =
+        batch(&c.w, c.daa(), vec![Leg::Bid { order: c.w.order(&create_b, 0, b.clone()), amount: 2 * WHOLE, t: None, delivery: None }]);
     req.taker_tokens = vec![c.w.token(TAKER, 2 * WHOLE)];
     let sale = c.w.sign(&Action::Batch(req));
     c.push(&[&sale]).await;

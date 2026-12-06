@@ -827,10 +827,13 @@ pub async fn fills(State(app): State<Arc<App>>, Query(q): Params) -> ApiResult {
         // A payer page is ordered by block, then event id: its cursor is `<block_seq>:<id>`.
         let before = match q.get("before") {
             None => None,
-            Some(s) => Some(reads::parse_payer_cursor(s).ok_or_else(|| ApiError::bad_request("before must be <block_seq>:<id> with payer"))?),
+            Some(s) => {
+                Some(reads::parse_payer_cursor(s).ok_or_else(|| ApiError::bad_request("before must be <block_seq>:<id> with payer"))?)
+            }
         };
         // The key holds the payer's whole script: one payer's page is never another's.
-        let key = format!("fills payer {} {token:?} {side:?} {before:?} {n} {:?} {:?}", hex::encode(&payer), ctx.node_daa, ctx.now_unix);
+        let key =
+            format!("fills payer {} {token:?} {side:?} {before:?} {n} {:?} {:?}", hex::encode(&payer), ctx.node_daa, ctx.now_unix);
         return cached(&app, key, move |c| reads::fills_by_payer(c, &ctx, &payer, token.as_ref(), side, before, n)).await;
     }
     let before = opt_i64(&q, "before")?;

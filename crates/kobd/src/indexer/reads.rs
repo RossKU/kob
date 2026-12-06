@@ -3774,7 +3774,8 @@ pub fn fills_by_payer(
     limit: usize,
 ) -> DbResult<Page<EventView>> {
     let empty = || Ok(Page { items: vec![], next_cursor: None });
-    let Some(script) = conn.prepare_cached("SELECT id FROM scripts WHERE spk = ?1")?.query_row([payer], |r| r.get::<_, i64>(0)).optional()?
+    let Some(script) =
+        conn.prepare_cached("SELECT id FROM scripts WHERE spk = ?1")?.query_row([payer], |r| r.get::<_, i64>(0)).optional()?
     else {
         return empty();
     };

@@ -99,6 +99,28 @@ async fn scenario(c: &mut Ctx, mid: impl FnOnce(&mut Ctx)) {
     c.push(&[&open]).await;
 }
 
+/// Calls `f` with the `payer` of every fill item in `v`, at any depth.
+fn fill_payers(v: &mut serde_json::Value, f: &mut dyn FnMut(&mut serde_json::Value)) {
+    match v {
+        serde_json::Value::Object(m) => {
+            if m.get("kind").and_then(|k| k.as_str()) == Some("fill") {
+                if let Some(p) = m.get_mut("payer") {
+                    f(p);
+                }
+            }
+            for x in m.values_mut() {
+                fill_payers(x, f);
+            }
+        }
+        serde_json::Value::Array(a) => {
+            for x in a {
+                fill_payers(x, f);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Every row of every table, ids joined back to their 32 bytes and states decoded, hashed per table. The same text reads a schema 8 store.
 fn table_digests(conn: &Connection) -> Vec<(String, u64, String)> {
     let gen = "kob_gstate(o.genesis_state, o_mk.h, o_tk.h, o_tp.h, o_qt.h)";
@@ -494,6 +516,35 @@ async fn migrate_rebuilds_a_schema_5_store_as_the_current_schema_and_no_read_cha
         reads_json(g.conn())
     };
     assert_eq!(migrated.len(), original.len());
+    // A store older than schema 10 recorded no payer and its record log has no payer sections: every fill the migration
+    // carries over answers `payer: null`, while the flows' own store names one. Every other field is compared as it is.
+    let (mut named, mut migrated_fills) = (0, 0);
+    let migrated: Vec<String> = migrated
+        .iter()
+        .map(|m| {
+            let mut v: serde_json::Value = serde_json::from_str(m).unwrap();
+            fill_payers(&mut v, &mut |p| {
+                migrated_fills += 1;
+                assert!(p.is_null(), "a migrated fill names a payer: {p}");
+            });
+            v.to_string()
+        })
+        .collect();
+    let original: Vec<String> = original
+        .iter()
+        .map(|o| {
+            let mut v: serde_json::Value = serde_json::from_str(o).unwrap();
+            fill_payers(&mut v, &mut |p| {
+                if !p.is_null() {
+                    named += 1;
+                    *p = serde_json::Value::Null;
+                }
+            });
+            v.to_string()
+        })
+        .collect();
+    assert!(named > 0, "the flows' store names the payer of its fills");
+    assert!(migrated_fills >= named);
     for (i, (m, o)) in migrated.iter().zip(&original).enumerate() {
         if m != o {
             let at = m.chars().zip(o.chars()).position(|(x, y)| x != y).unwrap_or(0);

@@ -714,7 +714,8 @@ async fn fills_by_payer() {
     for (key, blocks) in [(a, &[6i64, 8][..]), (b, &[9][..])] {
         let script = crate::indexer::activity::intern_script(&e.w, &crate::indexer::reads::payer_script(&key).unwrap()).unwrap();
         for block in blocks {
-            e.w.execute("UPDATE order_events SET executor_id = ?1 WHERE kind = 'fill' AND block_seq = ?2", params![script, block]).unwrap();
+            e.w.execute("UPDATE order_events SET executor_id = ?1 WHERE kind = 'fill' AND block_seq = ?2", params![script, block])
+                .unwrap();
         }
     }
     let app = router(e.state.clone());

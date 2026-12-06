@@ -801,18 +801,17 @@ fn a_payer_read_lists_the_fills_that_key_funded() {
     .unwrap();
     mine.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
     for (token, side) in [(None, None), (Some(1u8), None), (None, Some(2i64)), (Some(2), Some(1))] {
-        let want: Vec<i64> = mine
-            .iter()
-            .filter(|m| token.is_none_or(|t| m.2 == t) && side.is_none_or(|s| m.3 == s))
-            .map(|m| m.1)
-            .collect();
+        let want: Vec<i64> =
+            mine.iter().filter(|m| token.is_none_or(|t| m.2 == t) && side.is_none_or(|s| m.3 == s)).map(|m| m.1).collect();
         for limit in [1, 7, 500] {
             let (got, _) = payer_pages(&conn, 0xa1, token, side, limit);
             assert_eq!(got.iter().map(|e| e.id).collect::<Vec<_>>(), want, "token {token:?} side {side:?} limit {limit}");
             assert!(got.iter().all(|e| e.kind == "fill" && e.payer.as_deref() == Some(&hex::encode(&[0xa1; 32])[..])));
         }
     }
-    let none = |key: &[u8], token: Option<&Hash32>| fills_by_payer(&conn, &ctx(), &payer_script(key).unwrap(), token, None, None, 50).unwrap();
+    let none = |key: &[u8], token: Option<&Hash32>| {
+        fills_by_payer(&conn, &ctx(), &payer_script(key).unwrap(), token, None, None, 50).unwrap()
+    };
     let p = none(&[0xc3; 32], None);
     assert!(p.items.is_empty() && p.next_cursor.is_none(), "a key the store never recorded");
     let p = none(&[0xa1; 32], Some(&Hash32([9; 32])));
