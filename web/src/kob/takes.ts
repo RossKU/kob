@@ -293,13 +293,6 @@ export class TakeStore {
     if (add.length) this.save([...have, ...add].sort(newestFirst));
     return add.length;
   }
-  /** Removes entries by txid (the indexer's cache a full read no longer shows). Returns how many. */
-  drop(txids: ReadonlySet<string>): number {
-    const have = this.list();
-    const kept = have.filter((e) => !txids.has(e.txid));
-    if (kept.length !== have.length) this.save(kept);
-    return have.length - kept.length;
-  }
   /**
    * Moves the status of the attempt `txid` when `from` allows it. Returns true when something
    * changed.

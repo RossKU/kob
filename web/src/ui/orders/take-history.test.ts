@@ -10,7 +10,7 @@ import { MAKER, placeGolden } from '../../testing/chain-fixtures';
 import { DEFAULT_PREFS, fillRows, filterRows, isMineRow, type ActivityRow } from '../activity/activity-model';
 import { filterItems, itemMemberIds, tabCounts, withTakeItems, type ListItem } from './list-model';
 import { applyImport, backupFileText, parseImport } from './recover';
-import { PAYER_PAGE, PAYER_PAGES, PAYER_READ_EVERY_MS, listKnown, reconcileFullRead, refreshPayerReads, sharedPayerRead, DECIDE_EVENT_PAGES, DECIDE_EVERY_MS, DECIDE_ORDERS, DECIDE_TAKES, TAKE_SETTLE_SECONDS, confirmTakes, decideTake, decideTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
+import { PAYER_PAGE, PAYER_PAGES, PAYER_READ_EVERY_MS, listKnown, refreshPayerReads, storeFinal, storedResume, sharedPayerRead, DECIDE_EVENT_PAGES, DECIDE_EVERY_MS, DECIDE_ORDERS, DECIDE_TAKES, TAKE_SETTLE_SECONDS, confirmTakes, decideTake, decideTakes, indexerTakes, payerFills, reconcileTakes, takeKas, takePrice, takeReasonText, takeRowStatus, takesOfMarket } from './take-history';
 import type { EventView } from '../../data/indexer-types';
 
 const kob = loadKobNode();
@@ -145,7 +145,7 @@ describe('the wallet\'s takes from the indexer and the store', () => {
   it('decided from its orders\' events: its txid there is Filled; another spend after it, read 10 min on, is the lost race; else Pending', async () => {
     const ORDER = 'cd'.repeat(32);
     const at = 1_790_000_000;
-    const take = entry(1, { daa: '5000', atUnix: String(at), orders: [ORDER, '0a'.repeat(32), '0b'.repeat(32), '0c'.repeat(32)] });
+    const take = entry(1, { daa: '5000', atUnix: String(at), orders: [ORDER, '0a'.repeat(32), '0b'.repeat(32), '0c'.repeat(32)], spent: { [ORDER]: `${'aa'.repeat(32)}:0` } });
     const ev = (txid: string, daa: number, kind = 'fill') => ({ ...fill(1, txid), kind, daa, covenant_id: ORDER });
     const events = (items: EventView[], asked: string[] = []) => ({
       asked,
@@ -156,7 +156,7 @@ describe('the wallet\'s takes from the indexer and the store', () => {
     });
     const later = (at + 601) * 1000;
     expect(await decideTake(events([ev('aa'.repeat(32), 4000, 'create'), ev(take.txid, 5002)]), take, later)).toBe('filled');
-    // another transaction spent the order at or after the take's DAA
+    // another transaction spent the outpoint the take spent
     const lostIx = events([ev('aa'.repeat(32), 4000, 'create'), ev('bb'.repeat(32), 5001)]);
     expect(await decideTake(lostIx, take, later)).toBe('lost');
     // only the first DECIDE_ORDERS orders are read, each to its last page within the bound
@@ -172,7 +172,8 @@ describe('the wallet\'s takes from the indexer and the store', () => {
   it('decideTakes writes what is proven, at most DECIDE_TAKES per load and each take once per minute', async () => {
     const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
     const at = 1_790_000_000;
-    const takes = Array.from({ length: DECIDE_TAKES + 2 }, (_, i) => entry(i + 1, { daa: '5000', atUnix: String(at + 10 - i), orders: [(i + 1).toString(16).padStart(64, '0')] }));
+    const made = 'a1'.repeat(32);
+    const takes = Array.from({ length: DECIDE_TAKES + 2 }, (_, i) => entry(i + 1, { daa: '5000', atUnix: String(at + 10 - i), orders: [(i + 1).toString(16).padStart(64, '0')], spent: { [(i + 1).toString(16).padStart(64, '0')]: `${made}:0` } }));
     for (const e of takes) store.put(e);
     const asked: string[] = [];
     const ix = {
@@ -180,7 +181,7 @@ describe('the wallet\'s takes from the indexer and the store', () => {
         asked.push(id);
         const n = parseInt(id.slice(-2), 16);
         // take 1 filled, take 2 lost, the rest nothing
-        const items = n === 1 ? [{ ...fill(1, takes[0]!.txid), covenant_id: id }] : n === 2 ? [{ ...fill(2, 'bb'.repeat(32)), covenant_id: id, daa: 6000 }] : [];
+        const items = n === 1 ? [{ ...fill(1, takes[0]!.txid), covenant_id: id }] : n === 2 ? [{ ...fill(3, made), kind: 'create', covenant_id: id, daa: 4000 }, { ...fill(2, 'bb'.repeat(32)), covenant_id: id, daa: 6000 }] : [];
         return { items, next_cursor: null };
       },
     };
@@ -417,27 +418,44 @@ describe('what an indexer says counts for that indexer', () => {
     expect(json.takes.map((e: TakeEntry) => e.txid)).toEqual([entry(1).txid]);
   });
 
-  it('a full read drops the cache it covers and no longer shows, and turns the attempts it confirmed back to Pending; what it does not cover stays', () => {
+  it('a Refresh of a lean indexer (it no longer lists old fills) changes nothing stored', () => {
     const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
-    const covered = { ...entry(1, { status: 'confirmed', daa: '9000' }), fromIndexer: true, source: IX, confirmedBy: IX, viaList: true };
-    const older = { ...entry(2, { status: 'confirmed', daa: '100' }), fromIndexer: true, source: IX, confirmedBy: IX, viaList: true };
-    const otherCache = { ...entry(3, { status: 'confirmed', daa: '9000' }), fromIndexer: true, source: 'http://other.test' };
-    const mineCovered = entry(4, { status: 'confirmed', daa: '9000', confirmedBy: IX, viaList: true });
-    const still = entry(5, { status: 'confirmed', daa: '9000', confirmedBy: IX, viaList: true });
-    for (const e of [covered, older, otherCache, mineCovered, still]) store.put(e);
-    const read = { fills: [fill(1, still.txid, { daa: 5000 })], more: true, full: true, ended: false, oldestDaa: 5000, cursor: 'x' };
-    expect(reconcileFullRead(store, IX, read, new Set([still.txid]))).toBe(true);
-    const by = new Map(store.list().map((e) => [e.txid, e]));
-    expect(by.has(covered.txid)).toBe(false);
-    expect(by.has(older.txid)).toBe(true);
-    expect(by.has(otherCache.txid)).toBe(true);
-    expect(by.get(mineCovered.txid)).toMatchObject({ status: 'accepted', confirmedBy: null });
-    expect(by.get(still.txid)!.status).toBe('confirmed');
-    // a read that reached the end covers all
-    expect(reconcileFullRead(store, IX, { ...read, ended: true, oldestDaa: 9999 }, new Set([still.txid]))).toBe(true);
-    expect(store.list().some((e) => e.txid === older.txid)).toBe(false);
-    // an incremental read never removes
-    expect(reconcileFullRead(store, IX, { fills: [], more: false }, new Set())).toBe(false);
+    const cache = { ...entry(1, { status: 'confirmed', daa: '9000' }), fromIndexer: true, source: IX, confirmedBy: IX, viaList: true };
+    const mine = entry(2, { status: 'confirmed', daa: '9000', confirmedBy: IX, viaList: true });
+    for (const e of [cache, mine]) store.put(e);
+    const before = JSON.stringify(store.list());
+    expect(storeFinal(store, [], IX)).toBe(false);
+    expect(JSON.stringify(store.list())).toBe(before);
+    const shown = reconcileTakes(store.list(), [], { nowUnix: NOW, origin: IX });
+    expect(shown.map((e) => takeRowStatus(e))).toEqual(['filled', 'filled']);
+  });
+
+  it('a take not past the reorg bound is Filled from the read but not stored; a reorg makes it leave the next read', () => {
+    const store = new TakeStore(new MapStorage(), NET, MAKER.pk);
+    const own = entry(1, { atUnix: String(NOW - 60n) });
+    store.put(own);
+    const listed = indexerTakes([fill(1, own.txid, { settled: false }), fill(2, 'ee'.repeat(32), { settled: false })], new Set());
+    expect(listed.every((e) => e.unsettled)).toBe(true);
+    expect(storeFinal(store, listed, IX)).toBe(false);
+    expect(store.list()).toEqual([own]);
+    const now = reconcileTakes(store.list(), listed, { nowUnix: NOW, origin: IX });
+    expect(now).toHaveLength(2);
+    expect(now.every((e) => takeRowStatus(e) === 'filled')).toBe(true);
+    // reorged away: the next read lists neither
+    const after = reconcileTakes(store.list(), [], { nowUnix: NOW, origin: IX });
+    expect(after.map((e) => [e.txid, takeRowStatus(e)])).toEqual([[own.txid, 'pending']]);
+    // settled: stored
+    expect(storeFinal(store, indexerTakes([fill(1, own.txid), fill(2, 'ee'.repeat(32))], new Set()), IX)).toBe(true);
+    expect(new Map(store.list().map((e) => [e.txid, e.status]))).toEqual(new Map([[own.txid, 'confirmed'], ['ee'.repeat(32), 'confirmed']]));
+  });
+
+  it('a lost race decided through an indexer\'s events shows Not filled with that indexer only', () => {
+    const lost = entry(1, { status: 'failed', reason: 'race', confirmedBy: IX });
+    expect(takeRowStatus(reconcileTakes([lost], [], { nowUnix: NOW, origin: IX })[0]!)).toBe('not-filled');
+    const elsewhere = reconcileTakes([lost], [], { nowUnix: NOW, origin: 'http://other.test' })[0]!;
+    expect([takeRowStatus(elsewhere), elsewhere.note]).toEqual(['pending', 'unverified']);
+    // refused by the node at submit: the node's word, whatever the indexer
+    expect(takeRowStatus(reconcileTakes([entry(2, { status: 'failed', reason: 'race' })], [], { nowUnix: NOW, origin: 'http://other.test' })[0]!)).toBe('not-filled');
   });
 });
 
@@ -469,7 +487,7 @@ describe('the incremental read stops only at what this indexer\'s list delivered
     const full = fillsIndexer(Array.from({ length: 9 }, (_, i) => page(i, `c${i}`)));
     const f = await payerFills(full as never, ME);
     expect(full.asked).toHaveLength(PAYER_PAGES);
-    expect(f).toMatchObject({ full: true, ended: false, more: true, cursor: `c${PAYER_PAGES - 1}` });
+    expect(f).toMatchObject({ full: true, more: true, cursor: `c${PAYER_PAGES - 1}` });
   });
 
   it('the shared read keeps the cursor of a cut read and goes on from it at the next read; a Refresh reads in full', async () => {
@@ -511,8 +529,36 @@ describe('a lost race needs evidence', () => {
     expect(await decideTake(spentBy, { ...take, daa: null }, later)).toBe('open');
     expect(await decideTake(spentBy, take, later, undefined, false)).toBe('open');
     expect(await decideTake(spentBy, take, (at + 60) * 1000)).toBe('open');
-    // a take stored without its outpoints: another spend at or after its DAA
+    // a take stored without its outpoints (an earlier build) is never decided lost
     const { spent: _spent, ...noSpent } = take;
-    expect(await decideTake(spentBy, noSpent, later)).toBe('lost');
+    expect(await decideTake(spentBy, noSpent, later)).toBe('open');
+    // its own event not past the reorg bound yet: nothing to store
+    expect(await decideTake(events([ev(made, 4000, 'create'), { ...ev(take.txid, 5001), settled: false }]), take, later)).toBe('open');
+  });
+});
+
+describe('a cut history goes on after a reload', () => {
+  it('its cursor is kept per indexer and wallet in browser storage, and a new page goes on from it', async () => {
+    const storage = new MapStorage();
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    try {
+      const page = (i: number, cursor: string | null) => ({ items: [fill(300 - i, (i + 1).toString(16).padStart(64, 'd'))], next_cursor: cursor });
+      const pages = [...Array.from({ length: PAYER_PAGES }, (_, i) => page(i, `d${i}`))];
+      const first = Object.assign(fillsIndexer(pages), { origin: IX });
+      const known = new Set(['ff'.repeat(32)]);
+      await sharedPayerRead(first as never, ME, known, 1);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(storedResume(first, ME, storage as never)).toBe(`d${PAYER_PAGES - 1}`);
+      // a reload: another client object of the same indexer, nothing in memory
+      const second = Object.assign(fillsIndexer([page(0, 'x'), page(5, null)]), { origin: IX });
+      const known2 = new Set([(1).toString(16).padStart(64, 'd')]);
+      const r = await sharedPayerRead(second as never, ME, known2, 2);
+      expect(second.asked.map((q) => q.before ?? '-')).toEqual(['-', `d${PAYER_PAGES - 1}`]);
+      expect(r).toMatchObject({ more: false });
+      await new Promise((r2) => setTimeout(r2, 0));
+      expect(storedResume(second, ME, storage as never)).toBeNull();
+    } finally {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });
