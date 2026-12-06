@@ -208,10 +208,18 @@ test.describe('direct fill from the book', () => {
     expect(await tokensOf(mock)).toBe(before + 2n * TOKEN);
     expect(await activeOf(mock)).toEqual([]);
     expect((await wallet!.calls()).length).toBe(2);
-    // the retry sent the same transaction (the book had not changed), which filled: one attempt in Order history
+    // The retry is planned again on a fresh book and clock. Its lock time follows the node's DAA, so
+    // it is the same transaction when the DAA did not move (one attempt, which filled) and another
+    // one when it did (two attempts: the first not filled, the race lost, the second filled).
+    // Either way exactly one attempt filled, and any other is not filled with the race as its reason.
     const history = await ordersTab(page, 'history');
-    await expect(history.locator('[data-type=take]')).toHaveCount(1);
-    await expect(history.locator('[data-type=take]')).toHaveAttribute('data-status', /^(filled|pending)$/);
+    const takes = history.locator('[data-type=take]');
+    await expect(takes.and(page.locator('[data-status=filled], [data-status=pending]'))).toHaveCount(1);
+    const n = await takes.count();
+    expect([1, 2]).toContain(n);
+    const lost = takes.and(page.locator('[data-status=not-filled]'));
+    await expect(lost).toHaveCount(n - 1);
+    if (n === 2) await expect(lost.locator('[data-testid^=take-reason-]')).toHaveText('Not filled: the order was taken first');
   });
 
   test('a take that loses the race twice: Order history keeps the attempt as not filled, with why; Trade history has none', async ({ appPage: page, mock }) => {

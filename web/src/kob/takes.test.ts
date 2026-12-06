@@ -29,12 +29,11 @@ function resting(side: 'sell' | 'buy', price: bigint, amount: bigint) {
 }
 
 /** A buy of 4 tokens taken from two resting asks of OTHER_PK. */
-function aTake(): OrderPlan {
-  const a1 = resting('sell', 250_000_000n, 2n * TOK);
-  const a2 = resting('sell', 251_000_000n, 3n * TOK);
+function aTake(clock = CLOCK, asks: [ReturnType<typeof resting>, ReturnType<typeof resting>] = [resting('sell', 250_000_000n, 2n * TOK), resting('sell', 251_000_000n, 3n * TOK)]): OrderPlan {
+  const [a1, a2] = asks;
   const level = (r: ReturnType<typeof resting>) => ({ price: r.row.price, amount: r.row.amount, orders: 1 });
   const book: BookView = { asks: [a1, a2].map(level), bids: [], askOrders: [a1.row, a2.row], bidOrders: [] };
-  const env = { ...makeEnv({ book, tokenAmounts: [100n * TOK] }), bookOrders: new Map([a1, a2].map((r) => [r.row.covenantId.toLowerCase(), r.utxo])) };
+  const env = { ...makeEnv({ book, tokenAmounts: [100n * TOK], clock }), bookOrders: new Map([a1, a2].map((r) => [r.row.covenantId.toLowerCase(), r.utxo])) };
   const p = planOrder(env, { type: 'limit', side: 'buy', amount: 4n * TOK, price: 255_000_000n, crossing: 'take' });
   expect(errors(p)).toEqual([]);
   expect(p.take).toBeTruthy();
@@ -161,5 +160,33 @@ describe('where an attempt is recorded', () => {
     expect(takes.list()[0]).toMatchObject({ status: 'failed', reason: 'other', reasonText: 'The fee is below the node\'s minimum.' });
     recordTakeFailure(K, takes, aLimit().built!, MAKER_PK, 'orphan', 'x');
     expect(takes.list()).toHaveLength(1);
+  });
+});
+
+describe('a take retried after a lost race', () => {
+  const services = { kob: K, config: { network: NET }, tracker: { trackFromBuilt: () => [] } } as never;
+  const clock = { daa: CLOCK.daa, unixSeconds: 1_790_000_123n, rateMilli: 10_000 };
+  const race = 'An input of this transaction is already being spent by another transaction.';
+
+  it('the same transaction sent again: one attempt, the refused one replaced by the accepted one', async () => {
+    const first = aTake();
+    const again = first;
+    const takes = new TakeStore(new MapStorage(), NET, MAKER_PK);
+    recordTakeFailure(K, takes, first.built!, MAKER_PK, 'orphan', race, 1_790_000_100n);
+    await commitAccepted({ services, records: new MemoryRecordStore(), built: again.built!, maker: MAKER_PK, txid: again.built!.tx.id, clock, takes });
+    expect(takes.list().map((e) => e.status)).toEqual(['accepted']);
+  });
+
+  it('planned again at a later DAA it is another transaction: two attempts, the first not filled (the race), the second filled', async () => {
+    const asks: [ReturnType<typeof resting>, ReturnType<typeof resting>] = [resting('sell', 250_000_000n, 2n * TOK), resting('sell', 251_000_000n, 3n * TOK)];
+    const first = aTake(CLOCK, asks);
+    const again = aTake({ ...CLOCK, daa: CLOCK.daa + 1n }, asks);
+    // its lock time follows the node's DAA, so a later DAA makes another transaction
+    expect(again.built!.tx.lockTime).not.toBe(first.built!.tx.lockTime);
+    expect(again.built!.tx.id).not.toBe(first.built!.tx.id);
+    const takes = new TakeStore(new MapStorage(), NET, MAKER_PK);
+    recordTakeFailure(K, takes, first.built!, MAKER_PK, 'orphan', race, 1_790_000_100n);
+    await commitAccepted({ services, records: new MemoryRecordStore(), built: again.built!, maker: MAKER_PK, txid: again.built!.tx.id, clock, takes });
+    expect(takes.list().map((e) => [e.txid, e.status, e.reason ?? null])).toEqual([[again.built!.tx.id, 'accepted', null], [first.built!.tx.id, 'failed', 'race']]);
   });
 });
