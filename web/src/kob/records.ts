@@ -502,7 +502,9 @@ export function exportBackup(records: PlacementRecord[], txs: Record<Hex, TxJson
   const rs = records.filter((r) => r.network === network);
   const kept: Record<Hex, TxJson> = {};
   for (const r of rs) if (r.txid && txs[r.txid]) kept[r.txid] = txs[r.txid];
-  return { format: 'kob-backup', version: 1, network, exportedAt: new Date(now).toISOString(), records: rs, txs: kept, ...(takes.length ? { takes: [...takes] } : {}) };
+  // the indexer's cache is not user data: it is read again from the indexer
+  const own = takes.filter((e) => !e.fromIndexer);
+  return { format: 'kob-backup', version: 1, network, exportedAt: new Date(now).toISOString(), records: rs, txs: kept, ...(own.length ? { takes: own } : {}) };
 }
 
 /**

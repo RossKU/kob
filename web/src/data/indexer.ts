@@ -298,6 +298,8 @@ export interface IndexerApi {
    * needs a few seconds.
    */
   order(id: Hex, o?: RequestOptions): Promise<OrderView | null>;
+  /** The base URL it reads (absent from a test double or a source that has none). */
+  readonly origin?: string;
   orders(q?: OrdersQuery, o?: RequestOptions): Promise<Page<OrderView>>;
   /**
    * Follows `next_cursor` until exhausted or `maxPages` (default 20). A page may be short or empty
@@ -498,6 +500,11 @@ export class HttpIndexer implements IndexerApi {
   private readonly random: () => number;
   private readonly limit: InFlightLimit;
   private tokenUtxosUnsupportedUntil = 0;
+
+  /** The base URL it reads, without trailing slashes (what the take store names an indexer by). */
+  get origin(): string {
+    return this.base;
+  }
 
   constructor(o: HttpIndexerOptions) {
     this.base = o.baseUrl.trim().replace(/\/+$/, '');

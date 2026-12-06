@@ -69,6 +69,8 @@ import { amendKind, describeEntries, entryState, countByStatus, isOwnFill, ownOr
 import { buildListItems, cancellableIds, filterItems, itemMemberIds, tabCounts, withTakeItems } from './list-model';
 import { ORDER_SORT_KEYS, orderColumns, orderSortValue, orderEnded, orderTotalKas, placedUnix, type OrderSortKey } from './orders-sort';
 import { takeFilled } from '../../kob/takes';
+import { useSystemStatus } from '../shell/StatusProvider';
+import { indexerOrigin } from '../../kob/takes';
 import { refreshPayerReads, takeKas, takePrice, takeRowStatus, takesOfMarket, useWalletTakes } from './take-history';
 import { TakeHistoryRow, takeMarketText } from './TakeRows';
 import { forgetVerdicts, loadOrderEvents, loadOrders, searchAgain, type OrdersData } from './orders-data';
@@ -296,9 +298,14 @@ export function OrdersView(props: { tab?: PortfolioTab; recover?: boolean; embed
   // The indexer's fills paid by this key are read once the wallet's own orders are known, so a
   // fill of its own order is never taken for a direct fill.
   const ownOrders = useMemo(() => ownOrderIds(d?.entries ?? [], d?.records ?? []), [d]);
+  // A take reads as lost only while the indexer is caught up: the strict health bound, no gap, no alarm.
+  const indexerHealth = useSystemStatus().indexer;
+  const caughtUp = !!indexerHealth.health && indexerHealth.health.state === 'following' && indexerHealth.assessment.healthy !== false && indexerHealth.assessment.level === 'ok' && !indexerHealth.health.stale && !(indexerHealth.health.alarms?.length);
   const { takes, olderCut: takesCut } = useWalletTakes(wallet.takes, services.indexer && !d?.indexerError ? services.indexer : null, data.data, {
     payer: d ? (pubkey ?? null) : null,
     ownOrders,
+    origin: indexerOrigin(services.indexer?.origin),
+    caughtUp,
   });
   const marketTakes = useMemo(() => takesOfMarket(takes, embed && onlyHere ? { base: embed.base, quote: embed.quote ?? null } : null), [takes, embed?.base, embed?.quote, onlyHere]);
   const filledTakes = useMemo(() => marketTakes.filter(takeFilled), [marketTakes]);

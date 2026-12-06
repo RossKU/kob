@@ -38,7 +38,7 @@ import { useActivity } from './use-activity';
 import '../market/market.css';
 import './activity.css';
 import { logoGate } from '../../data/logo-gate';
-import { takeFilled } from '../../kob/takes';
+import { indexerOrigin, takeFilled } from '../../kob/takes';
 import { useWalletTakes } from '../orders/take-history';
 
 const addressCache = new Map<string, string | null>();
@@ -186,7 +186,7 @@ function ActivityLogView(props: ActivityLogProps) {
     }
   };
   // The wallet's own direct fills from the book: their rows name other makers' orders only.
-  const { takes } = useWalletTakes(wallet.takes, null);
+  const { takes } = useWalletTakes(wallet.takes, null, null, { origin: indexerOrigin(services.indexer?.origin) });
   const ownTxids = useMemo(() => new Set(takes.filter(takeFilled).map((e) => e.txid)), [takes]);
   const all = filterRows(data.rows, { prefs, market: props.market, mine: me, makersOf: (r) => rowMakers(r, data), ownTxids });
 

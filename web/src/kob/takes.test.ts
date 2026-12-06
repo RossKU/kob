@@ -8,7 +8,7 @@ import type { BookOrderUtxo, BookView, OrderPlan, PlanEnv } from './plan-types';
 import { errors } from './plan-types';
 import { planOrder } from './plan';
 import { MemoryRecordStore } from './records';
-import { TAKES_CAP, TakeStore, capTakes, isTakeEntry, takeAttemptOf, type TakeEntry, type TakeStorage } from './takes';
+import { TAKES_CACHE_CAP, TAKES_CAP, TakeStore, capTakes, isTakeEntry, takeAttemptOf, type TakeEntry, type TakeStorage } from './takes';
 import { CLOCK, KAS, MAKER_PK, OTHER_PK, TOK, keyUtxo, kob, makeEnv, market3x3, tokenUtxo } from '../testing/fixtures';
 import { snapshotOfRecovered } from '../testing/chain-fixtures';
 
@@ -68,6 +68,9 @@ describe('what a take transaction trades', () => {
     const a = takeAttemptOf(K, p.built!, MAKER_PK)!;
     expect(a).toMatchObject({ txid: p.built!.tx.id, token: M.covenantId, side: 'buy', amount: (4n * TOK).toString(), kas: p.take!.kas.toString(), scale: p.take!.scale.toString() });
     expect(a.orders).toHaveLength(2);
+    // the outpoint each order had when the take was built
+    expect(Object.keys(a.spent!).sort()).toEqual([...a.orders].sort());
+    expect(Object.values(a.spent!).every((o) => /^[0-9a-f]{64}:\d+$/.test(o))).toBe(true);
     expect(BigInt(a.fee)).toBeGreaterThan(0n);
   });
 
@@ -92,23 +95,30 @@ describe('the take store', () => {
     expect(s.setStatus(entry(2).txid, 'dropped', ['accepted'])).toBe(false);
   });
 
-  it('is capped at TAKES_CAP: old failed attempts go first, then the oldest', () => {
-    const now = 1_790_000_000n + 100n * 86_400n;
-    const many = Array.from({ length: TAKES_CAP + 2 }, (_, i) => entry(TAKES_CAP + 2 - i)); // newest first
-    // the two newest are failed but recent; two old ones are failed and older than 30 days
-    many[0] = { ...many[0]!, status: 'failed' };
+  it("caps the wallet's attempts at TAKES_CAP (failed first, then the oldest confirmed) and the indexer's cache at TAKES_CACHE_CAP; a cut says so", () => {
+    const many = Array.from({ length: TAKES_CAP + 3 }, (_, i) => entry(TAKES_CAP + 3 - i)); // newest first
+    many[0] = { ...many[0]!, status: 'failed' }; // newest, failed: goes first whatever its age
     many[100] = { ...many[100]!, status: 'failed' };
-    many[200] = { ...many[200]!, status: 'dropped' };
-    const kept = capTakes(many, now);
-    expect(kept).toHaveLength(TAKES_CAP);
-    expect(kept.some((e) => e.txid === many[100]!.txid || e.txid === many[200]!.txid)).toBe(false);
-    expect(kept[0]!.txid).toBe(many[0]!.txid);
-    // without old failed ones the oldest go
-    const accepted = Array.from({ length: TAKES_CAP + 1 }, (_, i) => entry(TAKES_CAP + 1 - i));
-    expect(capTakes(accepted, now).at(-1)!.txid).toBe(accepted[TAKES_CAP - 1]!.txid);
-    const s = new TakeStore(new MapStorage(), NET, MAKER_PK, () => now);
-    for (const e of [...accepted].reverse()) s.put(e);
+    many[300] = { ...many[300]!, status: 'confirmed' };
+    many[TAKES_CAP + 2] = { ...many[TAKES_CAP + 2]!, status: 'confirmed' }; // the oldest, confirmed
+    const a = capTakes(many);
+    expect(a.list).toHaveLength(TAKES_CAP);
+    const gone = many.filter((e) => !a.list.includes(e)).map((e) => e.txid);
+    expect(gone.sort()).toEqual([many[0]!.txid, many[100]!.txid, many[TAKES_CAP + 2]!.txid].sort());
+    expect(a.cut).toBe(true);
+    // only failed ones dropped: no confirmed history cut
+    const b = capTakes(many.slice(0, TAKES_CAP + 2));
+    expect(b.cut).toBe(false);
+    // the cache has its own cap, oldest first, and a cut of it says so
+    const cache = Array.from({ length: TAKES_CACHE_CAP + 1 }, (_, i) => ({ ...entry(5000 - i, { status: 'confirmed' }), fromIndexer: true, source: 'http://ix' }));
+    const c = capTakes([...many.slice(0, 10), ...cache]);
+    expect(c.list.filter((e) => e.fromIndexer)).toHaveLength(TAKES_CACHE_CAP);
+    expect(c.list.some((e) => e.txid === cache.at(-1)!.txid)).toBe(false);
+    expect(c.cut).toBe(true);
+    const s = new TakeStore(new MapStorage(), NET, MAKER_PK);
+    for (const e of [...many].reverse()) s.put(e);
     expect(s.list()).toHaveLength(TAKES_CAP);
+    expect(s.historyCut()).toBe(true);
   });
 
   it('corrupt or blocked storage: malformed entries are dropped, and the store works from memory', () => {
