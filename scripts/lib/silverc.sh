@@ -33,7 +33,14 @@ fetch_upstream_silverc() {
     exit 1
   fi
   case "$asset" in
-    *.zip) unzip -oq "$dir/$asset" -d "$dir/bin"; exe="$dir/bin/silverc.exe"
+    *.zip) if command -v unzip >/dev/null 2>&1; then unzip -oq "$dir/$asset" -d "$dir/bin"
+           else
+             # Windows images without unzip: PowerShell's Expand-Archive.
+             mkdir -p "$dir/bin"
+             powershell.exe -NoProfile -NonInteractive -Command \
+               "Expand-Archive -Force -LiteralPath '$(cygpath -w "$dir/$asset")' -DestinationPath '$(cygpath -w "$dir/bin")'"
+           fi
+           exe="$dir/bin/silverc.exe"
            got=$(sha256 "$exe"); [ "$got" = "$(lock_get silverc-windows-x86_64.exe)" ] \
              || { echo "sha256 mismatch for silverc.exe: $got" >&2; exit 1; } ;;
     *) mkdir -p "$dir/bin"; tar -xzf "$dir/$asset" -C "$dir/bin"; exe=$(find "$dir/bin" -type f -name silverc | head -n1) ;;
