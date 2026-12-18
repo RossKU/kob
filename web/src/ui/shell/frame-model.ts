@@ -54,3 +54,9 @@ export function footerLinks(context: FrameContext, indexerUrl: string | null | u
  * is not on the landing page, which has none.
  */
 export const showsChartNotice = (context: FrameContext): boolean => context === 'app';
+
+/**
+ * The footer's links on a landing-only host (config `landingOnly`): every in-app link (`#/...`) is
+ * left out, since every route there is the landing page.
+ */
+export const withoutAppLinks = (links: readonly FooterLink[]): FooterLink[] => links.filter((l) => !l.href.startsWith('#'));

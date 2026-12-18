@@ -91,6 +91,7 @@ Step by step (repository owner):
 | `KOB_PAGES_TOKEN_NAMES_URL` | no | the source of token names and icons: the base of a kascov.io-shaped data set, `https://...` (default `https://kascov.io/data`); `off` = none (see "Token names and icons" below) |
 | `KOB_PAGES_NETWORKS` | no | the servers of the site's other network, as JSON: `config.json` `networks` (section 4d). Only `testnet-10` on a mainnet site; unset = none |
 | `KOB_PAGES_HOST_NETWORKS` | no | the default network of each host name, as JSON: `config.json` `hostNetworks` (section 4d); unset = the site's network on every host |
+| `KOB_PAGES_LANDING_ONLY_HOSTS` | no | the host names that show only the landing page, with the app closed there, comma- or space-separated (e.g. `kob.kaspa.ag`): `config.json` `landingOnlyHosts` (section 4d); unset = the app on every host. The public site only: the internal mainnet app never gets it |
 | `KOB_PAGES_NETWORK_SWITCH` | no | `1` / `true` = the header network switch (section 6); unset or `0` = the site is pinned (`"lockNetwork": true`); any other value fails the run. The internal mainnet app is always pinned |
 | `KOB_PAGES_INCIDENT_MESSAGE` | no | an incident notice: every page of the app shows it as one warning banner at the top (`config.json` `incident`, see "The incident banner" below). Plain text, at most 280 characters; unset = no banner. Every site of the run gets it |
 | `KOB_PAGES_INCIDENT_SINCE`, `KOB_PAGES_INCIDENT_URL` | no | with the message only: when the incident began (an ISO date, e.g. `2026-11-23T10:00Z`) and an `https://` link to more (a status page); a wrong value fails the run |
@@ -379,7 +380,7 @@ reviewers set (section 4a), the approval is asked once job `build` has finished 
 
 **Today** `https://kob.kaspa.ag` and `https://kob-tn10.kaspa.ag` serve the same Cloudflare Pages project (`kob-web`, `KOB_PAGES_PROJECT`): the same deployment and the same files, the testnet-10 app. Its `config.json` names `testnet-10`, the testnet-10 indexer (`https://kob-api-tn10.kaspa.ag`) and `"lockNetwork": true`, so both hosts open on testnet-10 with no network switch. `kob-tn10.kaspa.ag` is the host of `KOB_PAGES_PUBLIC_URL`; it is an alias of the same deployment, not a second site. The page at `#/` is the app's own front page (`web/src/ui/landing/`), part of the app: wallets connect and orders can be placed from every address.
 
-The repository variables behind it: `KOB_PAGES_PROJECT=kob-web`, `KOB_PAGES_PUBLIC_URL=https://kob-tn10.kaspa.ag`, `KOB_PAGES_NETWORK=testnet-10`, `KOB_PAGES_INDEXER_URL=https://kob-api-tn10.kaspa.ag`. `KOB_PAGES_MAINNET_PROJECT` is not set. There is no landing-only mainnet front page ("Mainnet in preparation") and no separate mainnet site: an earlier design for one (`KOB_LANDING_ONLY`) was never deployed and has been removed.
+The repository variables behind it: `KOB_PAGES_PROJECT=kob-web`, `KOB_PAGES_PUBLIC_URL=https://kob-tn10.kaspa.ag`, `KOB_PAGES_NETWORK=testnet-10`, `KOB_PAGES_INDEXER_URL=https://kob-api-tn10.kaspa.ag`. `KOB_PAGES_MAINNET_PROJECT` is not set. There is no separate mainnet site and no separate landing build. A host of this same deployment can still show only the landing page, with the app closed there, through `landingOnlyHosts` of `config.json` (`KOB_PAGES_LANDING_ONLY_HOSTS`, section 4d); the other hosts keep the app.
 
 **The mainnet launch** changes that one deployment (section 4d has the details):
 
@@ -475,6 +476,15 @@ The launch config, for the one public project (`KOB_PAGES_PROJECT`, with `KOB_PA
 
 `kob.kaspa.ag` then opens on mainnet and `kob-tn10.kaspa.ag` on testnet-10, each with its own indexer; the header switch reaches the other one.
 A visitor's choice is stored per origin, so a choice on one host does not follow them to the other.
+
+**A landing-only host.** One more optional field, `landingOnlyHosts`, lists host names that show only the landing page (`web/src/ui/landing/`),
+e.g. `["kob.kaspa.ag"]`. Like `hostNetworks` it is read from `config.json` and `window.__KOB_CONFIG__` only (a stored setting or a link that names it
+is ignored with a warning), and the match is exact (case and a trailing dot aside; no port, path or wildcard; a bad entry is ignored with a warning). On
+such a host every route, a deep link included, shows the landing page; the page has no link into the app ("Open the app", the footer's App, Support and
+Disclaimer links are left out; GitHub, the disclaimer paragraph and the public API stay), and the page starts none of the app's services: no engine or
+SDK is loaded and no node, indexer or registry is asked for anything. Every other host serves the full app from the same files. The workflow writes the
+field from `KOB_PAGES_LANDING_ONLY_HOSTS` (host names separated by commas or spaces; a name that is not a public host fails the run), for the public site
+only; unset, `config.json` has no such field. The signer page (`/signer`) is a separate entry and is not affected.
 
 Nothing changes until the launch (runbook: `docs/releases/mainnet-launch.md`):
 
@@ -575,7 +585,7 @@ bash scripts/release-hashes.sh                       # the record reproduces, th
 
 **2. config.json from the same variables the repository has.** `gh variable list -R RossKU/kob` lists them; export every
 `KOB_PAGES_*` that the workflow passes to `pages-config.mjs` (the network, the indexer URLs, node, explorer, token names, the
-networks, the host networks, the switch, the incident banner). A missing one writes a different site, for example a mainnet
+networks, the host networks, the landing-only hosts, the switch, the incident banner). A missing one writes a different site, for example a mainnet
 site without its testnet-10 servers, or a site pinned to one network. After the mainnet launch (`docs/releases/mainnet-launch.md`
 section 2) that is at least:
 
@@ -583,6 +593,7 @@ section 2) that is at least:
 export KOB_PAGES_NETWORK=mainnet KOB_PAGES_INDEXER_URL=https://kob-api.kaspa.ag KOB_PAGES_NETWORK_SWITCH=1
 export KOB_PAGES_NETWORKS='{"testnet-10": {"indexerUrl": "https://kob-api-tn10.kaspa.ag"}}'
 export KOB_PAGES_HOST_NETWORKS='{"kob.kaspa.ag": "mainnet", "kob-tn10.kaspa.ag": "testnet-10"}'
+# only when a host shows the landing page alone: export KOB_PAGES_LANDING_ONLY_HOSTS='<host>'
 # only during an incident: export KOB_PAGES_INCIDENT_MESSAGE='...' (and _SINCE, _URL)
 node web/scripts/pages-config.mjs --dist web/dist
 ```

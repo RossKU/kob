@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { has } from '../../i18n';
-import { footerLinks, showsChartNotice } from './frame-model';
+import { footerLinks, showsChartNotice, withoutAppLinks } from './frame-model';
 
 const src = (p: string) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), 'utf8');
 
@@ -48,5 +48,11 @@ describe('the shared footer', () => {
       expect(has(l.key), l.key).toBe(true);
       if (l.title) expect(has(l.title), l.title).toBe(true);
     }
+  });
+
+  it('a landing-only host keeps the external links only: no App, Support or Disclaimer (every route there is the landing page)', () => {
+    const links = withoutAppLinks(footerLinks('landing', 'https://idx.example', true));
+    expect(links.map((l) => l.key)).toEqual(['landing.github', 'landing.footer.executor', 'landing.footer.api']);
+    expect(links.every((l) => /^https:\/\//.test(l.href))).toBe(true);
   });
 });

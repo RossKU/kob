@@ -42,12 +42,15 @@ function Ln(props: { d?: 1 | 2 | 3; class?: string; children: ComponentChildren;
   );
 }
 
-function Ctas(props: { class?: string }) {
+/** The calls to action. `appLinks` false (a landing-only host) leaves out "Open the app". */
+function Ctas(props: { class?: string; appLinks: boolean }) {
   return (
     <div class={`lp-ctas${props.class ? ` ${props.class}` : ''}`}>
-      <a class="lp-pill lp-pill-solid" href={APP_HASH} data-testid="landing-cta">
-        <span class="btn-label">{t('landing.openApp')}</span> <ArrowIcon />
-      </a>
+      {props.appLinks ? (
+        <a class="lp-pill lp-pill-solid" href={APP_HASH} data-testid="landing-cta">
+          <span class="btn-label">{t('landing.openApp')}</span> <ArrowIcon />
+        </a>
+      ) : null}
       <a class="lp-pill lp-pill-line" href={REPO_URL}>
         <GitHubIcon class="lp-ico" />
         <span class="btn-label">{t('landing.github')}</span>
@@ -60,9 +63,10 @@ function Ctas(props: { class?: string }) {
  * The landing page's header, which is the shared frame's row with the app's height, column, brand
  * and controls. It adds GitHub, the network chip, "Open the app" and the theme toggle, which is
  * the app's one stored preference. A phone keeps the brand, the chip, "Open the app" and the
- * toggle, since GitHub is in the hero and the footer.
+ * toggle, since GitHub is in the hero and the footer. A landing-only host (`appLinks` false) has no
+ * "Open the app".
  */
-function Nav(props: { network: string }) {
+function Nav(props: { network: string; appLinks: boolean }) {
   const tight = useMedia(TIGHT_QUERY);
   return (
     <SiteHeader context="landing" testid="landing-nav" brand={<Brand testid="landing-brand" onClick={toTop} label={t('landing.toTop')} />}>
@@ -72,9 +76,11 @@ function Nav(props: { network: string }) {
           <span class="btn-label">{t('landing.github')}</span>
         </a>
         <NetworkChip network={props.network} short={tight} />
-        <a class="btn btn-sm btn-pill" href={APP_HASH} data-testid="landing-open-app">
-          <span class="btn-label">{t('landing.openApp')}</span>
-        </a>
+        {props.appLinks ? (
+          <a class="btn btn-sm btn-pill" href={APP_HASH} data-testid="landing-open-app">
+            <span class="btn-label">{t('landing.openApp')}</span>
+          </a>
+        ) : null}
         <ThemeToggle />
       </nav>
     </SiteHeader>
@@ -152,10 +158,12 @@ function botExample(network: string): string {
 
 /**
  * The page. `network` is the deployment's network from the app's config. `footer` is the page's
- * footer, which LandingPage.tsx takes from the app.
+ * footer, which LandingPage.tsx takes from the app. `appLinks` false (a landing-only host, config
+ * `landingOnly`) leaves out every link into the app; the page is otherwise the same.
  */
-export function LandingContent(props: { network: string; footer: ComponentChildren }) {
+export function LandingContent(props: { network: string; footer: ComponentChildren; appLinks?: boolean }) {
   const { network } = props;
+  const appLinks = props.appLinks ?? true;
   useDocumentTitle(appTitle());
   const root = useRef<HTMLDivElement>(null);
   useReveal(root);
@@ -180,7 +188,7 @@ export function LandingContent(props: { network: string; footer: ComponentChildr
   return (
     <>
       <SkipLink />
-      <Nav network={network} />
+      <Nav network={network} appLinks={appLinks} />
       <div class="lp" ref={root} data-testid="landing" data-network={network}>
         <main class="lp-main" id="main" tabIndex={-1} data-testid="main" data-route="#/">
           <section class={`lp-hero${go ? ' lp-go' : ''}`} data-testid="landing-hero">
@@ -205,7 +213,7 @@ export function LandingContent(props: { network: string; footer: ComponentChildr
                 <p>
                   <b>{t('landing.hero.lead')}</b> {t('landing.hero.body')}
                 </p>
-                <Ctas />
+                <Ctas appLinks={appLinks} />
               </div>
             </div>
           </section>
@@ -390,7 +398,7 @@ export function LandingContent(props: { network: string; footer: ComponentChildr
                   <Logo />
                 </span>
               </div>
-              <Ctas class="lp-rv lp-d2" />
+              <Ctas class="lp-rv lp-d2" appLinks={appLinks} />
             </div>
           </section>
         </main>

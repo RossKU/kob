@@ -241,6 +241,44 @@ describe('pages-config: config.json from the repository variables', () => {
       expect(wf).toContain('"$SWITCH" =~ ^(0|1|[Tt][Rr][Uu][Ee])$');
     });
   });
+
+  describe('KOB_PAGES_LANDING_ONLY_HOSTS (config.json `landingOnlyHosts`): hosts that show only the landing page', () => {
+    const base = { KOB_PAGES_NETWORK: 'testnet-10', KOB_PAGES_INDEXER_URL: IDX };
+
+    it('unset or empty: config.json is exactly what it was without it', () => {
+      expect(pagesConfig({ ...base, KOB_PAGES_LANDING_ONLY_HOSTS: '' })).toEqual(pagesConfig(base));
+      expect(pagesConfig({ ...base, KOB_PAGES_LANDING_ONLY_HOSTS: ' , ' })).toEqual(pagesConfig(base));
+      expect(pagesConfig(base).config).not.toHaveProperty('landingOnlyHosts');
+    });
+
+    it('comma- or space-separated host names, lower-cased and once each; the app closes on those hosts only', () => {
+      const r = pagesConfig({ ...base, KOB_PAGES_LANDING_ONLY_HOSTS: ' KOB.example.org, www.kob.example.org\nkob.example.org.' });
+      expect(r.errors).toEqual([]);
+      expect(r.config).toMatchObject({ network: 'testnet-10', landingOnlyHosts: ['kob.example.org', 'www.kob.example.org'] });
+      expect(r.notes.join(' ')).toContain('show only the landing page');
+      const file = JSON.parse(JSON.stringify(r.config));
+      const closed = resolveConfig({ file, host: 'kob.example.org' });
+      expect(closed.warnings).toEqual([]);
+      expect(closed.config.landingOnly).toBe(true);
+      expect(resolveConfig({ file, host: 'kob-tn10.example.org' }).config.landingOnly).toBe(false);
+    });
+
+    it('refuses what is not a public host name', () => {
+      const errs = pagesConfig({ ...base, KOB_PAGES_LANDING_ONLY_HOSTS: '*.example.org kob.example.org:443 https://kob.example.org kob.example.org/x localhost kob.local 10.0.0.1 kob' }).errors;
+      expect(errs).toHaveLength(8);
+      for (const e of errs) expect(e).toMatch(/^KOB_PAGES_LANDING_ONLY_HOSTS: /);
+      expect(pagesConfig({ ...base, KOB_PAGES_LANDING_ONLY_HOSTS: 'kob.example.org, ["x"]' }).config).toBeNull();
+    });
+
+    it('the workflow passes it from the matrix to the check and to config.json, for the public site only', () => {
+      const wf = readFileSync(fileURLToPath(new URL('../../.github/workflows/deploy-pages.yml', import.meta.url)), 'utf8');
+      expect(wf).toContain('LANDING: ${{ vars.KOB_PAGES_LANDING_ONLY_HOSTS }}');
+      expect(wf).toContain('netswitch: $sw, landingonly: $lo,');
+      expect(wf).toContain('netswitch: "", landingonly: "",');
+      expect(wf).toContain('KOB_PAGES_LANDING_ONLY_HOSTS=$(jq -r .landingonly <<< "$site")');
+      expect(wf).toContain('KOB_PAGES_LANDING_ONLY_HOSTS: ${{ matrix.landingonly }}');
+    });
+  });
 });
 
 // ------------------------------------------------------------------------------------------------ the post-deploy check
@@ -864,12 +902,14 @@ describe('every workflow pins the same exact Node version', () => {
   });
 });
 
-describe('there is no landing-only site (docs/ops/web-hosting.md, 4b): one public app, the same build on every host', () => {
+describe('there is no separate landing site or build (docs/ops/web-hosting.md, 4b): one public app, the same files on every host', () => {
   const wf = readFileSync(fileURLToPath(new URL('../../.github/workflows/deploy-pages.yml', import.meta.url)), 'utf8');
   const ci = readFileSync(fileURLToPath(new URL('../../.github/workflows/ci.yml', import.meta.url)), 'utf8');
 
-  it('neither workflow knows a landing flag, and the only matrix entries are the testnet app and the internal mainnet app', () => {
-    for (const text of [wf, ci]) expect(text.replace(/^[ 	]*#.*$/gm, '')).not.toMatch(/landing/i);
+  it('neither workflow knows a landing flag beyond the config.json host list, and the only matrix entries are the testnet app and the internal mainnet app', () => {
+    // KOB_PAGES_LANDING_ONLY_HOSTS only reaches config.json (`landingOnlyHosts`): the build is the same
+    const strip = (text: string) => text.replace(/^[ 	]*#.*$/gm, '').replace(/KOB_PAGES_LANDING_ONLY_HOSTS|\blandingonly\b|\bLANDING\b/g, '');
+    for (const text of [wf, ci]) expect(strip(text)).not.toMatch(/landing/i);
     expect(wf.match(/{site: "[a-z-]+", /g)).toHaveLength(2);
     expect(wf).toContain('{site: "testnet", project: $p, network: $n, branch: $br,');
   });

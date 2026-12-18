@@ -17,6 +17,9 @@
 // - The deployment's `network`.
 // - Mainnet.
 //
+// They can also close the app on some host names (`landingOnlyHosts`, see `landingOnly`): such a
+// host shows only the landing page, on every route.
+//
 // `features.test` can only come from layer 3. It exposes the SDK to the test-only mock wallets, so
 // a link, a file next to the app or a stored setting must never be able to switch it.
 //
@@ -156,6 +159,12 @@ export interface AppConfig {
    */
   hostNetwork: NetworkName;
   /**
+   * The page's host is one of the deployment's `landingOnlyHosts`. It shows the landing page on
+   * every route, with no link into the app, and starts none of the app's services. Computed, never
+   * read from a layer.
+   */
+  landingOnly: boolean;
+  /**
    * The networks the deployment has servers for: `deploymentNetwork` and every network of
    * `networks`. Computed, never read from a layer.
    */
@@ -218,6 +227,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = Object.freeze({
   standalone: Object.freeze({ manual: false, auto: true, autoReturn: true }) as StandaloneSettings,
   deploymentNetwork: 'mainnet' as NetworkName,
   hostNetwork: 'mainnet' as NetworkName,
+  landingOnly: false,
   serverNetworks: Object.freeze(['mainnet']) as unknown as NetworkName[],
   lockNetwork: false,
   incident: null,
@@ -407,6 +417,11 @@ export interface ConfigPatch {
    * deployment only: the default network of a host name (`hostNetworks`, keys in `hostKey` form)
    */
   hostNetworks?: Record<string, NetworkName>;
+  /**
+   * deployment only: the host names that show only the landing page (`landingOnlyHosts`, in
+   * `hostKey` form)
+   */
+  landingOnlyHosts?: string[];
   /** deployment only: an incident notice (`incident`) */
   incident?: Incident;
 }
@@ -571,6 +586,18 @@ export function sanitizeLayer(layer: string, raw: unknown, allowTest: boolean, w
       out.hostNetworks = hosts;
     }
   }
+  if ('landingOnlyHosts' in raw) {
+    if (!deployment) warnings.push({ layer, field: 'landingOnlyHosts', message: 'only honoured in config.json / window.__KOB_CONFIG__, ignored' });
+    else if (!Array.isArray(raw.landingOnlyHosts)) bad('landingOnlyHosts', 'list of host names');
+    else {
+      const hosts: string[] = [];
+      for (const h of raw.landingOnlyHosts) {
+        if (typeof h !== 'string' || !HOST_RE.test(hostKey(h))) bad(`landingOnlyHosts.${String(h)}`, 'host name (letters, digits, dots and dashes; no port, path or wildcard)');
+        else if (!hosts.includes(hostKey(h))) hosts.push(hostKey(h));
+      }
+      out.landingOnlyHosts = hosts;
+    }
+  }
   if ('standalone' in raw) {
     if (isObj(raw.standalone)) {
       for (const [k, field] of [['manual', 'standaloneManual'], ['auto', 'standaloneAuto'], ['autoReturn', 'standaloneAutoReturn']] as const) {
@@ -636,7 +663,10 @@ export interface ConfigLayers {
   settings?: unknown;
   /** `location.search` (string with or without `?`) or URLSearchParams */
   query?: string | URLSearchParams;
-  /** `location.hostname`: picks the default network from `hostNetworks` */
+  /**
+   * `location.hostname`: picks the default network from `hostNetworks`, and closes the app on a
+   * host of `landingOnlyHosts`
+   */
   host?: string;
 }
 
@@ -684,6 +714,7 @@ function apply(base: AppConfig, p: ConfigPatch): AppConfig {
     },
     deploymentNetwork: base.deploymentNetwork,
     hostNetwork: base.hostNetwork,
+    landingOnly: base.landingOnly,
     serverNetworks: base.serverNetworks,
     lockNetwork: p.lockNetwork ?? base.lockNetwork,
     incident: p.incident ?? base.incident,
@@ -726,7 +757,8 @@ export function resolveConfig(layers: ConfigLayers = {}): ResolvedConfig {
   const hostNetworks = { ...file.hostNetworks, ...injected.hostNetworks };
   const host = layers.host ? hostKey(layers.host) : '';
   const hostNetwork = (host && Object.prototype.hasOwnProperty.call(hostNetworks, host) ? hostNetworks[host] : undefined) ?? deploymentNetwork;
-  top = { ...top, deploymentNetwork, hostNetwork, serverNetworks: [deploymentNetwork, ...NETWORK_NAMES.filter((n) => n !== deploymentNetwork && networks[n])] };
+  const landingOnly = !!host && [...(file.landingOnlyHosts ?? []), ...(injected.landingOnlyHosts ?? [])].includes(host);
+  top = { ...top, deploymentNetwork, hostNetwork, landingOnly, serverNetworks: [deploymentNetwork, ...NETWORK_NAMES.filter((n) => n !== deploymentNetwork && networks[n])] };
   /**
    * The deployment's configuration on network `n`: the top-level servers on `deploymentNetwork`,
    * else the defaults; then `networks[n]`.
@@ -874,7 +906,10 @@ export interface LoadConfigDeps {
   storage?: StorageLike | null;
   /** `location.search` (default: `globalThis.location`) */
   search?: string;
-  /** `location.hostname` (default: `globalThis.location`): the default network of `hostNetworks` */
+  /**
+   * `location.hostname` (default: `globalThis.location`): the default network of `hostNetworks`,
+   * and whether the host is one of `landingOnlyHosts`
+   */
   hostname?: string;
   configUrl?: string;
   /** fetch timeout for config.json, ms */

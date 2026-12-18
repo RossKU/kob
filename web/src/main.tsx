@@ -1,10 +1,11 @@
 // Entry point. The chain is config, language, boot screen, services (wasm engine, SDK, node,
 // indexer, registry), providers, then App. A failure anywhere in that chain shows a clear error
 // page with details and a retry, never a blank page.
+// A landing-only host (config `landingOnly`) stops after the config: the landing page alone.
 import { render } from 'preact';
 import { setUserNamedNode } from './kob/chain-present';
 import './styles.css';
-import { App } from './app/App';
+import { App, LandingOnlyApp } from './app/App';
 import { ServicesContext, WalletProvider } from './app/context';
 import { createServices, type Services } from './app/services';
 import { installTokenAmounts } from './app/token-display';
@@ -48,6 +49,12 @@ async function boot(): Promise<void> {
   try {
     const { config, warnings, storedOverrides } = await loadConfigWithWarnings();
     applyNetworkToHead(config.network);
+    // A landing-only host: the landing page alone, with no services (no engine, SDK, node or
+    // indexer).
+    if (config.landingOnly) {
+      render(<LandingOnlyApp config={config} />, root);
+      return;
+    }
     // a node the user named in the settings (not a link, not the resolvers) is trusted for the
     // chain's time by that choice (kob/chain-present.ts)
     setUserNamedNode(storedOverrides.some((o) => o.field === 'nodeUrl'));

@@ -43,6 +43,11 @@
 //                                 "kob-tn10.kaspa.ag": "testnet-10"}: exact host names, no port,
 //                                 path or wildcard. A visitor's stored choice still wins. Unset =
 //                                 the site opens on KOB_PAGES_NETWORK on every host.
+//   KOB_PAGES_LANDING_ONLY_HOSTS  optional: the host names that show only the landing page, with
+//                                 the app closed (config.json `landingOnlyHosts`): every route of
+//                                 such a host is the landing page, with no link into the app.
+//                                 Comma- or space-separated, e.g. `kob.kaspa.ag`: exact host
+//                                 names, no port, path or wildcard. Unset = the app on every host.
 //
 //   KOB_PAGES_NETWORK_SWITCH      `1` / `true`: the header's network chip offers the switch to the
 //                                 other network (web/src/ui/shell/NetworkSwitch.tsx). Unset: the
@@ -136,6 +141,7 @@ export function pagesConfig(env) {
   const switchOn = /^(1|true)$/i.test((env.KOB_PAGES_NETWORK_SWITCH ?? '').trim());
   const networks = otherNetworks(env.KOB_PAGES_NETWORKS, network, switchOn, errors, notes);
   const hostNetworks = hostNetworkMap(env.KOB_PAGES_HOST_NETWORKS, [network, ...Object.keys(networks ?? {})], errors, notes);
+  const landingOnlyHosts = landingOnlyHostList(env.KOB_PAGES_LANDING_ONLY_HOSTS, errors, notes);
 
   // undefined = the app's default (kascov.io); '' = the feature is off
   let tokenNamesUrl;
@@ -157,6 +163,7 @@ export function pagesConfig(env) {
   if (tokenNamesUrl !== undefined) config.tokenNamesUrl = tokenNamesUrl;
   if (networks) config.networks = networks;
   if (hostNetworks) config.hostNetworks = hostNetworks;
+  if (landingOnlyHosts) config.landingOnlyHosts = landingOnlyHosts;
   if (incident) config.incident = incident;
   return { config, errors, notes };
 }
@@ -310,6 +317,22 @@ function hostNetworkMap(text, served, errors, notes) {
       out[host] = n;
     }
   }
+  return out;
+}
+
+/**
+ * KOB_PAGES_LANDING_ONLY_HOSTS: config.json `landingOnlyHosts`, or undefined when unset or wrong.
+ */
+function landingOnlyHostList(text, errors, notes) {
+  const out = [];
+  for (const h of String(text ?? '').split(/[\s,]+/).filter(Boolean)) {
+    const host = h.toLowerCase().replace(/\.$/, '');
+    if (!HOST_RE.test(host) || !host.includes('.')) errors.push(`KOB_PAGES_LANDING_ONLY_HOSTS: \`${h}\` is not a host name (no scheme, port, path or wildcard)`);
+    else if (isPrivateHost(host)) errors.push(`KOB_PAGES_LANDING_ONLY_HOSTS: \`${h}\` is not a public host`);
+    else if (!out.includes(host)) out.push(host);
+  }
+  if (!out.length) return undefined;
+  notes.push(`KOB_PAGES_LANDING_ONLY_HOSTS: ${out.join(', ')} show only the landing page (the app is closed there)`);
   return out;
 }
 

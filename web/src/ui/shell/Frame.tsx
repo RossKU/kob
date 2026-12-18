@@ -7,12 +7,13 @@
 // The pieces that need no services are in frame-parts.tsx, re-exported here. This file adds the
 // footer that reads its facts from the services.
 import { useServices } from '../../app/context';
+import type { AppConfig } from '../../config';
 import { t } from '../../i18n';
 import { version as appVersion } from '../../../package.json';
 import { indexerTrust } from '../../data/indexer-crosscheck';
 import { landingNetworkText, siteName } from '../landing/landing-model';
 import { supportAddressOf } from '../support/support-model';
-import { footerLinks, type FrameContext } from './frame-model';
+import { footerLinks, withoutAppLinks, type FrameContext } from './frame-model';
 import { useFailoverState } from './failover';
 import { FooterView, releasedVersion } from './frame-parts';
 
@@ -49,3 +50,13 @@ export function SiteFooter(props: { context: FrameContext; brandOnClick?: (e: Ev
   return <FooterView context={props.context} net={net} links={links} versions={versions} brandOnClick={props.brandOnClick} brandLabel={props.brandLabel} {...(app ? { trust } : {})} />;
 }
 
+/**
+ * The landing page's footer on a landing-only host (config `landingOnly`). It is the landing
+ * footer without its in-app links, read from the config alone: such a host starts no services.
+ */
+export function LandingOnlyFooter(props: { config: AppConfig; brandOnClick?: (e: Event) => void; brandLabel?: string }) {
+  const { config } = props;
+  const net = landingNetworkText(config.network, siteName(typeof location === 'undefined' ? '' : location.hostname));
+  const links = withoutAppLinks(footerLinks('landing', config.indexerUrl));
+  return <FooterView context="landing" net={net} links={links} versions={t('shell.footer.version', { app: appVersion })} brandOnClick={props.brandOnClick} brandLabel={props.brandLabel} />;
+}

@@ -42,7 +42,7 @@ describe('mergeConfig', () => {
       features: { kastle: false, test: false, priorityFee: false }, fees: { dynamic: true, maxRate: 10_000, maxFeeKas: 1 }, allowQueryOverrides: false,
       quoteTokens: {}, home: 'landing', explorerUrl: '', tokenNamesUrl: 'https://kascov.io/data', marketStartToleranceBps: 1000,
       logoBlocklistUrl: '', ipfsGatewayUrl: 'https://dweb.link/ipfs', standalone: { manual: false, auto: true, autoReturn: true },
-      deploymentNetwork: 'mainnet', hostNetwork: 'mainnet', serverNetworks: ['mainnet'], lockNetwork: false, incident: null,
+      deploymentNetwork: 'mainnet', hostNetwork: 'mainnet', landingOnly: false, serverNetworks: ['mainnet'], lockNetwork: false, incident: null,
     });
     expect(DEFAULT_CONFIG.features.kastle).toBe(false);
   });
@@ -552,6 +552,44 @@ describe('per-network servers (`networks`) and the default network by host name 
     const fetchJson = (async () => new Response(JSON.stringify(launch))) as unknown as typeof fetch;
     const c = await loadConfig({ fetch: fetchJson, injected: undefined, storage: new MemStorage(), search: '', hostname: 'kob-tn10.example' });
     expect(c).toMatchObject(tn10);
+  });
+});
+
+describe('host names that show only the landing page (`landingOnlyHosts`)', () => {
+  const file = { network: 'testnet-10', indexerUrl: 'https://kob-api.example', landingOnlyHosts: ['kob.example'] };
+
+  it('is on for a listed host only (case and a trailing dot aside), and off by default', () => {
+    expect(DEFAULT_CONFIG.landingOnly).toBe(false);
+    const r = resolveConfig({ file, host: 'kob.example' });
+    expect(r.warnings).toEqual([]);
+    expect(r.config).toMatchObject({ landingOnly: true, network: 'testnet-10', indexerUrl: 'https://kob-api.example' });
+    expect(resolveConfig({ file, host: 'KOB.example.' }).config.landingOnly).toBe(true);
+    for (const host of ['kob-tn10.example', 'www.kob.example', 'localhost', '']) expect(resolveConfig({ file, host }).config.landingOnly, host).toBe(false);
+    expect(resolveConfig({ file }).config.landingOnly).toBe(false);
+    expect(resolveConfig({ host: 'kob.example' }).config.landingOnly).toBe(false);
+  });
+
+  it('config.json and __KOB_CONFIG__ both add hosts; a stored setting or a network switch does not change it', () => {
+    expect(resolveConfig({ file, injected: { landingOnlyHosts: ['other.example'] }, host: 'kob.example' }).config.landingOnly).toBe(true);
+    expect(resolveConfig({ file, injected: { landingOnlyHosts: ['other.example'] }, host: 'other.example' }).config.landingOnly).toBe(true);
+    const launch = { ...file, network: 'mainnet', networks: { 'testnet-10': { indexerUrl: 'https://tn.example' } }, hostNetworks: { 'kob.example': 'testnet-10' } };
+    expect(resolveConfig({ file: launch, settings: { network: 'mainnet' }, host: 'kob.example' }).config).toMatchObject({ landingOnly: true, network: 'mainnet' });
+  });
+
+  it('invalid entries are reported and ignored; it is deployment-only', () => {
+    const r = resolveConfig({ file: { landingOnlyHosts: ['*.example', 'kob.example:443', 'a.example/x', 'https://b.example', 7, 'C.example', 'c.example'] }, host: 'c.example' });
+    expect(r.warnings.map((w) => w.field)).toEqual(['landingOnlyHosts.*.example', 'landingOnlyHosts.kob.example:443', 'landingOnlyHosts.a.example/x', 'landingOnlyHosts.https://b.example', 'landingOnlyHosts.7']);
+    expect(r.config.landingOnly).toBe(true);
+    expect(resolveConfig({ file: { landingOnlyHosts: 'kob.example' }, host: 'kob.example' })).toMatchObject({ config: { landingOnly: false }, warnings: [{ field: 'landingOnlyHosts' }] });
+    const stored = resolveConfig({ settings: { landingOnlyHosts: ['x.example'] }, host: 'x.example' });
+    expect(stored.warnings).toEqual([{ layer: 'settings', field: 'landingOnlyHosts', message: 'only honoured in config.json / window.__KOB_CONFIG__, ignored' }]);
+    expect(stored.config.landingOnly).toBe(false);
+  });
+
+  it('loadConfig reads the host from location (or deps.hostname)', async () => {
+    const fetchJson = (async () => new Response(JSON.stringify(file))) as unknown as typeof fetch;
+    expect(await loadConfig({ fetch: fetchJson, injected: undefined, storage: new MemStorage(), search: '', hostname: 'kob.example' })).toMatchObject({ landingOnly: true });
+    expect(await loadConfig({ fetch: fetchJson, injected: undefined, storage: new MemStorage(), search: '', hostname: 'kob-tn10.example' })).toMatchObject({ landingOnly: false });
   });
 });
 

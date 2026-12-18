@@ -1,13 +1,14 @@
 // The application shell. It holds the header, the status bar, the wrong-network banner, the routed
 // view, the footer and the toasts. At the empty hash, by default, the landing page takes its place.
+// On a landing-only host (config `landingOnly`) the landing page is the whole site: LandingOnlyApp.
 import { useEffect, useRef } from 'preact/hooks';
-import type { ConfigWarning, StoredOverride } from '../config';
+import type { AppConfig, ConfigWarning, StoredOverride } from '../config';
 import { t } from '../i18n';
 import { ActivityPage } from '../ui/activity/ActivityPage';
 import { IssueView } from '../ui/issue/IssueView';
 import { ToastHost } from '../ui/kit';
 import { MarketView } from '../ui/market/MarketView';
-import { LandingPage } from '../ui/landing/LandingPage';
+import { LandingOnlyPage, LandingPage } from '../ui/landing/LandingPage';
 import { homeTargetOf, showsLanding } from '../ui/landing/landing-model';
 import { OrdersView } from '../ui/orders/OrdersView';
 import { SettingsView } from '../ui/settings/SettingsView';
@@ -101,6 +102,23 @@ function RoutedView(props: { route: Route; warnings: ConfigWarning[] }) {
         </Titled>
       );
   }
+}
+
+/**
+ * A landing-only host (config `landingOnly`): the landing page on every route, with no link into
+ * the app. main.tsx renders it in place of the app, before any service is created, so such a host
+ * loads no engine or SDK and asks no node or indexer for anything. None of the app's runners (the
+ * declarations, the logo blocklist, the indexer feed, auto-refund, the KAS price, standalone
+ * receipts) runs, and the route is never read.
+ */
+export function LandingOnlyApp(props: { config: AppConfig }) {
+  return (
+    <div class="app">
+      <ViewBoundary resetKey="landing-only">
+        <LandingOnlyPage config={props.config} />
+      </ViewBoundary>
+    </div>
+  );
 }
 
 /** The app: the landing page or the shell for the route, and the runners every page shares. */
