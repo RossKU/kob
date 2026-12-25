@@ -46,6 +46,15 @@ function overFunded(): ReturnType<typeof resting> {
   return b;
 }
 
+/** The output the fill of bid `b` names as its refund: the last argument. */
+function refundOut(p: OrderPlan, b: ReturnType<typeof resting>): number {
+  const i = p.built!.tx.inputs.findIndex((x) => x.utxo.covenantId === b.row.covenantId);
+  const plan = p.built!.plans[i]!;
+  const at = plan.kind === 'entry' ? plan.args.at(-1) : undefined;
+  if (at?.kind !== 'int') throw new Error('the fill names no refund output');
+  return Number(at.value);
+}
+
 const take = (env: PlanEnv, side: 'buy' | 'sell', amount: bigint, price: bigint): OrderPlan => planOrder(env, { type: 'limit', side, amount, price, crossing: 'take' });
 
 const decode = (p: OrderPlan, expected: Parameters<typeof decodeSigning>[0]['expected'] | undefined = expectedFromPlan(p), built = p.built!) =>
@@ -107,9 +116,8 @@ describe('a take decodes as what it is', () => {
     const p = take(takerEnv([], [b]), 'sell', 3n * TOK, 249_000_000n);
     expect(errors(p)).toEqual([]);
     const outs = p.built!.tx.outputs;
-    // the refund slot: output M - 1 - i for the bid at input i
-    const i = p.built!.tx.inputs.findIndex((x) => x.utxo.covenantId === b.row.covenantId);
-    const r = outs.length - 1 - i;
+    // the output the fill names: 5 KAS is a multiple of 256, the tag of input 0
+    const r = refundOut(p, b);
     expect(outs[r]!.scriptPublicKey).toBe(`000020${OTHER_PK}ac`);
     expect(BigInt(outs[r]!.value)).toBe(5n * KAS);
     const s = decode(p);
@@ -124,10 +132,10 @@ describe('a take decodes as what it is', () => {
     const b = overFunded();
     const p = take(takerEnv([], [b]), 'sell', 3n * TOK, 249_000_000n);
     const outs = p.built!.tx.outputs;
-    const r = outs.length - 1 - p.built!.tx.inputs.findIndex((x) => x.utxo.covenantId === b.row.covenantId);
+    const r = refundOut(p, b);
     expect(outs[r]!.scriptPublicKey).toBe(`000020${OTHER_PK}ac`);
     const more = clone(p.built!);
-    more.tx.outputs[r]!.value = String(BigInt(outs[r]!.value) + 1n);
+    more.tx.outputs[r]!.value = String(BigInt(outs[r]!.value) + 256n);
     expect(codes(decode(p, expectedFromPlan(p), more))).toContain('payment-out');
     expect(decode(p, undefined, more).outputs[r]!.kind).toBe('payment-out');
     const third = clone(p.built!);

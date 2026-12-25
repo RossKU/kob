@@ -62,6 +62,7 @@ import type { NodeApi, NodeUtxo } from '../data/node';
 import { asOrderState, big, curveFactsOf, custodiesOf, extensionOf, familyOfKind, familyOfOrder, isIfdKind, isOrderKind, pairExtFor, pairFactsOf, sideOf, tokenTplHashOf } from './order-facts';
 import { custodyState, extensionOfState, familyOfProgram } from './token-state';
 import { recoverSweeps } from './sweep';
+import { retiredTemplates } from './retired';
 import { quoteOf } from './units';
 import { boughtOf } from './bought';
 import { isTakeEntry, type TakeEntry } from './takes';
@@ -631,25 +632,6 @@ export function pinnedTemplateHash(kob: KobWasm, kind: RecordKind): Hex | null {
  * it was placed with, by a raw transaction that spends the order's own cancel entry.
  */
 export const isOldTemplate = (kob: KobWasm, r: PlacementRecord): boolean => recordCodec(kob, r) === null;
-
-const retiredCache = new WeakMap<KobWasm, RetiredTemplateInfo[]>();
-
-/**
- * The cancel-only table of this build (kob-wasm `retiredTemplates`); empty when the module has
- * none.
- */
-export function retiredTemplates(kob: KobWasm): RetiredTemplateInfo[] {
-  let t = retiredCache.get(kob);
-  if (!t) {
-    try {
-      t = typeof kob.retiredTemplates === 'function' ? kob.retiredTemplates() : [];
-    } catch {
-      t = [];
-    }
-    retiredCache.set(kob, t);
-  }
-  return t;
-}
 
 /**
  * The retired template (cancel-only table) a record names, which is its template hash under the

@@ -15,17 +15,17 @@ const exact = custodyState('kcc20', 100n, O, EXT) as Kcc20State;
 
 describe('acceptsAsSellCustody', () => {
   it('a retired template ignores the borrow guard only; a current one requires a zero guard', () => {
-    expect(acceptsAsSellCustody(exact, { owner: O, amount: 100n, ext: EXT, retired: false })).toBe(true);
-    expect(acceptsAsSellCustody({ ...exact, borrow_guard: '11'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, retired: false })).toBe(false);
-    expect(acceptsAsSellCustody(custodyState('kron', 5n, O, null), { owner: O, amount: 5n, ext: null, retired: false })).toBe(true);
-    expect(acceptsAsSellCustody(exact, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(true);
-    expect(acceptsAsSellCustody({ ...exact, borrow_guard: '11'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(true);
-    expect(acceptsAsSellCustody({ ...exact, borrow_scheme: 1 }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(false);
-    expect(acceptsAsSellCustody({ ...exact, extension_commitment: '99'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(false);
-    expect(acceptsAsSellCustody({ ...exact, amount: '99' }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(false);
-    expect(acceptsAsSellCustody({ ...exact, owner_scheme: 0 }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(false);
-    expect(acceptsAsSellCustody({ ...exact, owner: '00'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, retired: true })).toBe(false);
-    expect(acceptsAsSellCustody(custodyState('kron', 5n, O, null), { owner: O, amount: 5n, ext: null, retired: true })).toBe(true);
+    expect(acceptsAsSellCustody(exact, { owner: O, amount: 100n, ext: EXT, anyGuard: false })).toBe(true);
+    expect(acceptsAsSellCustody({ ...exact, borrow_guard: '11'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, anyGuard: false })).toBe(false);
+    expect(acceptsAsSellCustody(custodyState('kron', 5n, O, null), { owner: O, amount: 5n, ext: null, anyGuard: false })).toBe(true);
+    expect(acceptsAsSellCustody(exact, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(true);
+    expect(acceptsAsSellCustody({ ...exact, borrow_guard: '11'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(true);
+    expect(acceptsAsSellCustody({ ...exact, borrow_scheme: 1 }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(false);
+    expect(acceptsAsSellCustody({ ...exact, extension_commitment: '99'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(false);
+    expect(acceptsAsSellCustody({ ...exact, amount: '99' }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(false);
+    expect(acceptsAsSellCustody({ ...exact, owner_scheme: 0 }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(false);
+    expect(acceptsAsSellCustody({ ...exact, owner: '00'.repeat(32) }, { owner: O, amount: 100n, ext: EXT, anyGuard: true })).toBe(false);
+    expect(acceptsAsSellCustody(custodyState('kron', 5n, O, null), { owner: O, amount: 5n, ext: null, anyGuard: true })).toBe(true);
   });
 
   it('the node check of a current order takes only the exact custody: a claimed guarded one is checked as the exact one', () => {

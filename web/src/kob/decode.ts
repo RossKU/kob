@@ -66,6 +66,7 @@ import type {
 import type { NodeInputFacts } from './node-verify';
 import { outpointKey, ownPlainInputs } from './node-verify';
 import { CODEC_OF_PROGRAM, isTokenProgram } from './programs.generated';
+import { ignoresGuard } from './retired';
 import { KCC20_SCHEME_COVID, KCC20_SCHEME_P2SH, PLAIN_BORROW, acceptsAsSellCustody, borrowKeyOf, extensionOfState, isCovenantOwned, isKcc20State, isKeyOwned, ownerTypeOf, programOfHash } from './token-state';
 import { recoverSweeps, type RecoveredSweep } from './sweep';
 import type { KobWasm } from './wasm';
@@ -988,9 +989,11 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
   const bidMakers = new Set(takeFills.filter((f) => f.side === 'bid').map((f) => f.maker));
   /**
    * The refund of a bid this tx ends, by output: KobBid.fill (and its KRON twin) sends the KAS the
-   * bid no longer spends, rem = its value - allIn - released, to its maker at output M - 1 - i for
-   * the bid at input i once rem is REFUND_MIN (1 KAS) or more. released is the carrier, a top-up's
-   * tip, or nothing once the bought-custody exists. Only exactly that payment is the bid's.
+   * bid no longer spends, rem = its value - allIn - released, to its maker at output refundOut (the
+   * fill's last argument) once rem is REFUND_MIN (1 KAS) or more. released is the carrier, a top-up's
+   * tip, or nothing once the bought-custody exists. The output's value is rem rounded up to the next
+   * value that is the bid's input index modulo 256 (REFUND_TAG), so that no two bids share one output.
+   * Only exactly that payment is the bid's.
    */
   const bidRefunds = new Map<number, { maker: Hex; value: bigint }>();
   for (const f of takeFills) {
@@ -1013,7 +1016,10 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     const mode = big(st.mode ?? '0');
     const released = mode === 1n && big(st.bought ?? '0') > 0n ? 0n : mode === 2n && intAt(3) === 2n ? big(st.topupTip ?? '0') : big(st.deliveryCarrier ?? '0');
     const rem = big(tx.inputs[f.input]!.utxo.amount) - spend - released;
-    if (rem >= ONE_KAS) bidRefunds.set(tx.outputs.length - 1 - f.input, { maker: f.maker, value: rem });
+    const at = intAt(plan.args.length - 1);
+    if (rem < ONE_KAS || at === null || at < 0n || at >= BigInt(tx.outputs.length)) continue;
+    const tag = (((BigInt(f.input) - rem) % 256n) + 256n) % 256n;
+    bidRefunds.set(Number(at), { maker: f.maker, value: rem + tag });
   }
   /**
    * inputs that belong to the orders taken (each order and its custody), which are not the wallet's
@@ -1543,7 +1549,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
    * `settle`, `fill` and `update`, and their `touch*` functions), whose entry signatures are
    *
    *   KobCondAsk.settle(nb, tokenIn, tokOut, leg, ev, tk, t)
-   *   KobCondBid.settle(nb, tokenTplIn, leg, ev, t)
+   *   KobCondBid.settle(nb, tokIn, leg, ev, t, form, refundOut)
    *   KobIfdBid.fill(nb, tokenTplIn, exitOut, cPre, cSuf, ev, t)
    *   KobIfdAsk.settle(nb, tokenIn, tokOut, exitOut, cPre, cSuf, ev, tk, t)
    *
@@ -2022,9 +2028,10 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
         const plan = built.plans[t.index]!;
         const ps = (plan as { state?: unknown }).state as Record<string, unknown> | undefined;
         if (!ps) return false;
+        const own = built.plans[d.index];
         if (zero ? t.outpoint.txid.toLowerCase() !== d.outpoint.txid.toLowerCase() : t.token!.ref.covenantId !== c.token) return false;
-        // what the contracts accept as the custody (the borrow guard ignored by a retired template only): token-state.ts
-        return acceptsAsSellCustody(ps, { owner: cov, amount: c.amount, ext: family === 'kron' ? null : ext, retired: built.plans[d.index]?.kind === 'retiredCancel' });
+        // what the contracts accept as the custody (the borrow guard ignored by an older retired template only): token-state.ts
+        return acceptsAsSellCustody(ps, { owner: cov, amount: c.amount, ext: family === 'kron' ? null : ext, anyGuard: own?.kind === 'retiredCancel' && ignoresGuard(kob, own.retired) });
       };
       if (continues) {
         const spent = owned.filter(isCustody).length;

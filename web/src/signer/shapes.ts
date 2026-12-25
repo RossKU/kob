@@ -40,6 +40,7 @@ import { isGenesisBinding } from '../kob/covenant-id';
 import { boughtOf, fillArg, type DecodedInput, type DecodedOutput, type SigningSummary } from '../kob/decode';
 import { creatorLock } from '../kob/creator-lock';
 import { custodiesOf, extensionOf, familyOfKind, pairFactsOf } from '../kob/order-facts';
+import { ignoresGuard } from '../kob/retired';
 import { KCC20_SCHEME_P2SH, KRON_ID_ADDR, acceptsAsSellCustody, programOfHash } from '../kob/token-state';
 import type { BuiltTx, Hex, OrderState, SigPlan } from '../kob/types';
 import type { KobWasm } from '../kob/wasm';
@@ -231,7 +232,7 @@ function holdingsOf(h: DecodedInput, plans: readonly SigPlan[], kob: KobWasm): H
     return [];
   }
   const pf = pairFactsOf(st);
-  const retired = plan.kind === 'retiredCancel';
+  const anyGuard = plan.kind === 'retiredCancel' && ignoresGuard(kob, plan.retired);
   const stateOf = (p: SigPlan | undefined): unknown => (p as { state?: unknown } | undefined)?.state ?? null;
   const out: Holding[] = held.map((c) => {
     const facts = pf ? (c.token === pf.a.covId ? pf.a : c.token === pf.b.covId ? pf.b : null) : null;
@@ -241,14 +242,14 @@ function holdingsOf(h: DecodedInput, plans: readonly SigPlan[], kob: KobWasm): H
     const zero = /^0+$/.test(c.token);
     return (t, p) => {
       if (zero ? lowerHex(t.outpoint.txid) !== lowerHex(h.outpoint.txid) : lowerHex(t.token?.ref.covenantId) !== lowerHex(c.token)) return false;
-      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: c.amount, ext, retired });
+      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: c.amount, ext, anyGuard });
     };
   });
   const b = boughtOf(st);
   if (b) {
     out.push((t, p) => {
       if ((p?.kind !== 'tokenLeader' && p?.kind !== 'tokenDelegator') || p.template !== programOfHash(b.tplHash) || lowerHex(t.token?.ref.covenantId) !== lowerHex(b.token)) return false;
-      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: b.amount, ext: b.ext, retired: false });
+      return acceptsAsSellCustody(stateOf(p), { owner: cov, amount: b.amount, ext: b.ext, anyGuard: false });
     });
   }
   return out;

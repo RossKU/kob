@@ -52,9 +52,11 @@ async function snapshotOf(golden: string, label: string, n?: number): Promise<{ 
 describe('the cancel-only table in kob-wasm', () => {
   it('lists the retired templates of template-retirement.md, each with the cancel entry only', () => {
     const t = kob.retiredTemplates();
-    expect(t).toHaveLength(51);
+    expect(t).toHaveLength(63);
     for (const label of [BID, 'KobBidKron 6ec1a3dd', 'KobCondBid 26042aff', COND_ASK_F1, 'KobBidKron 7cb4f6ab']) expect(t.map((x) => x.label)).toContain(label);
     expect(t.every((x) => x.entries.length === 1 && x.entries[0] === 'cancel')).toBe(true);
+    // the generation of the named refund output is the first whose cancel wants a zero borrow guard
+    expect(t.filter((x) => !x.ignoresGuard).map((x) => x.retiredBy)).toEqual(Array(12).fill('a163fa7'));
     // none is a template this build pins
     const pinned = new Set(kob.templates().map((x) => x.hash));
     expect(t.some((x) => pinned.has(x.hash))).toBe(false);

@@ -475,9 +475,10 @@ describe('the wallet\'s own order without its signature is admitted only in its 
   it('a final fill of its own KRON bid with its own units, the bid\'s payment sent to another key: valid on chain, refused', () => {
     const honest = kob.build(goldenRequest('kron.take.bid.ioc', MAKER.pk) as never);
     const bid = honest.plans.findIndex((p) => p.kind === 'entry');
-    // The bid pins its delivery at output i and its refund at output M - 1 - i, and not the KAS
-    // it pays for the units. The builder pays them into the wallet's change. Here they go to OTHER,
-    // in an output put before the change, so the bid's pins keep their places.
+    // The bid pins its delivery at output i and its refund at the output its fill names, and not
+    // the KAS it pays for the units. The builder pays them into the wallet's change, the last
+    // output. Here they go to OTHER, in an output put before the change, so the bid's pins keep
+    // their places.
     const change = honest.fee.changeOutput!;
     expect(change).toBeGreaterThan(bid);
     let b = clone(honest);

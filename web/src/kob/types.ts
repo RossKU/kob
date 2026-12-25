@@ -683,7 +683,7 @@ export type SigPlan =
   | { kind: 'creatorLockAuto'; until: U64; key: Hex; program: TokenProgram };
 
 /** One template of the cancel-only table (kob-wasm `retiredTemplates`). Only its maker cancels. */
-export interface RetiredTemplateInfo { kind: TemplateName; hash: Hex; label: string; retiredBy: string; lastRelease: string; entries: string[] }
+export interface RetiredTemplateInfo { kind: TemplateName; hash: Hex; label: string; retiredBy: string; lastRelease: string; entries: string[]; ignoresGuard: boolean }
 
 /** One signature the wallet is asked for. */
 export interface SignRequest {
