@@ -124,6 +124,29 @@ pub fn state_layout(artifact: &SilAbiArtifact) -> CompiledStateLayout {
     CompiledStateLayout { start: span.offset, len: span.len }
 }
 
+/// A script of the length of `artifact`'s that holds the same state span at the same place under another template: the
+/// code after the span is "PUSHDATA2 filler, drop, drop every state field, true".
+pub fn look_alike(artifact: &SilAbiArtifact) -> Vec<u8> {
+    let real = bytecode(artifact);
+    let CompiledStateLayout { start, len } = state_layout(artifact);
+    let end = start + len;
+    let mut fields = 0;
+    let mut at = start;
+    while at < end {
+        assert!(real[at] <= 75, "a state field is a plain push");
+        at += 1 + real[at] as usize;
+        fields += 1;
+    }
+    let filler = real.len() - end - 5 - fields;
+    let mut s = real[..end].to_vec();
+    s.extend([0x4d, (filler & 0xff) as u8, (filler >> 8) as u8]);
+    s.resize(s.len() + filler, 0);
+    s.resize(s.len() + 1 + fields, 0x75);
+    s.push(0x51);
+    assert_eq!(s.len(), real.len());
+    s
+}
+
 pub fn entry_by_name<'a>(artifact: &'a SilAbiArtifact, name: &str) -> Option<&'a SilEntryArtifact> {
     single_contract(artifact).entry(name)
 }

@@ -1007,14 +1007,9 @@ fn push_tok(
 }
 
 /// A look-alike evidence order: a P2SH script of the real redeem script's length whose state span holds the
-/// real order's state (the push header of its data overwrites the first two state bytes, which no touch check
-/// reads) under another template ("PUSHDATA2 data, drop, drop, true"). Its sigscript starts with 0x08 || n.
-fn forged_ev(real: &[u8], n: i64, value: i64, c: Hash, daa: u64) -> Inp {
-    let data_len = real.len() - 6;
-    let mut redeem = vec![0x4d, (data_len & 0xff) as u8, (data_len >> 8) as u8];
-    redeem.extend_from_slice(&real[3..3 + data_len]);
-    redeem.extend([0x75, 0x75, 0x51]);
-    assert_eq!(redeem.len(), real.len());
+/// real order's state under another template. Its sigscript starts with 0x08 || n.
+fn forged_ev(art: &SilAbiArtifact, n: i64, value: i64, c: Hash, daa: u64) -> Inp {
+    let redeem = common::look_alike(art);
     let mut ss = vec![0x08];
     ss.extend(n.to_le_bytes());
     ss.extend(push(&redeem));
@@ -1099,7 +1094,7 @@ fn add_ev(f: &Fx, s: &mut Scn, e: &Ev) -> (i64, i64) {
                 call(&art, "settle", vec![nb(0), iv(tk), iv(0), iv(0)], "ev.ask.refund", CARRIER, e.cov, e.daa)
             }
             EvMode::Cancel => call(&art, "cancel", vec![Arg::SigPos(f.maker_c, 0x01)], "ev.ask.cancel", CARRIER, e.cov, e.daa),
-            EvMode::Forged => forged_ev(&bytecode(&art), n * whole, CARRIER, e.cov, e.daa),
+            EvMode::Forged => forged_ev(&art, n * whole, CARRIER, e.cov, e.daa),
             EvMode::NotP2sh => not_p2sh_ev(&bytecode(&art), n * whole, CARRIER, e.cov, e.daa),
         };
         inp.seq = e.interval as u64;
@@ -1137,7 +1132,7 @@ fn add_ev(f: &Fx, s: &mut Scn, e: &Ev) -> (i64, i64) {
             EvMode::RefundPush => refund_push_ev(&art, n * whole, v, e.cov, e.daa),
             EvMode::Cancel => call(&art, "cancel", vec![Arg::SigPos(f.maker_c, 0x01)], "ev.bid.cancel", v, e.cov, e.daa),
             EvMode::ZeroFill => call(&art, "fill", vec![nb(0), iv(ei as i64 + 1), iv(t_arg)], "ev.bid.fill0", v, e.cov, e.daa),
-            EvMode::Forged => forged_ev(&bytecode(&art), n * whole, v, e.cov, e.daa),
+            EvMode::Forged => forged_ev(&art, n * whole, v, e.cov, e.daa),
             EvMode::NotP2sh => not_p2sh_ev(&bytecode(&art), n * whole, v, e.cov, e.daa),
         };
         inp.seq = e.interval as u64;
@@ -5099,7 +5094,7 @@ fn v3_buy_audit_cond_bid() {
     let v = condb_value(&hs);
     let spend = quote_raw(4 * WHOLE, hs.tp + hs.tip, -SCALE, 0);
     assert!(spend < 0);
-    let s = Scn {
+    let mut s = Scn {
         name: "NAU-CB04 hostile field: a conditional buy at scale -1000 (its delivery takes the escrow and 4 x the quote from the seller)"
             .into(),
         inputs: vec![
@@ -5120,11 +5115,11 @@ fn v3_buy_audit_cond_bid() {
         outputs: vec![
             out(hs.dc, t.spk(4 * WHOLE, &m, SCHEME_P2PK), Some((1, TOKEN_COV))),
             out(20 * KAS + CARRIER + spend - NET_FEE, p2pk_spk(&taker), None),
-            out(v - spend - hs.dc, p2pk_spk(&m), None),
         ],
         lock_time: NOW,
         payload: vec![],
     };
+    push_refunds(&mut s, &[(v - spend - hs.dc, m)]);
     run_bad(n, &s, 0);
     let nt = CondBP { tip: -TIP, ..oco.clone() };
     run_bad(

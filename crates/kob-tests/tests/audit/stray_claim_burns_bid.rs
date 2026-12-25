@@ -72,7 +72,7 @@ fn sum_out(tx: &Transaction) -> u64 {
 }
 
 /// The honest cancel of O (inputs O, C; outputs Y to W and the change) reordered as C, X, O with
-/// the change first, where X is B spent by `fill(Y, 0, 0, 0)` in the real world and a zero-unit
+/// the change first, where X is B spent by `fill(Y, 0, 0, 0, 0)` in the real world and a zero-unit
 /// stray of O in the claimed one. B is at input 1, so its delivery is output 1: the Y that C sends
 /// back to W. Both worlds share every outpoint and output, and O is signed by `o_signer` over the
 /// real one.
@@ -115,7 +115,7 @@ fn worlds(o_signer: u8) -> Worlds {
         template: TemplateId::KobBid,
         state: b.encode(),
         entry: "fill".into(),
-        args: vec![Arg::Bytes(Y.to_le_bytes().to_vec()), Arg::Int(0), Arg::Int(0), Arg::Int(0)],
+        args: vec![Arg::Bytes(Y.to_le_bytes().to_vec()), Arg::Int(0), Arg::Int(0), Arg::Int(0), Arg::Int(0)],
     };
     let outpoint = TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x3b; 32]), index: 3 };
     let mut real = honest.clone();

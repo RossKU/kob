@@ -712,7 +712,7 @@ fn cross(net: &Net, f: &Fx, p: &CurveP, n: i64, bid_price: i64) -> Scn {
                 role: Role::Call {
                     art: bid.clone(),
                     entry: "fill",
-                    args: vec![bytes(&n.to_le_bytes()), int(2), int(0), int(0)],
+                    args: vec![bytes(&n.to_le_bytes()), int(2), int(0), int(0), int(0)],
                     name: "bid.fill",
                 },
                 outpoint: None,

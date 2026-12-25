@@ -161,7 +161,7 @@ fn maker_units(built: &BuiltTx) -> i64 {
 #[test]
 fn every_retired_template_is_cancelled_by_its_maker_in_the_engine() {
     let maker_spk = format!("0000{}", to_hex(kob_protocol::script::p2pk_spk(&pk(MAKER_A)).script()));
-    assert_eq!(retired().len(), 51);
+    assert_eq!(retired().len(), 63);
     for r in retired() {
         let p = program_of(r.kind);
         let (state, value) = order_of(r.kind, p);
