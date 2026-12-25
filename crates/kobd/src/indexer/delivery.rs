@@ -78,8 +78,8 @@ pub fn bought_token(s: &AnyState) -> Option<BoughtToken> {
 
 /// Argument index of the time `t` of a fill, where it is not the call's last argument.
 ///
-/// `KobBid.fill(nb, tokIn, t, form)` and `KobCondBid.settle(nb, tokIn, leg, ev, t, form)` end with
-/// `form`. The KRON twins have the same positions, without `form`.
+/// `KobBid.fill(nb, tokIn, t, form, refundOut)` and `KobCondBid.settle(nb, tokIn, leg, ev, t, form,
+/// refundOut)`. The KRON twins have the same positions, without `form`.
 pub fn time_arg(template: TemplateId) -> Option<usize> {
     match template {
         TemplateId::KobBid | TemplateId::KobBidKron => Some(2),

@@ -4820,8 +4820,7 @@ fn plant_tok(f: &Fx, s: &mut Scn, k: usize, look: bool) -> Vec<u8> {
 /// Appends an output of `v` sompi to `to` bound to covenant id c (authorising input `auth`), funded from the last output.
 /// A terminal bid fill with a refund keeps the refund as its LAST output: an output added by an attack goes in front of it.
 fn put_before_refund(s: &mut Scn, o: TransactionOutput) {
-    let at = s.outputs.len() - 1;
-    s.outputs.insert(at, o);
+    insert_output!(s, s.outputs.len() - 1, o);
 }
 /// bind_extra for a scenario whose last output is the maker's refund: the KAS comes from the taker's output in front of it,
 /// the extra output of covenant `c` goes in front of the refund.
@@ -5515,8 +5514,9 @@ fn v3_buy_audit_ifd_ask() {
     rs[295] = 0x07;
     rs[296..303].copy_from_slice(&[0u8; 7]);
     rs[303] = 0x61; // OP_NOP
-    let mut ss = encode_entry_sig_script(&art, "settle", &[bytes(&(4 * WHOLE).to_le_bytes()), int(1), int(0), int(0), int(0), int(0)])
-        .expect("encode settle");
+    let mut ss =
+        encode_entry_sig_script(&art, "settle", &[bytes(&(4 * WHOLE).to_le_bytes()), int(1), int(0), int(0), int(0), int(0), int(0)])
+            .expect("encode settle");
     ss.extend_from_slice(&push(&rs));
     let x_in = s.inputs[0].entry.clone();
     s.inputs[0] = Inp {
@@ -5978,7 +5978,7 @@ fn v3_buy_cond_refund() {
     s.outputs[0].value += rv;
     run_bad(n, &with_name(s, "BRC27 remainder exactly REFUND_MIN with everything on the delivery (the old layout)"), 0);
     let mut s = brc_fill(&f, KAS - 1);
-    s.outputs.push(out(KAS - 1, p2pk_spk(&m), None));
+    push_refunds(&mut s, &[(KAS - 1, m)]);
     s.outputs[0].value -= (KAS - 1) as u64;
     run_bad(n, &with_name(s, "BRC28 remainder REFUND_MIN - 1 split off to the maker (the delivery must hold all of it)"), 0);
     let mut s = brc_fill(&f, 14 * KAS);

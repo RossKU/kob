@@ -88,11 +88,34 @@ describe('selling into a Collected bid that has bought', () => {
     consensusCheck(K, p.built!, [MAKER_SK]);
     const tx = p.built!.tx;
     const i = tx.inputs.findIndex((x) => x.utxo.covenantId === bid.utxo.covenantId);
-    const r = tx.outputs.length - 1 - i;
-    expect(tx.outputs[r]).toMatchObject({ scriptPublicKey: `000020${OTHER_PK}ac`, value: (BigInt(bid.utxo.order.amount) - 21n * PRICE).toString(), covenant: null });
+    // the output the fill names in its last argument, its value rounded up to the input index modulo 256
+    const plan = p.built!.plans[i]!;
+    const at = plan.kind === 'entry' ? plan.args.at(-1) : undefined;
+    const r = at?.kind === 'int' ? Number(at.value) : -1;
+    const rem = BigInt(bid.utxo.order.amount) - 21n * PRICE;
+    const value = rem + ((BigInt(i) - rem) % 256n + 256n) % 256n;
+    expect(tx.outputs[r]).toMatchObject({ scriptPublicKey: `000020${OTHER_PK}ac`, value: value.toString(), covenant: null });
     const d = decodeSigning({ kob: K, built: p.built!, maker: MAKER_PK, expected: expectedFromPlan(p), nodeInputs: nodeFactsOf(p.built!) });
     expect(d.blocking.map((b) => `${b.code}: ${b.message}`)).toEqual([]);
     expect(d.outputs[r]).toMatchObject({ kind: 'fill-payout', recipient: OTHER_PK });
+  });
+
+  it('two bids at the limit whose payments each lose half a sompi: the decoder accepts the sum', () => {
+    const price = 250_000_500n; // 1.001 tokens cost 250,250,500.5 sompi
+    const bids = [1, 2].map((k) => {
+      const env: PlanEnv = { ...makeEnv({ market: M, book: { asks: [], bids: [] } }), maker: OTHER_PK, funding: [keyUtxo(BigInt(10_000 + k) * KAS, OTHER_PK)], tokenUtxos: [] };
+      const b = planOrder(env, { type: 'limit', side: 'buy', amount: 10n * TOK, price, minFill: TOK });
+      expect(errors(b)).toEqual([]);
+      const { covenantId, order } = snapshotOfRecovered(K.recoverOrders(b.built!.tx)[0]!, CLOCK.daa - 1000n);
+      return { row: { covenantId, price, amount: TOK + 1n, tip: 0n }, utxo: { covenantId, order, custody: null } as BookOrderUtxo };
+    });
+    expect(bids[0]!.row.covenantId).not.toBe(bids[1]!.row.covenantId);
+    const book: BookView = { asks: [], bids: [{ price, amount: 2n * (TOK + 1n), orders: 2 }], askOrders: [], bidOrders: bids.map((b) => b.row) };
+    const p = planOrder({ ...makeEnv({ book, tokenAmounts: [100n * TOK] }), bookOrders: new Map(bids.map((b) => [b.row.covenantId.toLowerCase(), b.utxo])) }, { type: 'limit', side: 'sell', amount: 2n * (TOK + 1n), price, crossing: 'take' });
+    expect(errors(p)).toEqual([]);
+    expect(p.take).toMatchObject({ amount: 2n * (TOK + 1n), kas: 2n * 250_250_500n });
+    const d = decodeSigning({ kob: K, built: p.built!, maker: MAKER_PK, expected: expectedFromPlan(p), nodeInputs: nodeFactsOf(p.built!) });
+    expect(d.blocking.map((b) => `${b.code}: ${b.message}`)).toEqual([]);
   });
 
   it('negative: without its bought-custody the bid is not taken (it was refused at build before)', () => {

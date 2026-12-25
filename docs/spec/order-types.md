@@ -213,7 +213,10 @@ A bid's fill names the output that returns its unspent KAS (`refundOut`, any ind
 transaction that also fills orders of other programs is free to give its last outputs to them.
 Known limits of that output (`refundTo`): it may have the index of any input without a covenant id, including another
 program's script, and an input of another covenant claims only the output of its own index. A program that pays the same
-key at an output it picks in another way could count a bid's refund as its own payment; no KOB script does.
+key at an output it picks in another way could count a bid's refund as its own payment. Among KOB's scripts only the bids of the retired generations do
+(`docs/spec/template-retirement.md`): their refund output is `M - 1 - i` with any value from the remainder up, so a
+hand-built transaction can end an old and a new bid of one maker with one refund output, and the maker loses the smaller
+of the two. A maker therefore cancels the old bids, and the old if-done sells whose exits are bids, before placing new ones.
 
 ## Order types
 

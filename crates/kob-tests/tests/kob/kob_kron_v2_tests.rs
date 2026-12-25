@@ -4215,9 +4215,7 @@ fn v2_lifecycle_stray_custody_body(f: &Fx) {
     let mb = pk(&f.maker_b);
     set_leader_next(&mut s, 1, vec![tok_state(4_000, &mb, SCHEME_P2PK), tok_state(3_000, &taker, SCHEME_P2PK)]);
     // (before the bid's refund, which stays the last output)
-    let at = s.outputs.len() - 1;
-    s.outputs.insert(at, out(CARRIER, tk.spk(3_000, &taker, SCHEME_P2PK), Some((1, TOKEN_COV))));
-    set_refund_out(&mut s, 0, at as i64 + 1);
+    insert_output!(s, s.outputs.len() - 1, out(CARRIER, tk.spk(3_000, &taker, SCHEME_P2PK), Some((1, TOKEN_COV))));
     run_bad(n, &s, 0);
     let mut s =
         with_name(s9(&f, "refund", NO_EXPIRY, (1_000 + MAX_IDLE) as u64), "NS6 bid refund co-spends a 3,000 stray owned by the bid");
@@ -5941,7 +5939,7 @@ fn bind_extra(s: &mut Scn, c: Hash, auth: u16, to: &[u8; 32], v: i64) {
     // terminal bid fill's refund stays the last output)
     let l = s.outputs.iter().rposition(|o| o.script_public_key == p2pk_spk(to) && o.covenant.is_none()).unwrap_or(s.outputs.len() - 1);
     s.outputs[l].value -= v as u64;
-    s.outputs.insert(l + 1, out(v, p2pk_spk(to), Some((auth, c))));
+    insert_output!(s, l + 1, out(v, p2pk_spk(to), Some((auth, c))));
 }
 /// Spends a P2PK UTXO of `kp` (value v) that carries covenant id c (a sibling UTXO of an order's id); its value goes to
 /// the last output.
@@ -6388,10 +6386,9 @@ fn v3_audit_bid_kron_body(f: &Fx) {
         Wit::P2pk(f.taker),
         1_000,
     ));
-    s.outputs.insert(1, out(CARRIER, t.spk(TOK, &taker, SCHEME_P2PK), Some((3, OTHER_COV))));
-    // (a spare output before the refund keeps its slot, M - 1 = 4, past the 4 inputs: slot 3 would be the other covenant's token input)
-    let at = s.outputs.len() - 1;
-    s.outputs.insert(at, out(0, p2pk_spk(&taker), None));
+    insert_output!(s, 1, out(CARRIER, t.spk(TOK, &taker, SCHEME_P2PK), Some((3, OTHER_COV))));
+    // (a spare output puts the refund at 4, past the 4 inputs: output 3 is the index of the other covenant's token input)
+    insert_output!(s, s.outputs.len() - 1, out(0, p2pk_spk(&taker), None));
     set_arg(&mut s, 0, 1, iv(3));
     run_bad(n, &s, 0);
     // a planted look-alike holder of the token's covenant id: the delivery is built from its bytes (an anyone-can-spend
@@ -6415,7 +6412,7 @@ fn v3_audit_bid_kron_body(f: &Fx) {
     set_leader_next(&mut s, 1, vec![tok_state(4 * TOK, &taker, SCHEME_P2PK)]);
     // (the seller's KAS is output 1; the refund stays the last output)
     s.outputs[1].value -= CARRIER as u64;
-    s.outputs.insert(2, out(CARRIER, t.spk(4 * TOK, &taker, SCHEME_P2PK), Some((1, TOKEN_COV))));
+    insert_output!(s, 2, out(CARRIER, t.spk(4 * TOK, &taker, SCHEME_P2PK), Some((1, TOKEN_COV))));
     run_bad(n, &s, 0);
 
     // continuation and termination
@@ -7440,7 +7437,7 @@ fn v3_bid_refund_kron_body(f: &Fx) {
         "NBR07 rem = REFUND_MIN - 1 split off a delivery that keeps only deliveryCarrier",
     );
     s.outputs[0].value -= REFUND_MIN as u64 - 1;
-    s.outputs.push(out(REFUND_MIN - 1, p2pk_spk(&pk(mb)), None));
+    push_refund(&mut s, 0, Some(out(REFUND_MIN - 1, p2pk_spk(&pk(mb)), None)));
     run_bad(n, &s, 0);
     let mut s = with_name(
         br_scn(f, &[BrBid::new(mb, 1, 4 * TOK, REFUND_MIN - 1)], 1),

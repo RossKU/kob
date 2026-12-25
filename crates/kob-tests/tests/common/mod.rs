@@ -137,6 +137,28 @@ pub fn pad_args(artifact: &SilAbiArtifact, entry: &str, args: &[ArtifactValue]) 
     v
 }
 
+/// Inserts output `$o` at `$at` and moves the refund index of every bid fill that names an output from there on, so an
+/// attack that adds an output is refused for what it adds, not for a refund out of place. The suite has its own `Role` and
+/// `Arg`.
+#[macro_export]
+macro_rules! insert_output {
+    ($s:expr, $at:expr, $o:expr) => {{
+        let at: usize = $at;
+        $s.outputs.insert(at, $o);
+        for i in $s.inputs.iter_mut() {
+            let Role::Call { art, entry, args, .. } = &mut i.role else { continue };
+            let Some(e) = common::entry_by_name(art, entry) else { continue };
+            if args.len() != e.params.len() || e.params.last().is_none_or(|p| p.name != "refundOut") {
+                continue;
+            }
+            match args.last_mut() {
+                Some(Arg::V(ArtifactValue::Int(r))) if *r >= at as i64 => *r += 1,
+                _ => {}
+            }
+        }
+    }};
+}
+
 /// The layouts a filler may and may not give the refund of a terminal bid fill, by the output its last argument names.
 ///
 /// `$one` is a fill of one bid (input 0): [delivery, seller's KAS, refund]. `$two` fills two bids of one maker (inputs 0

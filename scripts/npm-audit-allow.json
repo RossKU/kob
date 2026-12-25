@@ -1,4 +1,19 @@
 {
   "about": "npm advisories accepted by scripts/npm-audit.mjs (CI job deps), each with its reason, as .cargo/deny.toml does for RustSec. Remove an entry when its fix is released.",
-  "allow": []
+  "allow": [
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "dirs": [
+        "web"
+      ],
+      "reason": "domutils below 4.0.3; dev-only, through @preact/preset-vite -> vite-prerender-plugin -> node-html-parser -> css-select, and no @preact/preset-vite release takes a fixed one. The plugin parses HTML only when prerendering is on; the build does not turn it on (web/vite.config.ts)"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "dirs": [
+        "web"
+      ],
+      "reason": "domutils below 4.0.3; dev-only, through @preact/preset-vite -> vite-prerender-plugin -> node-html-parser -> css-select, and no @preact/preset-vite release takes a fixed one. The plugin parses HTML only when prerendering is on; the build does not turn it on (web/vite.config.ts)"
+    }
+  ]
 }

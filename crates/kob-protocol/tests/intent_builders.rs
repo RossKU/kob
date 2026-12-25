@@ -1136,6 +1136,33 @@ fn the_router_accepts_only_the_delivery_of_the_bid_mode() {
     }
 }
 
+/// A refund may sit at any output, so a custody bid that ends without one can come before a plain bid that ends with one.
+#[test]
+fn a_custody_bid_without_a_refund_goes_before_a_plain_bid_with_one() {
+    let p = RUNS[0];
+    for name in ["TokenToKas_sell2_c_out", "TokenSwap_swap2_out_c"] {
+        let actor = Actor::by_name(name).unwrap();
+        let (asks, mut bids) = legs_for(actor, p);
+        let (state, value, lock, merchant_kas) = state_for(actor, p, &asks, &bids);
+        let rem = |b: &IntentBid| {
+            let s = &b.order.state;
+            let released = if b.custody.is_some() { 0 } else { s.delivery_carrier };
+            b.order.utxo.amount as i64 - s.spend(b.amount, 0, 1_000).unwrap() - released
+        };
+        // the custody bid keeps less than 1 KAS, the plain one more
+        bids[0].order.utxo.amount -= (rem(&bids[0]) - KAS as i64 / 2) as u64;
+        assert!(bids[0].custody.is_some() && rem(&bids[0]) < KAS as i64);
+        assert!(bids[1].custody.is_none() && rem(&bids[1]) >= KAS as i64);
+        let c = create(actor, state, p, value, lock);
+        let r = exec_req(&c, actor, asks, bids, merchant_kas);
+        let (tx, ..) = validate_exec(&r).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let maker = kob_protocol::script::p2pk_spk(&r.bids[1].order.state.maker);
+        let paid: Vec<_> = tx.outputs.iter().filter(|o| o.script_public_key == maker).collect();
+        assert_eq!(paid.len(), 1, "{name}: the plain bid's refund");
+        assert_eq!(paid[0].value % 256, input_of(&tx, &r.bids[1].order.utxo) as u64, "{name}: its tag");
+    }
+}
+
 /// The builder's custody rules. A bid that holds a bought-custody needs a custody actor and its custody input, exactly
 /// its own (`bought` units, owned by its id, scheme 0x04, its commitment), and only a mode-1 bid with `bought > 0` has
 /// one. The custody bids are put first whatever order the keeper names them in.

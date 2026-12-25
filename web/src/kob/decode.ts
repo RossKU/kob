@@ -996,6 +996,8 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
    * Only exactly that payment is the bid's.
    */
   const bidRefunds = new Map<number, { maker: Hex; value: bigint }>();
+  /** What the wallet pays for that rounding, at most 255 sompi a bid: a cost of the transaction, like the fee. */
+  let refundRounding = 0n;
   for (const f of takeFills) {
     if (f.side !== 'bid' || tx.outputs.some((o) => o.covenant?.covenantId === f.covenantId)) continue;
     const os = orderStates.get(f.input)!;
@@ -1020,6 +1022,7 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
     if (rem < ONE_KAS || at === null || at < 0n || at >= BigInt(tx.outputs.length)) continue;
     const tag = (((BigInt(f.input) - rem) % 256n) + 256n) % 256n;
     bidRefunds.set(Number(at), { maker: f.maker, value: rem + tag });
+    refundRounding += tag;
   }
   /**
    * inputs that belong to the orders taken (each order and its custody), which are not the wallet's
@@ -2390,7 +2393,9 @@ export function decodeSigning(input: DecodeInput): SigningSummary {
       const ids = takeFills.map((f) => f.covenantId ?? '').sort().join(',');
       if (ids !== [...x.orders].sort().join(',')) add('take-orders', `the plan takes ${x.orders.length} order(s), the transaction fills ${takeFills.length} other or more`, { params: { expected: x.orders.length, actual: takeFills.length } });
       if (take.amount !== x.amount) add('take-amount', `the plan fills on-chain amount ${x.amount}, the transaction's orders fill ${take.amount}`, { params: { expected: x.amount, actual: take.amount } });
-      if (x.side === 'buy' ? take.kas > x.bound : take.kas < x.bound) {
+      // each order rounds its own payment to a whole sompi, the bound rounds once
+      const slack = BigInt(takeFills.length) - 1n + (x.side === 'sell' ? refundRounding : 0n);
+      if (x.side === 'buy' ? take.kas > x.bound + slack : take.kas + slack < x.bound) {
         add('take-price', `the wallet would ${x.side === 'buy' ? 'pay' : 'get'} ${formatKas(take.kas)} KAS, ${x.side === 'buy' ? 'more' : 'less'} than ${formatKas(x.bound)} KAS at your limit`, { params: { kas: take.kas, bound: x.bound } });
       }
     }

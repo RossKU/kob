@@ -129,7 +129,7 @@ function cancelWithBid(): { claimed: BuiltTx; real: BuiltTx } {
   const b = bidB();
   real.tx.inputs[1]!.utxo = { ...real.tx.inputs[1]!.utxo, amount: escrowB().toString(), scriptPublicKey: kob.scriptPublicKey(b), covenantId: B_COV };
   const le = Array.from({ length: 8 }, (_, k) => Number((Y >> BigInt(8 * k)) & 0xffn).toString(16).padStart(2, '0')).join('');
-  real.plans[1] = { kind: 'entry', template: 'KobBid', state: kob.encodeState(b), entry: 'fill', args: [{ kind: 'bytes', value: le }, { kind: 'int', value: '0' }, { kind: 'int', value: '0' }, { kind: 'int', value: '0' }] } as Entry;
+  real.plans[1] = { kind: 'entry', template: 'KobBid', state: kob.encodeState(b), entry: 'fill', args: [{ kind: 'bytes', value: le }, { kind: 'int', value: '0' }, { kind: 'int', value: '0' }, { kind: 'int', value: '0' }, { kind: 'int', value: '0' }] } as Entry;
   real.roles[1] = 'KobBid.fill.close@KCC20Ref';
   return { claimed, real };
 }

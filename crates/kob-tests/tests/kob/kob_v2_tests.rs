@@ -4991,18 +4991,16 @@ fn v3_rounding() {
     s.outputs[0].value -= 1;
     s.outputs[2].value += 1;
     run_bad(n, &s, 0);
+    // an escrow that leaves 256 k + 1 sompi: one sompi less is the refund's previous value of that tag
     let ioc = BidP { tif: 1, ..bp.clone() };
-    run_ok(
-        n,
-        &with_name(s6_with(&f, &ioc, 4_321, 10 * TOK, ioc.price, 0), "V3B03b+ IOC bid: 4321 bought, the rest rides on the delivery"),
-    );
-    let mut s = with_name(
-        s6_with(&f, &ioc, 4_321, 10 * TOK, ioc.price, 0),
-        "V3B03b IOC bid (terminating): spend one sompi above the floor (the refund one sompi short)",
-    );
+    let v = ioc.funded(10 * TOK);
+    let v = v + (1 - (v - quote_at(4_321, ioc.price + ioc.tip, ioc.scale, false).expect("spend") - ioc.dc)).rem_euclid(256);
+    let last = || s6_value(&f, &ioc, 4_321, v, ioc.price, 0);
+    run_ok(n, &with_name(last(), "V3B03b+ IOC bid: 4321 bought, the rest returns to the maker"));
+    let mut s = with_name(last(), "V3B03b IOC bid (terminating): spend one sompi above the floor (the refund that of one sompi less)");
     let r = s.outputs.len() - 1;
-    s.outputs[r].value -= 1;
-    s.outputs[1].value += 1;
+    s.outputs[r].value -= 256;
+    s.outputs[1].value += 256;
     run_bad(n, &s, 0);
     let mut s = with_name(
         s6_with(&f, &bp, 4_321, 10 * TOK, bp.price, 0),
@@ -5599,8 +5597,7 @@ fn fake_holder(t: &Token, real: &[u8]) -> Vec<u8> {
 /// Appends an output of `v` sompi to `to` bound to covenant id c (authorising input `auth`), funded from the last output.
 /// A terminal bid fill with a refund keeps the refund as its LAST output: an output added by an attack goes in front of it.
 fn put_before_refund(s: &mut Scn, o: TransactionOutput) {
-    let at = s.outputs.len() - 1;
-    s.outputs.insert(at, o);
+    insert_output!(s, s.outputs.len() - 1, o);
 }
 /// bind_extra for a scenario whose last output is the maker's refund: the KAS comes from the taker's output in front of it,
 /// the extra output of covenant `c` goes in front of the refund.
@@ -5981,7 +5978,7 @@ fn v3_audit_bid() {
     let hb = BidP { scale: -SCALE, tif: 1, ..bp.clone() };
     let (v, r) = (25 * KAS, P245 + TIP);
     let all_in = quote_raw(4 * TOK, r, -SCALE, 0);
-    let s = Scn {
+    let mut s = Scn {
         name: "NAU-B04 hostile field: an IOC bid at scale -1000 (its delivery takes the escrow and 4 x the quote from the seller)"
             .into(),
         inputs: vec![
@@ -6002,11 +5999,11 @@ fn v3_audit_bid() {
         outputs: vec![
             out(DC, t.spk(4 * TOK, &mb, SCHEME_P2PK), Some((1, TOKEN_COV))),
             out(20 * KAS + CARRIER - NET_FEE, p2pk_spk(&taker), None),
-            out(v - all_in - DC, p2pk_spk(&mb), None),
         ],
         lock_time: NOW,
         payload: vec![],
     };
+    push_refunds(&mut s, &[(v - all_in - DC, mb)]);
     run_bad(n, &s, 0);
     run_bad(
         n,
@@ -7206,7 +7203,7 @@ fn v3_bid_refund() {
     s.outputs[0].value += rv;
     run_bad(n, &with_name(s, "BR27 remainder exactly REFUND_MIN with everything on the delivery (the old layout)"), 0);
     let mut s = br_ioc(&f, KAS - 1);
-    s.outputs.push(out(KAS - 1, p2pk_spk(&b_key), None));
+    push_refunds(&mut s, &[(KAS - 1, b_key)]);
     s.outputs[0].value -= (KAS - 1) as u64;
     run_bad(n, &with_name(s, "BR28 remainder REFUND_MIN - 1 split off to the maker (the delivery must hold all of it)"), 0);
     let mut s = br_ioc(&f, 14 * KAS);

@@ -4481,7 +4481,7 @@ fn bind_extra(s: &mut Scn, c: Hash, auth: u16, to: &[u8; 32], v: i64) {
     // terminal bid fill's refund stays the last output)
     let l = s.outputs.iter().rposition(|o| o.script_public_key == p2pk_spk(to) && o.covenant.is_none()).unwrap_or(s.outputs.len() - 1);
     s.outputs[l].value -= v as u64;
-    s.outputs.insert(l + 1, out(v, p2pk_spk(to), Some((auth, c))));
+    insert_output!(s, l + 1, out(v, p2pk_spk(to), Some((auth, c))));
 }
 /// Spends a P2PK UTXO of `kp` (value v) that carries covenant id c (a sibling UTXO of an order's id); its value goes to
 /// the last output.
@@ -5075,8 +5075,8 @@ fn audit_ifd_ask(f: &Fx) {
     assert!(rs[o + 1..o + 9].iter().all(|&b| b == 0), "armed 0");
     rs[o] = 0x4c;
     rs[o + 1] = 0x07;
-    let mut ss =
-        encode_entry_sig_script(&art, "settle", &[bytes(&(4 * TOK).to_le_bytes()), int(1), int(0), int(0), int(0)]).expect("encode");
+    let mut ss = encode_entry_sig_script(&art, "settle", &[bytes(&(4 * TOK).to_le_bytes()), int(1), int(0), int(0), int(0), int(0)])
+        .expect("encode");
     ss.extend(push(&rs));
     let xv = s.inputs[0].entry.amount;
     s.inputs[0] = Inp {
@@ -5497,7 +5497,7 @@ fn bid_refund(f: &Fx) {
         "NBR07 rem = REFUND_MIN - 1 split off a delivery that keeps only deliveryCarrier",
     );
     s.outputs[0].value -= REFUND_MIN as u64 - 1;
-    s.outputs.push(out(REFUND_MIN - 1, p2pk_spk(&pk(mb)), None));
+    put_refund(&mut s, 0, Some(out(REFUND_MIN - 1, p2pk_spk(&pk(mb)), None)));
     run_bad(&s, 0);
     let mut s = with_name(
         br_conds(f, &[BrCond::new(mb, 4 * TOK, REFUND_MIN - 1)], 1),
