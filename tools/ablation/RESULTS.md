@@ -1,5 +1,32 @@
 # Ablation results
 
+## The four bid contracts with the named refund output (2026-12-25)
+
+The templates changed: the filler names the refund output of an ending bid (`docs/releases/changes-2026-12-25.md`). Every entry of
+`KobBid`, `KobCondBid`, `KobBidKron` and `KobCondBidKron` was run (`--jobs 2`, debug executables; KCC-20 3 / 3 program: KCC20Ref), and
+the 11 entries below again after their repair:
+
+| | Entries | Confirmed | Held |
+|---|---|---|---|
+| full run | 400 | 380 / 391 | 9 / 9 |
+| re-run of the 11 | 11 | 11 / 11 | |
+| **after the re-run** | **400** | **391 / 391** | **9 / 9** |
+
+No attack was accepted by the unmutated contracts. Why the 11 were open:
+
+* `TB-tpl` / `TV-tpl` in both buy suites, `AU-CB-2`, `AU-KCB-2`: the forged trigger evidence overwrote the first bytes of the state, so the
+  check of the evidence's state span refused it before the template hash did. The forged script now has the genuine span and other code
+  behind it (`common::look_alike`).
+* `DM-32`: a refund whose first argument reads as a fill is refused by a second check too, on the first byte of the signature script. The
+  entry now removes both.
+* `AU-CB-8`: its last fill put the refund at the old fixed position. It now names the output.
+* `TB-bidext`, `TV-bidext`, `TV-ext`: their baseline did not run, because the test executable was built in a folder that no longer exists.
+
+**Static check**: 1,611 edits applied, 0 edit errors. `coverage.mjs`: of 1,431 `require` lines 135 are not mutated. The lines of the
+new refund rule all are. Of the 135, most came with the checks added after the full run below and have no entry yet: the subnetwork id
+(48 lines), the constant bytes of a state span (30 with the length dispatch) and the first byte of a cancel's or refund's signature
+script (6).
+
 ## Full run (2026-11-24, audit AUD-COV): every require has an entry or a documented reason
 
 Catalogs and harness of `a7e9d9ef2` (the executables of the full run were built from it), the re-run of three repaired

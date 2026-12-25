@@ -75,6 +75,7 @@ above are.
 | [releases/mainnet-0.2.0.md](releases/mainnet-0.2.0.md) | Draft release notes of 0.2.0, the first mainnet release: what an operator must act on since `v0.1.0` |
 | [releases/mainnet-launch.md](releases/mainnet-launch.md) | The mainnet launch runbook for the web app and the public indexer: order of steps, checks, rate limits and rollback. It names the two `.patch` files of this folder, the docs changes of the release commit and of launch day |
 | [releases/changes-2026-11-26.md](releases/changes-2026-11-26.md) | The changes that reached master from 2026-11-23 to 2026-11-26 |
+| [releases/changes-2026-12-25.md](releases/changes-2026-12-25.md) | A bid's fill names the output of its refund: the new template generation, what makers and executors do, how to build a fill |
 | [releases/tn10-2026-11-18.md](releases/tn10-2026-11-18.md), [releases/tn10-2026-11-26.md](releases/tn10-2026-11-26.md) | Testnet-10 upgrade notes: what to do before the upgrade and what is new |
 | [releases/mm-bot-handover.md](releases/mm-bot-handover.md) | Handover for the operator who runs `tools/mm-bot` on a mainnet book |
 

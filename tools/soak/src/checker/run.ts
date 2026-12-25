@@ -740,7 +740,7 @@ async function evidenceIn(x: Ctx, e: EventView): Promise<EvidenceFact[]> {
   // evidence is a fill of the SAME token (the stop's own): the event's token
   const token = e.token ?? x.token;
   for (let i = 0; i < 6; i++) {
-    const p = await x.A.fills({ token, limit: 200, before });
+    const p = await x.A.fills({ token, limit: 200, before: before?.toString() });
     fills.push(...p.items.filter((f) => f.txid === e.txid && f.covenant_id !== e.covenant_id && f.kind === 'fill'));
     const oldest = p.items[p.items.length - 1];
     if (!p.next_cursor || !oldest || oldest.id < e.id - EVIDENCE_ID_WINDOW) break;
@@ -851,7 +851,7 @@ async function fillsStep(x: Ctx): Promise<void> {
   // Every soak token at once (no token filter), so the fills one transaction makes in several books
   // are read together.
   for (let i = 0; i < 1000; i++) {
-    const p = await A.fills({ limit: 200, before });
+    const p = await A.fills({ limit: 200, before: before?.toString() });
     fresh.push(...p.items.filter((e) => !e.token || x.tokens.includes(e.token)));
     const oldest = p.items[p.items.length - 1];
     if (!p.next_cursor || !oldest) break;
@@ -1587,7 +1587,7 @@ async function fillKeys(ix: HttpIndexer, fromDaa: number, toDaa: number): Promis
   let before: number | undefined;
   let below = 0;
   for (let i = 0; i < 1000; i++) {
-    const p = await ix.fills({ limit: 200, before });
+    const p = await ix.fills({ limit: 200, before: before?.toString() });
     for (const e of p.items) if (e.daa > fromDaa && e.daa <= toDaa) out.push(`${e.covenant_id}:${e.txid}:${e.amount}`);
     const oldest = p.items[p.items.length - 1];
     if (!p.next_cursor || !oldest) break;
