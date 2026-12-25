@@ -228,9 +228,10 @@ fn kcc(s: &TokenState) -> Kcc20State {
 }
 
 /// The plain (mode-0) fill of `n` base units of `order` (at input 0) by the taker selling a fresh synthetic token coin, in the shape
-/// `kob_protocol::build` gives it: `fill(nb, tokIn, t, form)`; the delivery at output 0 (a carrier plus `used(n) - spend`); the
-/// continuation, `left - deliveryCarrier`, while the bid can continue, else the unspent KAS beyond a carrier at the refund slot
-/// `M - 1` (from REFUND_MIN up; below it rides on the delivery); the taker's change, paid `spend`.
+/// `kob_protocol::build` gives it: `fill(nb, tokIn, t, form, refundOut)`; the delivery at output 0 (a carrier plus
+/// `used(n) - spend`); the continuation, `left - deliveryCarrier`, while the bid can continue; the taker's change, paid `spend`;
+/// for a bid that ends, the unspent KAS beyond a carrier as the refund the fill names (from REFUND_MIN up; below it rides on the
+/// delivery).
 pub fn bid_fill(c: &Ctx, order: &OrderUtxo<BidState>, n: i64) -> BuiltTx {
     let s = &order.state;
     let cov = order.utxo.covenant_id.expect("an order UTXO");
@@ -245,7 +246,7 @@ pub fn bid_fill(c: &Ctx, order: &OrderUtxo<BidState>, n: i64) -> BuiltTx {
         template: TemplateId::KobBid,
         state: state.encode(),
         entry: "fill".into(),
-        args: vec![Arg::Bytes(n.to_le_bytes().to_vec()), Arg::Int(1), Arg::Int(0), Arg::Int(0)],
+        args: vec![Arg::Bytes(n.to_le_bytes().to_vec()), Arg::Int(1), Arg::Int(0), Arg::Int(0), Arg::Int(0)],
     };
     add_input(&mut b, &order.utxo, spk_to_string(&state.spk()), entry, None);
     let lead = SigPlan::TokenLeader {
@@ -271,9 +272,15 @@ pub fn bid_fill(c: &Ctx, order: &OrderUtxo<BidState>, n: i64) -> BuiltTx {
     let change = add_output(&mut b, (coin.utxo.amount + tok.utxo.amount) as i64 + spend - KAS as i64, key_spk(TAKER), None);
     b.fee.change_output = Some(change as u32);
     if let Some(r) = refund {
-        add_output(&mut b, r, key_spk(MAKER_A), None);
+        add_refund(&mut b, r);
     }
     b
+}
+
+/// The refund of the bid at input 0, `rem` rounded up to its tag, as the last output, which the fill names.
+fn add_refund(b: &mut BuiltTx, rem: i64) {
+    let at = add_output(b, kob_protocol::tx::refund_value(0, rem as u64) as i64, key_spk(MAKER_A), None);
+    set_args(b, TemplateId::KobBid, |a| a[4] = Arg::Int(at as i64));
 }
 
 /// Mode 1, `bought = 0`: the fill of `n` creates the bought-custody (`bought` <- n; one delivery carrier released, as mode 0).
@@ -289,7 +296,7 @@ pub fn fill_first(c: &Ctx, order: &OrderUtxo<BidState>, cov: &Hash32, n: i64) ->
 
 /// Mode 1, `bought > 0`: the fill of `n` adds to the bought-custody `custody` (its input `tokIn`). The escrow releases no carrier: the
 /// continuation keeps it and the delivery carries the custody's KAS. `end`: the fill ends the order and delivers `bought + n` to the
-/// maker as one plain UTXO, the unspent KAS to the refund slot.
+/// maker as one plain UTXO, the unspent KAS as its refund.
 pub fn fill_into(c: &Ctx, order: &OrderUtxo<BidState>, cov: &Hash32, custody: &TokenUtxo, n: i64) -> SignedTx {
     let s = &order.state;
     assert!(s.mode == MODE_ACCUMULATE && s.bought > 0);
@@ -301,7 +308,7 @@ pub fn fill_into(c: &Ctx, order: &OrderUtxo<BidState>, cov: &Hash32, custody: &T
     let k = add_token_input(&mut built, custody);
     let dc = s.delivery_carrier;
     if ends {
-        // `rem = inValue - allIn - released` with nothing released goes to the maker at the refund slot `M - 1 - i` from REFUND_MIN
+        // `rem = inValue - allIn - released` with nothing released goes to the maker as the refund the fill names from REFUND_MIN
         // up, else it rides on the delivery (the mode-0 shape's slot, a carrier less, is dropped)
         let key = key_spk(MAKER_A);
         let change = built.fee.change_output.unwrap() as usize;
@@ -312,7 +319,7 @@ pub fn fill_into(c: &Ctx, order: &OrderUtxo<BidState>, cov: &Hash32, custody: &T
         let rem = order.utxo.amount as i64 - s.spend(n, 0, order.utxo.block_daa_score as i64).unwrap();
         if rem >= REFUND_MIN as i64 {
             built.tx.outputs[d].value = custody.utxo.amount;
-            add_output(&mut built, rem, key, None);
+            add_refund(&mut built, rem);
         } else {
             built.tx.outputs[d].value = custody.utxo.amount + rem as u64;
         }

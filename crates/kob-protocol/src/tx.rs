@@ -81,9 +81,34 @@ pub const COVENANT_OUTPUT_MIN: u64 = 4 * STORAGE_MASS_PARAMETER / BLOCK_STORAGE_
 /// The remainder is the KAS beyond the delivery carrier, and the bids are KobBid, KobCondBid and
 /// their KRON twins. This is the contracts' `REFUND_MIN`. A plain output of v sompi has KIP-9
 /// storage mass `storage_mass_parameter / v`, so a smaller remainder stays on the delivery. The
-/// refund sits at output `M - 1 - i`, where M is the number of outputs and i the bid's input index,
-/// see [`Draft::add_refund`].
+/// filler names the refund's output ([`refund_out_arg`]) and gives it the value [`refund_value`].
 pub const REFUND_MIN: u64 = 100_000_000;
+/// The contracts' `REFUND_TAG`: the value of a bid's refund output is the bid's input index modulo
+/// this.
+///
+/// One output has one value and two inputs have two indices, so no two bids of a transaction can
+/// share a refund output, wherever the filler puts it. A bid at input 256 or above cannot refund.
+pub const REFUND_TAG: u64 = 256;
+
+/// The value of the refund output of the bid at input `input` that owes its maker `owed` sompi.
+///
+/// It is the smallest value from `owed` up that carries the bid's tag ([`REFUND_TAG`]), so it costs
+/// the filler at most 255 sompi.
+pub fn refund_value(input: usize, owed: u64) -> u64 {
+    owed.saturating_add((input as u64 % REFUND_TAG + REFUND_TAG - owed % REFUND_TAG) % REFUND_TAG)
+}
+
+/// The position of `refundOut`, the index of the refund output, among the arguments of a bid kind's
+/// fill entry. None for a kind whose fill has no refund output.
+pub fn refund_out_arg(t: TemplateId) -> Option<usize> {
+    match t {
+        TemplateId::KobBid => Some(4),
+        TemplateId::KobBidKron => Some(3),
+        TemplateId::KobCondBid => Some(6),
+        TemplateId::KobCondBidKron => Some(5),
+        _ => None,
+    }
+}
 
 /// The KIP-9 storage mass an output alone commits, or `u64::MAX` for a zero value.
 ///
@@ -1147,10 +1172,9 @@ pub(crate) struct Draft {
     pub absorber: Option<Absorber>,
     /// Refund outputs of terminal bid fills: (bid input index, value, maker key, token).
     ///
-    /// Each is a plain P2PK output of the maker at output `M - 1 - i`, where M is the number of
-    /// outputs of the sealed transaction. The refunds therefore close the transaction in the
-    /// reverse order of their inputs, which must be inputs 0..k, and `seal` refuses anything else.
-    /// The covenants pin exactly this slot (contracts/orders/KobBid.sil `refundTo`).
+    /// Each is a plain P2PK output of the maker, worth [`refund_value`] of the value here. `seal`
+    /// puts them after the other outputs, before the change, and writes each one's index into its
+    /// bid's fill argument (contracts/orders/KobBid.sil `refundTo`).
     pub refunds: Vec<(usize, u64, [u8; 32], [u8; 32])>,
     /// Outputs a batch builder made for the taker (its net token receipts, `build::add_taker_tokens`): named in
     /// [`BuiltTx::taker_token_outputs`].
@@ -1286,7 +1310,7 @@ impl Draft {
     /// A terminal bid fill's refund of `value` sompi to `maker` (P2PK), for the bid at input
     /// `input`.
     ///
-    /// `seal` places it at the end of the outputs (see [`Draft::refunds`]).
+    /// `seal` places it after the other outputs (see [`Draft::refunds`]).
     pub fn add_refund(&mut self, input: usize, value: u64, maker: [u8; 32], token: [u8; 32]) {
         self.refunds.push((input, value, maker, token));
     }
@@ -1573,7 +1597,7 @@ impl Draft {
                 ));
             }
         }
-        let plans = self.plans()?;
+        let mut plans = self.plans()?;
 
         // Roles and budgets.
         let mut roles = Vec::with_capacity(self.inputs.len());
@@ -1628,55 +1652,42 @@ impl Draft {
             .filter(|o| !empty(o))
             .map(|o| TransactionOutput { value: o.value, script_public_key: o.spk.clone(), covenant: token_binding(o) })
             .collect();
-        // Refund outputs close the transaction, at output M - 1 - i for the bid at input i. The
-        // bids are inputs 0..k, so the refund of input 0 is the last output. The covenants also
-        // refuse a slot that is the positional output of another order input, i.e. a covenant input
-        // that is not a token input. Spare outputs to the change key move the slots up until none
-        // is.
-        let mut sorted_refunds = self.refunds.clone();
-        sorted_refunds.sort_by_key(|r| std::cmp::Reverse(r.0));
-        let tail_n = sorted_refunds.len();
-        if sorted_refunds.iter().enumerate().any(|(k, r)| r.0 != tail_n - 1 - k) {
-            return invalid("terminal bid fills with a refund must be the first inputs of the transaction");
-        }
-        // The covenants let a refund slot sit only on a plain key input or an input of the bid's
-        // own token.
+        // The bids' refund outputs follow the others and the change comes last, so a refund's index
+        // does not depend on whether there is a change (one that fills the reserved slot is always
+        // there). The covenants let a refund sit only on a plain key input, on an input of the bid's
+        // own token or past the inputs. Spare outputs to the change key move the refunds up until
+        // they do.
+        let filled_gap = usize::from(gap.is_some());
         let claimed = |at: usize, token: &[u8; 32]| -> bool {
             self.inputs.get(at).is_some_and(|i| i.utxo.covenant_id.is_some_and(|c| c != *token))
         };
-        let refund_slot_taken = |m: usize| sorted_refunds.iter().any(|(i, _, _, token)| claimed(m - 1 - i, token));
-        if tail_n > 0 {
-            let spare = self.change.ok_or_else(|| Error::Invalid("refunds need a change key".into()))?;
-            let mut m_est = outputs.len() + tail_n + usize::from(self.change.is_some());
-            let mut spares = 0;
-            while refund_slot_taken(m_est) {
-                if spares == 8 {
-                    return invalid("no layout puts the bids' refund outputs clear of the other orders' positional outputs");
-                }
-                outputs.insert(
-                    outputs.len(),
-                    TransactionOutput { value: REFUND_MIN, script_public_key: p2pk_spk(&spare), covenant: None },
-                );
-                spares += 1;
-                m_est += 1;
+        let mut spares = 0;
+        while self.refunds.iter().enumerate().any(|(k, (.., token))| claimed(outputs.len() + filled_gap + k, token)) {
+            if spares == 8 {
+                return invalid("no layout puts the bids' refund outputs clear of the other orders' positional outputs");
             }
-            for (_, value, maker, _) in &sorted_refunds {
-                outputs.push(TransactionOutput { value: *value, script_public_key: p2pk_spk(maker), covenant: None });
-            }
+            let spare = self.change.ok_or_else(|| Error::Invalid("spare outputs need a change key".into()))?;
+            outputs.push(TransactionOutput { value: REFUND_MIN, script_public_key: p2pk_spk(&spare), covenant: None });
+            spares += 1;
         }
-        // The change output goes in the empty slot if there is one, else before the refunds.
-        let with_change = |outs: &mut Vec<TransactionOutput>, o: TransactionOutput| -> usize {
-            match gap {
-                Some(k) => {
-                    outs.insert(k, o);
-                    k
-                }
-                None => {
-                    let at = outs.len() - tail_n;
-                    outs.insert(at, o);
-                    at
-                }
+        for (input, owed, maker, _) in &self.refunds {
+            if *input as u64 >= REFUND_TAG {
+                return invalid(format!("a bid with a refund must be one of the first {REFUND_TAG} inputs"));
             }
+            let at = outputs.len() + filled_gap;
+            match plans.get_mut(*input) {
+                Some(SigPlan::Entry { template, args, .. }) if refund_out_arg(*template).is_some_and(|k| k < args.len()) => {
+                    args[refund_out_arg(*template).expect("a bid")] = Arg::Int(at as i64);
+                }
+                _ => return invalid(format!("input {input} is no bid fill: it has no refund output")),
+            }
+            outputs.push(TransactionOutput { value: refund_value(*input, *owed), script_public_key: p2pk_spk(maker), covenant: None });
+        }
+        // The change output goes in the empty slot if there is one, else last.
+        let with_change = |outs: &mut Vec<TransactionOutput>, o: TransactionOutput| -> usize {
+            let at = gap.unwrap_or(outs.len());
+            outs.insert(at, o);
+            at
         };
         let dummy_sig = [[0u8; 64].as_slice(), &[SIGHASH_ALL]].concat();
         let mut inputs = Vec::with_capacity(self.inputs.len());
@@ -1829,9 +1840,6 @@ impl Draft {
         if change_output.is_none() && !paid_by_absorber && slack < fee_without {
             return Err(Error::InsufficientFunds { need: fixed_out + fee_without, have: total_in });
         }
-        if tail_n > 0 && refund_slot_taken(outputs.len()) {
-            return invalid("a refund output of a bid fill would sit at the positional output of another order input");
-        }
         let tx = build_tx(outputs);
         let report = masses(&tx, &entries);
         tx.set_storage_mass(report.storage);
@@ -1885,7 +1893,7 @@ impl Draft {
             }
         }
         // The taker's token outputs where the sealed transaction has them: the draft's outputs keep their order (the
-        // change takes a reserved slot or comes after them, spares and refunds close the transaction), so each is found
+        // change takes a reserved slot or comes last, after the spares and refunds), so each is found
         // by its value and script public key, which holds its token state, from where the previous one was.
         let mut taker_token_outputs = Vec::with_capacity(self.taker_outputs.len());
         let mut from = 0usize;

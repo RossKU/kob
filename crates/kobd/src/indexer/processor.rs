@@ -2364,11 +2364,10 @@ impl Processor {
                             // A terminal fill of a plain bid, one with no continuation, sends the
                             // KAS beyond the delivery carrier back to the maker as an output of its
                             // own. It does so once that remainder is REFUND_MIN or more. This is
-                            // the `refundTo` of the covenant: output M - 1 - i for the bid at input
-                            // i. A smaller remainder stays on the delivery.
-                            //
-                            // The covenant fixes which case applies from the state alone, so the
-                            // refund output is identified without reading scripts.
+                            // the `refundTo` of the covenant: the output the fill names in its last
+                            // argument. A smaller remainder stays on the delivery, and the argument
+                            // then means nothing. The covenant fixes which case applies from the
+                            // state alone.
                             let continues = rec.outputs.iter().any(|o| o.cov.is_some_and(|(_, c)| c == s.cov));
                             if let (false, Some(AnyState::KobBid(b) | AnyState::KobBidKron(b)), Some(q)) =
                                 (continues, s.before.as_ref(), quote)
@@ -2377,7 +2376,10 @@ impl Processor {
                                 // fill into an existing bought-custody, `topupTip` for a top-up.
                                 let released = fd.map_or(b.delivery_carrier, |d| d.released());
                                 let rem = b.spend_at(n, q).and_then(|all_in| v.checked_sub(all_in)?.checked_sub(released));
-                                let slot = rec.outputs.len().checked_sub(1 + s.input_idx);
+                                let slot = s
+                                    .reveal
+                                    .as_ref()
+                                    .and_then(|r| usize::try_from(r.int(kob_protocol::tx::refund_out_arg(r.template)?)?).ok());
                                 if let (Some(rem), Some(slot)) = (rem, slot) {
                                     if rem >= kob_protocol::tx::REFUND_MIN as i64 {
                                         if let Some(o) = rec.outputs.get(slot).filter(|o| o.cov.is_none()) {

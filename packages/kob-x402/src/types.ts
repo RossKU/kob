@@ -21,7 +21,7 @@ export const BINDING_INTENT = 'kob-intent-v1';
  * The KOB router artifact the intent offers name (`extra.route.router`):
  * `kob_protocol::router::ROUTER_ARTIFACT_ID`.
  */
-export const ROUTER_ARTIFACT_ID = 'b9f847c6197d1490deed369940aae0295823c250282a2c4872c1eda10f633e97';
+export const ROUTER_ARTIFACT_ID = '793ee4212292f1cbcc023664ccce71c4a85dba73acac8c2186185b7f3bbd7465';
 /** `invoiceVersion` of an invoice. */
 export const INVOICE_VERSION = 'kob-invoice-v1';
 export const TX_ENCODING = 'kaspa-sdk-safe-json-v2.0.0';

@@ -23,7 +23,7 @@
 //! - the outputs that each spent order's covenant pins by position ([`pinned`], read from the
 //!   contracts in `contracts/orders/`). These are the maker's payout, delivery or refund at the
 //!   order's own input index, a custody's return at its custody input index, and a terminal bid's
-//!   refund at output `M - 1 - i`.
+//!   refund at the output its fill names.
 //!
 //! An output the covenants leave free is the sender's: its change, or anything it chose to pay. The
 //! income is what the transaction leaves for its sender before the network fee, the same figure
@@ -57,7 +57,7 @@
 
 use super::record::{RecOut, Reveal};
 use kob_protocol::state::{quote_of, AnyState, Round, SIDE_ASK};
-use kob_protocol::tx::REFUND_MIN;
+use kob_protocol::tx::{refund_out_arg, REFUND_MIN};
 
 /// What a spent order input did, as the processor classifies its entry call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,16 +137,16 @@ pub fn pinned(l: &Leg<'_>, outputs: usize) -> Option<Vec<usize>> {
         // and `close()` with the carrier, is the maker's at i.
         (KobIfdAsk(_) | KobIfdAskKron(_), Spend::Refund) => v.push(i),
         (KobIfdAsk(_) | KobIfdAskKron(_), Spend::Fill(_) | Spend::Merge | Spend::Update) => {}
-        // `fill(nb, tokIn, t, form)`: the delivery at i. A terminal fill's unspent KAS beyond what
+        // `fill(nb, tokIn, t, form, refundOut)`: the delivery at i. A terminal fill's unspent KAS beyond what
         // the fill releases (`released`: the delivery carrier, none into an existing
-        // bought-custody, `topupTip` for a top-up) goes at M - 1 - i (`refundTo`), from REFUND_MIN
+        // bought-custody, `topupTip` for a top-up) goes at refundOut (`refundTo`), from REFUND_MIN
         // up. `refund()`: the maker's at i, and a bought-custody's release at its own index.
         (KobBid(b) | KobBidKron(b), Spend::Fill(n)) => {
             v.push(i);
             if !l.continues {
                 let rem = l.value.checked_sub(b.spend_at(n, l.quote?)?)?.checked_sub(released(l, b.delivery_carrier))?;
                 if rem >= REFUND_MIN as i64 {
-                    v.push(outputs.checked_sub(1 + i)?);
+                    v.push(arg(refund_out_arg(l.reveal.template)?)?);
                 }
             }
         }
@@ -156,7 +156,7 @@ pub fn pinned(l: &Leg<'_>, outputs: usize) -> Option<Vec<usize>> {
         }
         // `settle(nb, tokenTplIn, leg, ...)`: the delivery at i, or the maker's profit at i for a
         // re-arming take-profit. A terminal fill that does not re-arm sends what it did not spend
-        // beyond its delivery carrier, from REFUND_MIN up, to M - 1 - i.
+        // beyond its delivery carrier, from REFUND_MIN up, to refundOut, its last argument.
         (KobCondBid(c) | KobCondBidKron(c), Spend::Fill(n)) => {
             v.push(i);
             let rearm = l.parent_spent && l.reveal.int(2)? == 0;
@@ -164,7 +164,7 @@ pub fn pinned(l: &Leg<'_>, outputs: usize) -> Option<Vec<usize>> {
                 let spend = quote_of(n, l.quote?.checked_add(c.tip)?, c.scale, Round::Down)?;
                 let rem = l.value.checked_sub(spend)?.checked_sub(released(l, c.delivery_carrier))?;
                 if rem >= REFUND_MIN as i64 {
-                    v.push(outputs.checked_sub(1 + i)?);
+                    v.push(arg(refund_out_arg(l.reveal.template)?)?);
                 }
             }
         }
@@ -314,28 +314,31 @@ mod tests {
         assert_eq!(pinned(&leg(&st, Spend::Refund, 4, &r), 4), None);
     }
 
-    /// A terminal bid fill's refund slot, M - 1 - i, is pinned only when what it did not spend
-    /// beyond its delivery carrier is REFUND_MIN or more.
+    /// A terminal bid fill's refund, the output its last argument names, is pinned only when what it
+    /// did not spend beyond its delivery carrier is REFUND_MIN or more.
     ///
-    /// Below that the slot is free and may hold the sender's change.
+    /// Below that the argument means nothing and the output may be the sender's change.
     #[test]
     fn a_terminal_bid_pins_its_refund_from_one_kas() {
         let b = bid(1, 250_000);
         let (tip, carrier) = (b.tip, b.delivery_carrier);
         let st = AnyState::KobBid(b);
-        let r = reveal(&[2 * SCALE, 1, 0]);
+        let r = Reveal { template: TemplateId::KobBid, ..reveal(&[2 * SCALE, 1, 0, 0, 3]) };
         // 2 whole tokens at 240 000 + tip: floor(2 x (240 000 + tip)) sompi. The escrow holds that,
         // the carrier and 1 KAS more.
         let spend = 2 * (240_000 + tip);
         let mut l = leg(&st, Spend::Fill(2 * SCALE), 1, &r);
         l.quote = Some(240_000);
         l.value = spend + carrier + REFUND_MIN as i64;
-        assert_eq!(pinned(&l, 5), Some(vec![1, 3]), "the refund at 5 - 1 - 1");
+        assert_eq!(pinned(&l, 5), Some(vec![1, 3]), "the refund at 3");
         l.value -= 1;
         assert_eq!(pinned(&l, 5), Some(vec![1]), "a sompi less rides on the delivery");
         l.continues = true;
         l.value += 10 * REFUND_MIN as i64;
         assert_eq!(pinned(&l, 5), Some(vec![1]), "a bid that continues refunds nothing");
+        // An index past the outputs: unknown, no covenant allows it.
+        l.continues = false;
+        assert_eq!(pinned(&l, 3), None);
         // A terminal fill without its quote: unknown.
         let mut l = leg(&st, Spend::Fill(2 * SCALE), 1, &r);
         l.value = 10 * REFUND_MIN as i64;
@@ -349,14 +352,14 @@ mod tests {
         let c = cond_bid(1);
         let (tip, carrier) = (c.tip, c.delivery_carrier);
         let st = AnyState::KobCondBid(c);
-        let r = reveal(&[SCALE, 1, 0, 0, 0]);
+        let r = Reveal { template: TemplateId::KobCondBid, ..reveal(&[SCALE, 1, 0, 0, 0, 0, 2]) };
         let mut l = leg(&st, Spend::Fill(SCALE), 0, &r);
         l.quote = Some(100_000);
         l.value = 100_000 + tip + carrier + 5 * REFUND_MIN as i64;
         assert_eq!(pinned(&l, 3), Some(vec![0, 2]));
         l.parent_spent = true;
         assert_eq!(pinned(&l, 3), Some(vec![0]), "leg 0 next to its entry: a re-arming take-profit");
-        let r1 = reveal(&[SCALE, 1, 1, 0, 0]);
+        let r1 = Reveal { template: TemplateId::KobCondBid, ..reveal(&[SCALE, 1, 1, 0, 0, 0, 2]) };
         l.reveal = &r1;
         assert_eq!(pinned(&l, 3), Some(vec![0, 2]), "a stop leg never re-arms");
     }

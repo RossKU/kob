@@ -454,21 +454,21 @@ pub const RETIRED_KIND_CODES: [u8; 1] = [0x07];
 /// their profiles (`template_hash` of `data/programs.json`).
 pub const PINNED: [(TemplateId, &str); ORDER_KIND_COUNT] = [
     (TemplateId::KobAsk, "946d04e22377679cabf8995497edd3bf540bf817c37d08ca59e33413a3774a93"),
-    (TemplateId::KobBid, "3dbfad203bd5eedf9cfb5296b2d85b13de11a7c38e54343eba9174755f284307"),
-    (TemplateId::KobCondAsk, "339b25df04c125e5ababbce4c3ecb40c6bc85bd8d98351b5cf5f6420421fad9a"),
-    (TemplateId::KobCondBid, "3e9b2b7d1b4cd30b606d953329f94c6fe46d7b523ffc56899357672db761d8ea"),
-    (TemplateId::KobIfdBid, "37bca72abe3da3544f758e7d950088a0f1b1ccb1d8ffe2586f1c9e70f139502a"),
-    (TemplateId::KobIfdAsk, "94b46d64bfe7a8ac17d393886009b0eeb4ebd2f96a95f000b9d68b706ddfd364"),
+    (TemplateId::KobBid, "c0360c75e6a83f3733e3e04468e00670d6f98d17cb44b51d883560898c0e1f50"),
+    (TemplateId::KobCondAsk, "34dcf98ba396748e585b080a382a6242163263e017172d8d624423af3b4a7c54"),
+    (TemplateId::KobCondBid, "6b93b7ef4df62fed9937437e6f85c1fffce148cd3594cae7f1bfd77508b7a184"),
+    (TemplateId::KobIfdBid, "a1de34f2824f1847df2b339adc78601b7db434433ad2b4ad13dde21748f606f1"),
+    (TemplateId::KobIfdAsk, "e32d28f611cc2282a663f122c6c697358f3f2ae866b9c827af514599097fe22d"),
     (TemplateId::KobPair, "f470d093487d9ca82c4f67e11405630645b319e5f66afbb24777c0bfd1653e80"),
-    (TemplateId::KobCondPair, "39aa882e2c4a8247004e31bd85fa7a2275b016d4ed40f983e34f816cf814ea9f"),
-    (TemplateId::KobIfdPair, "80e96c3bf2b4cfe56fbd8782a7b3145b0b96c61fe5eac18254397082cb7b9d3a"),
+    (TemplateId::KobCondPair, "6a12a78725c177e71a9c9bb262b15dc8abf35a85c210894b66137c7b3d5eb35f"),
+    (TemplateId::KobIfdPair, "7ff95ef3b893378c78dde6acf11ecc939d54407eba8e04d63e73a12e2c4a04d3"),
     (TemplateId::KobCurveAsk, "b30fba5089e8f740210368c4c68f18070f9d02ed808f218644e0f926a5faf020"),
     (TemplateId::KobAskKron, "6494c47ff8a90fbda6c23489c36fad946bd2a114591a278b012b589a8f7f33d3"),
-    (TemplateId::KobBidKron, "451e39fd3b5419efc5411a0687a87433dafdcdcc1179f49c52c17998031a820b"),
-    (TemplateId::KobCondAskKron, "ba115b711c425c17c52f90ee6564828efd4c81f99081d18c999731ebe7f2f76a"),
-    (TemplateId::KobCondBidKron, "8372d719d6fa615a895cc4b3776190f29d9195e71268cf748588836834f85083"),
-    (TemplateId::KobIfdBidKron, "a554ed23bb039cac42cb5863da49b80b5048e74d85087552210c8200984739a0"),
-    (TemplateId::KobIfdAskKron, "8aef6f8b9dc89e41e1699bcffac7712d957a9e1d38ea4d36326df71cf265bbd5"),
+    (TemplateId::KobBidKron, "fec04bbd132eab7cb6bd2a7be459ad24936f5f75ce8f24b4698ce3fa41908f26"),
+    (TemplateId::KobCondAskKron, "79116f4af67f54a65edfb437190faa2d3cda8e5369105a0da0230145e28c3dff"),
+    (TemplateId::KobCondBidKron, "98a72e06edcabb7179340df4bf150c84295bda660a6fef91e29dba87761765b5"),
+    (TemplateId::KobIfdBidKron, "f4e4a56e54d137c5f3b0e5383edea9eb542a6c2380d6ade8e87d55ed649bef1b"),
+    (TemplateId::KobIfdAskKron, "b11fa311cc58f74d8f232e99ef257661b7fb3389bc32722a58fe9e9977761327"),
 ];
 
 /// The embedded artifact of an artifact-backed template.

@@ -42,6 +42,10 @@ const GENERATIONS = [
   // them; their state has the delivery block where the kind has one.
   ['428653bf3', ['KobAsk', 'KobBid', 'KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk', 'KobPair', 'KobCondPair', 'KobIfdPair', 'KobCurveAsk',
     'KobAskKron', 'KobBidKron', 'KobCondAskKron', 'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron']],
+  // Retired by the refund-slot re-pin: the filler names the output that returns an ending bid's unspent KAS. The bids and
+  // the kinds that embed them changed. 894af0b61 is the last commit carrying them.
+  ['894af0b61', ['KobBid', 'KobCondAsk', 'KobCondBid', 'KobIfdBid', 'KobIfdAsk', 'KobCondPair', 'KobIfdPair', 'KobBidKron', 'KobCondAskKron',
+    'KobCondBidKron', 'KobIfdBidKron', 'KobIfdAskKron']],
 ];
 
 let bad = 0;

@@ -68,6 +68,7 @@ use kob_protocol::artifacts::{template, token_template, token_template_by_hash, 
 use kob_protocol::registry::Family;
 use kob_protocol::script::{p2pk_spk, p2sh_spk};
 use kob_protocol::state::{AnyState, Kcc20State, TokenState, TIF_GTC};
+use kob_protocol::tx::refund_out_arg;
 use serde_json::{json, Map, Value};
 
 use crate::chain::Outpoint;
@@ -397,11 +398,15 @@ struct Leg {
     ///
     /// It is the escrow less the delivery carrier (none once the bid holds its bought-custody) and
     /// less the least the fill can spend, which is
-    /// `BidState::spend_at` at the lowest quote. The bid covenant puts the refund at output
-    /// `M - 1 - input`, where `M` is the number of outputs. That is a plain P2PK output of the
-    /// maker holding at least what the fill leaves. The verifier only uses this cap to know whether
+    /// `BidState::spend_at` at the lowest quote. The verifier only uses this cap to know whether
     /// a refund may be due, which needs `REFUND_MIN` or more.
     refund_cap: i64,
+    /// For a bid, the output its fill names for that refund (`refundOut`, the last argument). `None`
+    /// for an ask, and for a bid whose argument is past the outputs or negative.
+    ///
+    /// The bid covenant requires a plain P2PK output of the maker there, holding at least what the
+    /// fill leaves.
+    refund_out: Option<usize>,
 }
 
 enum InKind {
@@ -728,6 +733,7 @@ pub fn verify_swap_facts(
                         tif: s.tif,
                         maker: s.maker,
                         refund_cap: 0,
+                        refund_out: None,
                     }
                 }
                 AnyState::KobBid(s) | AnyState::KobBidKron(s) => {
@@ -768,6 +774,13 @@ pub fn verify_swap_facts(
                                 .unwrap_or(0)
                                 .max(0)
                         },
+                        // Read as the script engine reads it. An argument this cannot read could
+                        // hide the output the covenant takes for the refund, so it is refused.
+                        refund_out: refund_out_arg(tpl_id)
+                            .and_then(|k| pushes.get(k))
+                            .and_then(|b| kaspa_txscript::deserialize_i64(b).ok())
+                            .ok_or_else(|| unsupported(format!("input {i}: the refund output argument is not a script number")))
+                            .map(|v| usize::try_from(v).ok())?,
                     }
                 }
                 other => {
@@ -969,11 +982,11 @@ pub fn verify_swap_facts(
     let mut token_change_spent: BTreeSet<[u8; 32]> = BTreeSet::new();
     let mut claimed_spks: Vec<(usize, ScriptPublicKey)> = Vec::new();
     // A bid that ends in this transaction, with no continuation, returns its KAS beyond the
-    // delivery carrier to its maker from 1 KAS up. The refund is a plain output at
-    // `M - 1 - input`, claimed by that bid, one output per bid input. The covenant only requires
-    // that output to hold at least the remainder, so it is claimed whatever its value. A surplus
-    // there counts as nothing for the merchant, and the output can never be the merchant's
-    // payment (spec section 8.2).
+    // delivery carrier to its maker from 1 KAS up. The refund is a plain output at the index the
+    // fill names, claimed by that bid, one output per bid input. The covenant only requires that
+    // output to hold at least the remainder, so it is claimed whatever its value. A surplus there
+    // counts as nothing for the merchant, and the output can never be the merchant's payment (spec
+    // section 8.2).
     let continued: BTreeSet<[u8; 32]> = outs.iter().filter_map(|o| o.covenant.map(|b| b.covenant_id.as_bytes())).collect();
     let mut refund_used: BTreeSet<usize> = BTreeSet::new();
     for (j, o) in outs.iter().enumerate() {
@@ -1038,7 +1051,7 @@ pub fn verify_swap_facts(
                     l.kind == LegKind::Bid
                         && !continued.contains(&l.cov)
                         && !refund_used.contains(&l.input)
-                        && outs.len().checked_sub(1 + l.input) == Some(j)
+                        && l.refund_out == Some(j)
                         && l.refund_cap >= kob_protocol::tx::REFUND_MIN as i64
                         && p2pk_key(&o.script_public_key) == Some(l.maker)
                 });

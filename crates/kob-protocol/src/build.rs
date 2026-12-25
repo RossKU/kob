@@ -1116,11 +1116,11 @@ pub fn covenant_accepts_as(h: &HeldCustody, t: &TokenUtxo) -> bool {
 pub const PINNED_CHECKS_GUARD: bool = true;
 
 /// Whether the order template with this hash ignores a sell custody's borrow guard, so that a guarded unit with
-/// borrowing off stands in for its custody: a retired template of the cancel-only table
-/// (`crate::retired`), or any template before [`PINNED_CHECKS_GUARD`]. The `tolerant` argument of
+/// borrowing off stands in for its custody: a retired template whose generation ignored it
+/// ([`crate::retired::Retirement::ignores_guard`]), or any template before [`PINNED_CHECKS_GUARD`]. The `tolerant` argument of
 /// [`check_ending_custody`] and of [`custody_state_ok`].
 pub fn template_ignores_guard(template_hash: &[u8; 32]) -> bool {
-    !PINNED_CHECKS_GUARD || crate::retired::retired_by_hash(template_hash).is_some()
+    !PINNED_CHECKS_GUARD || crate::retired::retired_by_hash(template_hash).is_some_and(|r| r.retirement.ignores_guard())
 }
 
 /// The borrow setting a held custody must have for its order's covenant: borrowing off and, unless the template ignores
@@ -1487,8 +1487,11 @@ struct CancelSubject {
 /// the maker.
 fn cancel_with(subject: CancelSubject, utxo: &Utxo, request: CancelParts<'_>, budgets: BudgetFn) -> Result<BuiltTx> {
     let CancelSubject { maker, tokens, custodies, plan, role } = subject;
-    // a retired template ignores the borrow guard of its custody, as did every one before TPLGEN row 2
-    let tolerant = matches!(plan, SigPlan::RetiredCancel { .. }) || !PINNED_CHECKS_GUARD;
+    // the templates before TPLGEN row 2 ignore the borrow guard of their custody
+    let tolerant = match &plan {
+        SigPlan::RetiredCancel { retired, .. } => template_ignores_guard(retired),
+        _ => !PINNED_CHECKS_GUARD,
+    };
     let mut draft = Draft::new(request.lock_time, request.fee, Some(request.change.unwrap_or(maker)))?;
     let order_input = draft.add_input(utxo, plan, role, 0);
     let order_cov = utxo.covenant_id.ok_or_else(|| Error::Invalid("order UTXO has no covenant id".into()))?;
@@ -1893,8 +1896,10 @@ pub fn build_cancel_position(r: &CancelPosition, budgets: BudgetFn) -> Result<Bu
             return invalid("token-holding order: custody token UTXO required");
         }
         for (c, (tok, amount, ext)) in given.iter().zip(&custodies) {
-            // A retired order takes a guarded custody, as its single cancel (`cancel_with`) does
-            check_ending_custody(c, Some(cov), *tok, *amount, *ext, it.retired.is_some() || !PINNED_CHECKS_GUARD)?;
+            // A retired order whose template ignores the guard takes a guarded custody, as its single cancel
+            // (`cancel_with`) does
+            let tolerant = it.retired.map_or(!PINNED_CHECKS_GUARD, |h| template_ignores_guard(&h));
+            check_ending_custody(c, Some(cov), *tok, *amount, *ext, tolerant)?;
         }
         for t in given.into_iter().chain(&it.strays) {
             let tok = tokens.iter().copied().find(|x| t.utxo.covenant_id == Some(x.0)).unwrap_or(tokens[0]);
@@ -3086,12 +3091,11 @@ enum Pass {
     Reorder(Vec<usize>),
 }
 
-/// The order of legs the refund slots need, or `None` when the legs are already in it.
+/// The order of legs with the refund-carrying fills first, or `None` when the legs are already in it.
 ///
-/// A terminal bid fill with a refund sends its unspent KAS to the maker at output `M - 1 - i`,
-/// where i is its input index and M the number of outputs. The fills with a refund are inputs 0..k,
-/// so their refunds are the last k outputs, in the reverse order of their inputs. The other legs
-/// keep their order.
+/// A terminal bid fill with a refund sends its unspent KAS to the maker in an output of its own. This
+/// builder makes those fills the first legs. The covenants do not need it. The other legs keep their
+/// order.
 fn refund_order(refunds: &[Option<(u64, [u8; 32])>]) -> Option<Vec<usize>> {
     let k = refunds.iter().filter(|r| r.is_some()).count();
     if refunds[..k].iter().all(|r| r.is_some()) {
@@ -3907,6 +3911,8 @@ fn plan_bid(
     if family == Family::Kcc20 {
         args.push(Arg::Int(dp.form));
     }
+    // refundOut: `Draft::seal` writes the refund's index here when one is due.
+    args.push(Arg::Int(0));
     Ok(LegPlan {
         pos: PosOut::Deliver(pos(delivery, "bid delivery")?, d_state, token),
         role,
@@ -4151,6 +4157,8 @@ fn plan_cond_bid(
     if family == Family::Kcc20 {
         args.push(Arg::Int(form_arg));
     }
+    // refundOut: `Draft::seal` writes the refund's index here when one is due.
+    args.push(Arg::Int(0));
     Ok(LegPlan {
         pos: pos_out,
         role,
@@ -4520,8 +4528,7 @@ fn build_batch_pass(batch: &Batch, budgets: BudgetFn, strict: bool) -> Result<Pa
         plans.push(p);
     }
     deliver_pair_surplus(batch, &mut plans)?;
-    // The covenants pin a refund at output M - 1 - i for the bid at input i, so the fills with a
-    // refund are the first legs.
+    // The fills with a refund are the first legs, see `refund_order`.
     if let Some(perm) = refund_order(&refunds) {
         return Ok(Pass::Reorder(perm));
     }
@@ -5267,8 +5274,8 @@ mod custody_guard_tests {
     use super::*;
 
     /// The one custody rule the builders apply and an indexer shares (`custody_state_ok`): a current template's
-    /// sell custody has borrowing off and a zero guard; a template that ignores the guard (a retired one) keeps its old
-    /// rule, borrowing off with any guard; a bought-custody is checked with `tolerant = false` by every generation (finding R10D-1).
+    /// sell custody has borrowing off and a zero guard; a template that ignores the guard (a generation retired before
+    /// TPLGEN) keeps its old rule, borrowing off with any guard; a bought-custody is checked with `tolerant = false` by every generation (finding R10D-1).
     #[test]
     fn a_guarded_custody_is_the_custody_only_of_a_template_that_ignores_the_guard() {
         let plain = TokenState::custody(Family::Kcc20, 5, [3; 32], [9; 32]);
@@ -5277,11 +5284,11 @@ mod custody_guard_tests {
         let borrowing = TokenState::Kcc20(Kcc20State { borrow_scheme: 1, ..k.clone() });
         assert!(custody_state_ok(&plain, false) && custody_state_ok(&plain, true));
         assert!(!custody_state_ok(&guarded, false), "a current template's custody has a zero guard");
-        assert!(custody_state_ok(&guarded, true), "a retired template ignores the guard");
+        assert!(custody_state_ok(&guarded, true), "a template before TPLGEN ignores the guard");
         assert!(!custody_state_ok(&borrowing, true) && !custody_state_ok(&borrowing, false));
-        // which templates ignore it: every retired one of the cancel-only table, no pinned one
+        // which templates ignore it: the retired ones of the generations before TPLGEN, no pinned one
         for r in crate::retired::retired() {
-            assert!(template_ignores_guard(&r.hash), "{}", r.label());
+            assert_eq!(template_ignores_guard(&r.hash), r.retirement != crate::retired::Retirement::RefundSlot, "{}", r.label());
         }
         assert!(!template_ignores_guard(&template(TemplateId::KobAsk).hash));
         assert!(!template_ignores_guard(&template(TemplateId::KobPair).hash));

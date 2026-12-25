@@ -551,27 +551,16 @@ fn check_payer_token(t: &TokenUtxo, allowed: &AllowedToken) -> Result<()> {
 /// Drops the payer's KAS change output and re-derives the sign requests, so the change goes to the
 /// fee.
 ///
-/// Only the sighash of each request changes. A terminal bid fill's refund outputs are the maker's
-/// KAS, counted from the end, so the refund of input `i` is output `M - 1 - i`. They come after the
-/// change. Dropping the change moves them one slot down. The bid covenant accepts that only while
-/// the slot is not the positional output of another order input, one of the first `order_inputs`
-/// inputs. The fold is refused otherwise.
-fn fold_change_into_fee(built: &BuiltTx, order_inputs: usize) -> Result<BuiltTx> {
+/// Only the sighash of each request changes. The change must be the last output, as the builder puts
+/// it: the orders' fills name some of the others by their index.
+fn fold_change_into_fee(built: &BuiltTx) -> Result<BuiltTx> {
     let (mut tx, entries) = built.tx.to_tx()?;
     let ci = built.fee.change_output.map(|c| c as usize).filter(|c| *c < tx.outputs.len());
     let Some(ci) = ci else {
         return Err(err(Diag::Internal, "the built transaction names no change output to fold"));
     };
-    let refunds = tx.outputs.len() - 1 - ci;
-    let m_after = tx.outputs.len() - 1;
-    for i in 0..refunds {
-        let slot = m_after - 1 - i;
-        if slot < order_inputs {
-            return Err(err(
-                Diag::InvalidKaspaExactTransaction,
-                "folding the KAS change into the fee would move a bid refund output onto another order's positional output",
-            ));
-        }
+    if ci + 1 != tx.outputs.len() {
+        return Err(err(Diag::Internal, "the KAS change to fold is not the last output"));
     }
     tx.outputs.remove(ci);
     tx.set_storage_mass(masses(&tx, &entries).storage);
@@ -856,7 +845,7 @@ pub fn prepare_swap(
             }
             warnings
                 .push(format!("folded a KAS change of {value} sompi into the fee (below the {} sompi floor)", opts.min_change_sompi));
-            built = fold_change_into_fee(&built, k)?;
+            built = fold_change_into_fee(&built)?;
         }
     }
     let max_fee = opts.max_fee_sompi.unwrap_or(policy.limits.max_fee_sompi);

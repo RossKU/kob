@@ -129,7 +129,7 @@ async fn ask_refund_after_expiry_by_a_keeper() {
     assert_eq!(c.hs.event_kinds(&cov), ["create", "refund"]);
 }
 
-/// A terminal bid fill sends the KAS beyond its delivery carrier back to the maker as an output of its own (the last output) from
+/// A terminal bid fill sends the KAS beyond its delivery carrier back to the maker as an output of its own from
 /// 1 KAS up; the fill event reports it as `refund_value` next to `delivery_value`, so before - after - delivery - refund is the cost.
 #[tokio::test]
 async fn a_terminal_bid_fill_reports_the_makers_refund_output() {

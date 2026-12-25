@@ -20,7 +20,7 @@ use kob_protocol::payload::Record;
 use kob_protocol::script::{p2pk_spk, p2sh_spk, push_data};
 use kob_protocol::state::{AnyState, AskState, BidState, Kcc20State, OrderState, SCHEME_COVID, SCHEME_P2PK};
 use kob_protocol::tx::{
-    assemble, masses, sighash, sign_locally, spk_to_string, OrderUtxo, SigPlan, SignRequest, TokenUtxo, TxJson, Utxo,
+    assemble, masses, sighash, sign_locally, spk_to_string, Arg, OrderUtxo, SigPlan, SignRequest, TokenUtxo, TxJson, Utxo,
 };
 use kob_x402::canonical::requirements_hash;
 use kob_x402::chain::{ChainUtxo, ChainView, FixedClock, Outpoint, OutputStatus, SubmitError};
@@ -470,11 +470,11 @@ fn a_lock_time_at_the_virtual_daa_score_is_not_final_yet() {
     assert!(!lock_time_passed(&tx, daa));
 }
 
-/// A terminal bid fill returns the KAS beyond its delivery carrier to the maker as an output of its own (the last output,
-/// after the payer's change) from 1 KAS up: the verifier claims it for the bid instead of calling it a stray, and the engine
-/// accepts the transaction; folding the change into the fee keeps the refund at the end.
+/// A terminal bid fill returns the KAS beyond its delivery carrier to the maker as an output of its own (before the payer's
+/// change) from 1 KAS up: the verifier claims it for the bid instead of calling it a stray, and the engine accepts the
+/// transaction; folding the change into the fee does not move the refund.
 #[test]
-fn a_terminal_bid_fill_refunds_its_maker_at_the_last_output() {
+fn a_terminal_bid_fill_refunds_its_maker_in_an_output_of_its_own() {
     let f = fx();
     // an IOC bid funded for 3 whole tokens plus 3 KAS of slack: the 3-token fill ends it and 3 KAS go back to the maker
     let bs = BidState { tif: 1, ..common::bid(common::MAKER_B, P245, T) };
@@ -485,14 +485,15 @@ fn a_terminal_bid_fill_refunds_its_maker_at_the_last_output() {
     let offer = f.kas_offer(KAS);
     let prep = f.prepare(&offer, &quote, &f.funds(false));
     let outs = &prep.built.tx.outputs;
-    let last = outs.last().expect("outputs");
+    let at = outs.len() - 2;
+    let refund = &outs[at];
     assert_eq!(
-        last.script_public_key,
+        refund.script_public_key,
         kob_protocol::tx::spk_to_string(&p2pk_spk(&pk(common::MAKER_B))),
-        "the refund closes the transaction"
+        "the refund comes before the change"
     );
-    assert!(last.value >= 3 * KAS, "the refund carries the slack: {}", last.value);
-    assert_eq!(prep.built.fee.change_output, Some(outs.len() as u32 - 2), "the change sits before the refund");
+    assert!(refund.value >= 3 * KAS, "the refund carries the slack: {}", refund.value);
+    assert_eq!(prep.built.fee.change_output, Some(outs.len() as u32 - 1), "the change comes last");
     let sigs = prep.sign_with(&keys()).unwrap();
     let p = prep.complete(&sigs).unwrap();
     let v = f.verify(&offer, &p.payload).unwrap_or_else(|e| panic!("verification failed: {e}"));
@@ -500,16 +501,14 @@ fn a_terminal_bid_fill_refunds_its_maker_at_the_last_output() {
     assert_eq!(v.kind, PaymentKind::SwapToKas);
     assert_eq!(v.merchant_output.amount, KAS);
 
-    // a tiny change is folded away without moving the refund off the end
+    // a tiny change is folded away without moving the refund
     let base_change = prep.built.tx.outputs[prep.built.fee.change_output.unwrap() as usize].value;
     let offer2 = f.kas_offer(KAS + base_change - 50_000_000);
     let wide = SwapOptions { min_change_sompi: KAS, max_fee_sompi: Some(KAS), ..bounded(&quote) };
     let folded = prepare_swap(&f.policy, &offer2, &quote, RH, &f.funds(false), NOW_MS, &wide).unwrap();
     assert!(folded.built.fee.change_output.is_none());
-    assert_eq!(
-        folded.built.tx.outputs.last().unwrap().script_public_key,
-        kob_protocol::tx::spk_to_string(&p2pk_spk(&pk(common::MAKER_B)))
-    );
+    assert_eq!(folded.built.tx.outputs.len(), at + 1);
+    assert_eq!(folded.built.tx.outputs[at].script_public_key, kob_protocol::tx::spk_to_string(&p2pk_spk(&pk(common::MAKER_B))));
     let sigs = folded.sign_with(&keys()).unwrap();
     let p = folded.complete(&sigs).unwrap();
     let mut policy = f.policy.clone();
@@ -897,8 +896,7 @@ fn ending_fill_batch(f: &Fx, bid: &OrderUtxo<BidState>, amount: u64) -> Batch {
 }
 
 /// The attack on a merchant who also makes the bid the payer sells into. The bid ends and refunds `rem` to the
-/// merchant's key at its refund slot, the last output. The payer drops the payment output, tops the refund slot up to
-/// the offered `amount` (the bid covenant only wants at least `rem` there) and keeps `rem` in its own change. The
+/// merchant's key at the output its fill names. The payer drops the payment output, tops the refund up to the offered `amount` (the bid covenant only wants at least `rem` there) and keeps `rem` in its own change. The
 /// merchant receives `amount`, but `rem` of it is its own escrow. Returns the payment and the trusted UTXO entries.
 fn pad_refund_into_payment(
     f: &Fx,
@@ -908,22 +906,25 @@ fn pad_refund_into_payment(
 ) -> (PaymentPayload, Vec<UtxoEntry>) {
     let pay_asset = hex(&TOKEN_COV);
     let n = manual_prep(offer, &pay_asset, ending_fill_batch(f, bid, amount), 1, 0).built.tx.outputs.len();
-    // the merchant output becomes the last output once the payment output is dropped
-    let prep = manual_prep(offer, &pay_asset, ending_fill_batch(f, bid, amount), 1, (n - 2) as u32);
+    // the refund, before the change, moves one down once the payment output is dropped
+    let prep = manual_prep(offer, &pay_asset, ending_fill_batch(f, bid, amount), 1, (n - 3) as u32);
     let mut trusted = vec![];
-    let p = attack(&prep, |tx, entries, _| {
+    let p = attack(&prep, |tx, entries, plans| {
         let merchant = p2pk_spk(&pk(MERCHANT));
-        let last = tx.outputs.len() - 1;
-        assert_eq!(tx.outputs[last].script_public_key, merchant, "fixture: the refund closes the transaction");
-        let rem = tx.outputs[last].value;
+        let refund = tx.outputs.len() - 2;
+        assert_eq!(tx.outputs[refund].script_public_key, merchant, "fixture: the refund comes before the change");
+        let rem = tx.outputs[refund].value;
         assert!(rem < amount, "fixture: the payment needs more than the refund");
+        assert_eq!(amount % 256, 0, "fixture: the offered amount has the tag of input 0");
         let mi = tx.outputs.iter().position(|o| o.script_public_key == merchant && o.value == amount).expect("payment output");
-        assert!(mi < last);
+        assert!(mi < refund);
         let payer = p2pk_spk(&pk(PAYER));
         let ci = tx.outputs.iter().position(|o| o.script_public_key == payer && o.covenant.is_none()).expect("payer KAS change");
         tx.outputs[ci].value += rem;
-        tx.outputs[last].value = amount;
+        tx.outputs[refund].value = amount;
         tx.outputs.remove(mi);
+        let SigPlan::Entry { args, .. } = &mut plans[0] else { panic!("fixture: the bid is input 0") };
+        *args.last_mut().expect("refundOut") = Arg::Int(refund as i64 - 1);
         trusted = entries.clone();
     });
     (p, trusted)
@@ -933,9 +934,9 @@ fn signed_tx(p: &PaymentPayload) -> Transaction {
     SafeTx::parse(&p.payload.transaction, 1 << 20).unwrap().to_consensus().unwrap().tx
 }
 
-/// The merchant's IOC bid ends in the payment and refunds 3 KAS at its slot `M - 1 - 0`. The payer pads that slot up
-/// to the offered 5 KAS and drops the payment: the bid covenant accepts it (the slot holds at least the remainder),
-/// but the merchant gains only 2 KAS. The verifier claims the slot for the bid whatever its value, so the only output
+/// The merchant's IOC bid ends in the payment and refunds 3 KAS at the output its fill names. The payer pads that output
+/// up to the offered 5 KAS and drops the payment: the bid covenant accepts it (the output holds at least the remainder),
+/// but the merchant gains only 2 KAS. The verifier claims that output for the bid whatever its value, so the only output
 /// that pays the merchant is the bid's own refund: aliasing.
 #[test]
 fn aliasing_a_bid_refund_padded_into_the_payment_is_rejected() {
@@ -946,8 +947,8 @@ fn aliasing_a_bid_refund_padded_into_the_payment_is_rejected() {
     let offer = f.kas_offer(5 * KAS);
     let (p, entries) = pad_refund_into_payment(&f, &offer, &bid, 5 * KAS);
     let tx = signed_tx(&p);
-    let last = tx.outputs.last().unwrap();
-    assert_eq!((last.script_public_key.clone(), last.value), (p2pk_spk(&pk(MERCHANT)), 5 * KAS));
+    let refund = &tx.outputs[tx.outputs.len() - 2];
+    assert_eq!((refund.script_public_key.clone(), refund.value), (p2pk_spk(&pk(MERCHANT)), 5 * KAS));
     assert_eq!(tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&pk(MERCHANT))).count(), 1);
     kob_protocol::verify::validate(&tx, &entries).expect("the bid covenant accepts the padded refund");
     assert_eq!(diag(f.verify(&offer, &p)), Diag::RouteAliasing);
@@ -965,14 +966,14 @@ fn a_bid_refund_of_exactly_the_remainder_to_the_merchant_still_verifies() {
     let p = f.pay(&offer, &f.sw1_quote(&bid), &f.funds(false)).unwrap();
     let v = f.accept(&offer, &p.payload);
     let outs = &v.tx.outputs;
-    let last = outs.last().unwrap();
-    assert_eq!((last.script_public_key.clone(), last.value), (p2pk_spk(&pk(MERCHANT)), 3 * KAS), "the refund is exactly rem");
+    let refund = &outs[outs.len() - 2];
+    assert_eq!((refund.script_public_key.clone(), refund.value), (p2pk_spk(&pk(MERCHANT)), 3 * KAS), "the refund is exactly rem");
     assert_eq!(v.merchant_output.amount, 5 * KAS);
-    assert!((v.payment_output_index as usize) < outs.len() - 1, "the payment is not the refund");
+    assert!((v.payment_output_index as usize) < outs.len() - 2, "the payment is not the refund");
 }
 
 /// A rising bid whose priceEnd is below its price fills at priceEnd, so its refund is larger than the order price
-/// suggests (here 3 KAS where the price would leave none). The verifier still claims the refund slot: the honest
+/// suggests (here 3 KAS where the price would leave none). The verifier still claims the refund: the honest
 /// payment verifies, and the padded refund is aliasing.
 #[test]
 fn a_rising_bid_clamped_below_its_price_still_claims_its_refund() {
@@ -986,8 +987,8 @@ fn a_rising_bid_clamped_below_its_price_still_claims_its_refund() {
     let honest = manual(&offer, &hex(&TOKEN_COV), ending_fill_batch(&f, &bid, 5 * KAS), 1, 1);
     let tx = signed_tx(&honest);
     assert_eq!(tx.outputs[1].value, 5 * KAS, "fixture: the payment is output 1");
-    let last = tx.outputs.last().unwrap();
-    assert_eq!((last.script_public_key.clone(), last.value), (p2pk_spk(&pk(MERCHANT)), 3 * KAS), "the refund at priceEnd");
+    let refund = &tx.outputs[tx.outputs.len() - 2];
+    assert_eq!((refund.script_public_key.clone(), refund.value), (p2pk_spk(&pk(MERCHANT)), 3 * KAS), "the refund at priceEnd");
     let v = f.verify(&offer, &honest).unwrap_or_else(|e| panic!("verification failed: {e}"));
     kob_protocol::verify::validate(&v.tx, &v.entries).expect("engine validation");
     assert_eq!(v.payment_output_index, 1);
@@ -1826,8 +1827,8 @@ fn x1_an_ending_custody_bid_claims_its_refund_without_the_delivery_carrier_deduc
     let (bid, cust) = custody_bid(&f, 42, 0xc2, 1, 3, 3 * KAS);
     let offer = f.kas_offer(KAS);
     let prep = f.prepare(&offer, &custody_quote(&bid, &cust), &f.funds(false));
-    let last = prep.built.tx.outputs.last().unwrap();
-    assert_eq!(last.script_public_key, spk_to_string(&p2pk_spk(&pk(common::MAKER_B))), "the refund closes the transaction");
+    let refund = prep.built.tx.outputs.iter().rev().nth(1).unwrap();
+    assert_eq!(refund.script_public_key, spk_to_string(&p2pk_spk(&pk(common::MAKER_B))), "the refund comes before the change");
     let p = prep.complete(&prep.sign_with(&keys()).unwrap()).unwrap();
     f.accept(&offer, &p.payload);
 }

@@ -69,6 +69,10 @@ pub enum Retirement {
     /// (finding R10CC-1), the zero borrow guard, refund `amountLeft > 0` and the `MAX_STOP` trail. Retired by `9dc6f0f`;
     /// the last commit carrying these is `428653bf3`. Their state has the delivery block where the kind has one.
     PreMainnet,
+    /// The filler names the output that returns an ending bid's unspent KAS (it was fixed at `M - 1 - i`): the bids and
+    /// the kinds that embed them. Retired by `a163fa7`; the last commit carrying these is `894af0b61`. Their state is
+    /// today's, and their sell-custody checks compare the borrow guard.
+    RefundSlot,
 }
 
 impl Retirement {
@@ -80,6 +84,7 @@ impl Retirement {
             Retirement::BidDelivery => "0714451",
             Retirement::BidMinFill => "71a6c32",
             Retirement::PreMainnet => "9dc6f0f",
+            Retirement::RefundSlot => "a163fa7",
         }
     }
 
@@ -92,8 +97,17 @@ impl Retirement {
     pub fn layout(self, kind: TemplateId) -> StateLayout {
         match self {
             Retirement::BidRefund | Retirement::F1 | Retirement::BidDelivery | Retirement::BidMinFill => StateLayout::Legacy,
-            // the state of these kinds is unchanged by the re-pin: today's layout
-            Retirement::PreMainnet => crate::state::pinned_layout(kind),
+            // the state of these kinds is unchanged by the re-pins since: today's layout
+            Retirement::PreMainnet | Retirement::RefundSlot => crate::state::pinned_layout(kind),
+        }
+    }
+
+    /// Whether the templates' sell-custody checks ignore the borrow guard, so that a guarded unit can stand in for the
+    /// custody. The check compares it since the generation after [`Retirement::PreMainnet`].
+    pub fn ignores_guard(self) -> bool {
+        match self {
+            Retirement::BidRefund | Retirement::F1 | Retirement::BidDelivery | Retirement::BidMinFill | Retirement::PreMainnet => true,
+            Retirement::RefundSlot => false,
         }
     }
 
@@ -105,6 +119,7 @@ impl Retirement {
             Retirement::BidDelivery => "d12b28e1",
             Retirement::BidMinFill => "1652c9ac",
             Retirement::PreMainnet => "428653bf3",
+            Retirement::RefundSlot => "894af0b61",
         }
     }
 }
@@ -212,6 +227,8 @@ pub struct RetiredInfo {
     pub last_release: String,
     /// Always `["cancel"]`: the only entry this build spends it through.
     pub entries: Vec<String>,
+    /// Its cancel takes a custody with a borrow guard, see [`Retirement::ignores_guard`].
+    pub ignores_guard: bool,
 }
 
 macro_rules! retired_table {
@@ -281,11 +298,23 @@ retired_table![
     (KobCondBidKron, PreMainnet, "401b2e29"),
     (KobIfdBidKron, PreMainnet, "10c1a47f"),
     (KobIfdAskKron, PreMainnet, "8e030d24"),
+    (KobBid, RefundSlot, "3dbfad20"),
+    (KobCondAsk, RefundSlot, "339b25df"),
+    (KobCondBid, RefundSlot, "3e9b2b7d"),
+    (KobIfdBid, RefundSlot, "37bca72a"),
+    (KobIfdAsk, RefundSlot, "94b46d64"),
+    (KobCondPair, RefundSlot, "39aa882e"),
+    (KobIfdPair, RefundSlot, "80e96c3b"),
+    (KobBidKron, RefundSlot, "451e39fd"),
+    (KobCondAskKron, RefundSlot, "ba115b71"),
+    (KobCondBidKron, RefundSlot, "8372d719"),
+    (KobIfdBidKron, RefundSlot, "a554ed23"),
+    (KobIfdAskKron, RefundSlot, "8aef6f8b"),
 ];
 
 /// The full template hashes of [`TABLE`], in its order: the hashes the retired orders were placed
 /// under. Each is recomputed from its bytes on load.
-const HASHES: [&str; 51] = [
+const HASHES: [&str; 63] = [
     "b995661f8b17c7c558b85975e361c26b00a2d57214cf631083a464b835e54fa3",
     "770314aa3391b20333c98037343f538f1903002362f31bd599abfca16aa67247",
     "26042aff0dc58c2cbaa0efd166c38944942d75524cc55033dde80502c4558166",
@@ -337,6 +366,18 @@ const HASHES: [&str; 51] = [
     "401b2e29586dcee7c253b9002e57dbd0bdf6240e596478f5c95ce9b6413a9c1d",
     "10c1a47fe58714f679a8c33cd98fd900f974cdd1c1b41dad38fc7cbb01901a03",
     "8e030d2490555677cbcbfa76b8bee84a1bab76abf1f433d8084f1e2124fc7dc8",
+    "3dbfad203bd5eedf9cfb5296b2d85b13de11a7c38e54343eba9174755f284307",
+    "339b25df04c125e5ababbce4c3ecb40c6bc85bd8d98351b5cf5f6420421fad9a",
+    "3e9b2b7d1b4cd30b606d953329f94c6fe46d7b523ffc56899357672db761d8ea",
+    "37bca72abe3da3544f758e7d950088a0f1b1ccb1d8ffe2586f1c9e70f139502a",
+    "94b46d64bfe7a8ac17d393886009b0eeb4ebd2f96a95f000b9d68b706ddfd364",
+    "39aa882e2c4a8247004e31bd85fa7a2275b016d4ed40f983e34f816cf814ea9f",
+    "80e96c3bf2b4cfe56fbd8782a7b3145b0b96c61fe5eac18254397082cb7b9d3a",
+    "451e39fd3b5419efc5411a0687a87433dafdcdcc1179f49c52c17998031a820b",
+    "ba115b711c425c17c52f90ee6564828efd4c81f99081d18c999731ebe7f2f76a",
+    "8372d719d6fa615a895cc4b3776190f29d9195e71268cf748588836834f85083",
+    "a554ed23bb039cac42cb5863da49b80b5048e74d85087552210c8200984739a0",
+    "8aef6f8b9dc89e41e1699bcffac7712d957a9e1d38ea4d36326df71cf265bbd5",
 ];
 
 fn load() -> std::result::Result<Vec<RetiredTemplate>, String> {
@@ -445,6 +486,7 @@ pub fn retired_infos() -> Vec<RetiredInfo> {
             retired_by: r.retirement.retired_by().into(),
             last_release: r.retirement.last_release().into(),
             entries: vec![CANCEL_ENTRY.into()],
+            ignores_guard: r.retirement.ignores_guard(),
         })
         .collect()
 }
@@ -479,7 +521,7 @@ mod tests {
     #[test]
     fn the_table_loads_and_is_not_pinned() {
         self_check().unwrap();
-        assert_eq!(retired().len(), 51);
+        assert_eq!(retired().len(), 63);
         for r in retired() {
             // the span of the layout its retirement placed it with: the legacy one before the delivery block (a kind with
             // the block is longer today), today's for the pre-mainnet re-pin (TPLGEN), which kept every state
@@ -487,7 +529,9 @@ mod tests {
             assert_eq!(r.layout, want, "{}", r.label());
             assert_eq!(layout_of_len(r.kind, r.state_len), Some(want), "{}", r.label());
             match (crate::state::delivery_block(r.kind), r.retirement) {
-                (_, Retirement::PreMainnet) => assert_eq!(r.state_len, template(r.kind).state_len, "{}", r.label()),
+                (_, Retirement::PreMainnet | Retirement::RefundSlot) => {
+                    assert_eq!(r.state_len, template(r.kind).state_len, "{}", r.label())
+                }
                 (Some(b), _) => assert!(r.state_len == b.legacy_len && r.state_len < template(r.kind).state_len, "{}", r.label()),
                 (None, _) => assert_eq!(r.state_len, template(r.kind).state_len, "{}", r.label()),
             }

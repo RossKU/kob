@@ -531,7 +531,7 @@ struct BidPlan {
     /// The KAS an ending bid returns to its maker in an output of its own, instead of on the
     /// delivery.
     ///
-    /// The output is at the end of the transaction, see [`Draft::add_refund`].
+    /// The output follows the others, see [`Draft::add_refund`].
     refund: Option<u64>,
     cont: Option<(u64, kaspa_consensus_core::tx::ScriptPublicKey)>,
     sold: i64,
@@ -729,19 +729,9 @@ pub fn build_execute_intent(r: &ExecuteIntent, budgets: BudgetFn) -> Result<(Bui
     let no_token = || Error::Invalid(format!("{} trades no such token", actor.name));
     let asks: Vec<AskPlan> = r.asks.iter().map(|a| plan_ask(a, tok_b.ok_or_else(no_token)?, lock)).collect::<Result<_>>()?;
     let bids: Vec<BidPlan> = r.bids.iter().map(|b| plan_bid(b, tok_a.ok_or_else(no_token)?, lock)).collect::<Result<_>>()?;
-    // The custody actors take the bids that hold a bought-custody first. Then the covenants pin a
-    // bid's refund at output M - 1 - i, so the bids that return KAS come first, then the other bids
-    // that end, and the bid that rests comes last (the router's shape).
-    let rank = |b: &BidPlan| {
-        let r = if b.refund.is_some() {
-            0
-        } else if b.rests {
-            2
-        } else {
-            1
-        };
-        (!b.custody, r)
-    };
+    // The custody actors take the bids that hold a bought-custody first, and the bid that rests
+    // comes last (the router's shape).
+    let rank = |b: &BidPlan| (!b.custody, b.rests);
     if bids.windows(2).any(|w| rank(&w[0]) > rank(&w[1])) {
         let mut order: Vec<usize> = (0..bids.len()).collect();
         order.sort_by_key(|i| rank(&bids[*i]));
@@ -855,9 +845,10 @@ pub fn build_execute_intent(r: &ExecuteIntent, budgets: BudgetFn) -> Result<(Bui
             if bids[i].rests { "cont" } else { "close" },
             if bids[i].custody { ".custody" } else { "" }
         );
-        // A KCC-20 bid's last argument is the mode-2 form, 0 (a plain delivery of n): the router
-        // pins that delivery. The KRON bid has none.
-        let mut args = vec![nb(b.amount), Arg::Int(tok_in as i64), Arg::Int(0)];
+        // A KCC-20 bid has the mode-2 form, 0 (a plain delivery of n): the router pins that
+        // delivery. The KRON bid has none. The last argument is refundOut, which `Draft::seal`
+        // writes when a refund is due.
+        let mut args = vec![nb(b.amount), Arg::Int(tok_in as i64), Arg::Int(0), Arg::Int(0)];
         if fam_a == Family::Kcc20 {
             args.push(Arg::Int(0));
         }

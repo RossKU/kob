@@ -644,7 +644,8 @@ mod delivery {
         assert_eq!(out_spk(&bc, 0), tok_spk(&plain(7 * WHOLE, MAKER_B)), "released whole to the maker");
         assert_eq!(out_value(&bc, 0), c.utxo.amount, "with the custody's KAS");
         assert!(!tx.outputs.iter().any(|o| matches!(o.covenant, Some(x) if x.covenant_id.as_bytes() == cov(0xb1))), "no continuation");
-        assert_eq!(tx.outputs.last().unwrap().script_public_key, kob_protocol::script::p2pk_spk(&pk(MAKER_B)), "the refund");
+        let refund = &tx.outputs[tx.outputs.len() - 2];
+        assert_eq!(refund.script_public_key, kob_protocol::script::p2pk_spk(&pk(MAKER_B)), "the refund, before the change");
         assert_eq!(bc.roles[0], "KobBid.fill.close.custody@KCC20Ref");
         // a remainder below REFUND_MIN rides on the release
         let dust = built(&scenario("take.bid.acc.closeDust"));
