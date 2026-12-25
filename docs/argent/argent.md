@@ -24,7 +24,7 @@ artifact id you reviewed; do not pin a file name or a branch.
 | `KOBOrders` | `f22992135b17b9ab8f5752483662fd7e151f2c425691e0a8c03f2c65a1e86190` |
 | `KOBOrdersKron` | `b226cf1b677b1364a14358f6b1e7c348e3c18e458d15cf7a1ecb587e6e31303b` |
 | `KOBToken` | `364f6518d3ae5a31d0fcf768c9a1cc5d6e187cb2d03787dee8d8e9088ffec39f` |
-| `KobRouter` | `b9f847c6197d1490deed369940aae0295823c250282a2c4872c1eda10f633e97` |
+| `KobRouter` | `793ee4212292f1cbcc023664ccce71c4a85dba73acac8c2186185b7f3bbd7465` |
 
 Actor-type handles (the template hash of the hand-written program: blake3 over prefix and suffix
 around the state span, the same value silverc reports as `template_hash`):
@@ -410,8 +410,8 @@ everything it owes goes there.**
 Output j is checked by index; output j+1 is the last output of the token group the intent observes
 (`OpCovOutputIdx(token, count - 1) == j + 1`; `count` is fixed per entry). Output j+1 is also the
 positional slot of whatever input sits at j + 1 (an order pays or delivers at its own input index; a
-bid's end-of-fill refund sits at output M-1-i and a resting ask's change at any index, and the bid's own
-covenant check keeps its refund off output j), so **the intent must be the last input**
+bid's end-of-fill refund and a resting ask's change sit at any index, and the bid's own covenant check
+keeps its refund off output j), so **the intent must be the last input**
 (`tx.inputs.length == j + 1`, every fill entry; a token intent's expire and cancel put the lock at j + 1).
 Without that requirement two attacks work: a KobBid of the merchant or payer placed at j + 1,
 which the router does not observe, has its delivery satisfied by the router's own token output

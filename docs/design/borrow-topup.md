@@ -738,7 +738,8 @@ Rules shared by all of them [engine H for `KobBid`]:
 
 **Positional and ordering rules (builder and planner must produce them; the contracts and the token enforce them).**
 
-1. Delivery at the order's own input index `i` (unchanged). Refund of a terminal bid at `M - 1 - i` (unchanged).
+1. Delivery at the order's own input index `i` (unchanged). Refund of a terminal bid at `M - 1 - i` (since then: at the output its fill
+   names, `docs/spec/matcher.md` §3.2).
 2. Mode 1: the bought-custody may sit at any token input position (it is a delegate or the leader, authorised by the order's
    input). Its refund return sits at its own input index.
 3. Mode 2 form 2: the receive UTXO is the token's first input (leader, borrow path) and the top-up order is the token's

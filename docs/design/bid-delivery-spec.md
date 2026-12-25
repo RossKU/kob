@@ -69,8 +69,8 @@ change; only the state lengths of the table above. An in-place amend may not cha
 
 | Template | Entries (changed ones in bold) |
 |---|---|
-| `KobBid` | **`fill(byte[8] nb, int tokIn, int t, int form)`**, `cancel(sig)`, `refund()` |
-| `KobCondBid` | **`settle(byte[8] nb, int tokIn, int leg, int ev, int t, int form)`**, `update(int ev, int tk)`, `cancel(sig)`, `refund()` |
+| `KobBid` | **`fill(byte[8] nb, int tokIn, int t, int form, int refundOut)`**, `cancel(sig)`, `refund()` |
+| `KobCondBid` | **`settle(byte[8] nb, int tokIn, int leg, int ev, int t, int form, int refundOut)`**, `update(int ev, int tk)`, `cancel(sig)`, `refund()` |
 | `KobPair` | **`settle(byte[8] nb, int custIn, int tTplIn, int t, int sOut, int tOut, int form)`**, `cancel(sig)` |
 | `KobCondPair` | **`settle(...)` as today with a last argument `int form`**, `cancel(sig)` |
 | `KobIfdAsk`, `KobIfdPair` | unchanged signatures |
@@ -104,7 +104,7 @@ Further rules:
 3. The continuation is the order's own script with only its mutable windows spliced, exactly one output of its covenant id,
    holding exactly `left - released` (bid kinds) or what the kind requires today.
 4. When the order ends: no output of its covenant id; the unspent KAS `rem = inValue - allIn - released` goes to the maker
-   through the existing refund slot when `rem >= REFUND_MIN`, otherwise it rides on `D`; `rem + (KAS put on D) >= 0`.
+   in the output the fill names (`refundOut`, `docs/spec/matcher.md` §3.2) when `rem >= REFUND_MIN`, otherwise it rides on `D`; `rem + (KAS put on D) >= 0`.
 5. Everything not named here (price, rounding, minimum fill, TIF, intervals, auctions, evidence, positional payouts) is unchanged.
 6. `KobCondBid`'s booked-exit merge path (negative first push) is unchanged and requires `bought == 0`.
 
@@ -130,8 +130,8 @@ Further rules:
 
 ## 6. Positional and ordering rules
 
-1. Delivery of the order at input `i` is output `i`. A terminal bid's refund is output `M - 1 - i`; refund-carrying terminal
-   bids are the first inputs (unchanged).
+1. Delivery of the order at input `i` is output `i`. A terminal bid's refund is any output its fill names; the builder
+   still puts the refund-carrying terminal bids first.
 2. A bought-custody may sit at any token input position; it is authorised by its order's input (leader or delegate).
 3. A top-up (mode 2 form 2): the receive UTXO is the token's **first** input (the leader, borrow path, witness `0x01`), and the
    topped-up order is the token's **lowest-index delivering order**, so that its `D` is the leader's first output. At most one

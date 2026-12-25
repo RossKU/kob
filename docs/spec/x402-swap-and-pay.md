@@ -332,9 +332,10 @@ Compute the claim function of section 4 from trusted data:
   held by the maker's key, at the index of the ask's custody input. It is claimed (IOC return);
 - a bid at input `i` that ends in the transaction (no continuation) may owe its maker the KAS it
   did not spend, beyond its delivery carrier (none once it holds its bought-custody). From 1 KAS (`REFUND_MIN`) up, the covenant sends
-  that KAS to P2PK(maker) at output `M-1-i`, where `M` is the number of outputs. The covenant
-  only requires that output to hold at least the remainder. So when the remainder can reach 1 KAS
-  and output `M-1-i` pays P2PK(maker), it is claimed whatever its value (bid refund). A surplus
+  that KAS to P2PK(maker) at the output its fill names, the last argument of the fill entry. The covenant
+  only requires that output to hold at least the remainder, with a value of `i` modulo 256. So when the remainder can
+  reach 1 KAS and the named output pays P2PK(maker), it is claimed whatever its value (bid refund). A fill whose
+  argument cannot be read is refused. A surplus
   on it is not a payment to anyone. If the merchant is the bid's maker and no other output pays
   it, the payment is `route_aliasing` (section 8.3).
 

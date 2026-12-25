@@ -209,8 +209,11 @@ state span of the evidence order it reads canonical (each field's push header at
 hand-built order whose span hides code, or swallows its code in a final push, is never evidence (2026-11-25
 generation; findings R10CC-1, R12-1). The evidence kinds' cancels and the bids' refunds refuse a signature script that
 starts with the fill's 8-byte push `0x08`, so only the fill entry runs one (finding R11T-1).
-Known limit: `KobBid`'s refund slot (`refundTo`) accepts any input without a covenant id, including another program's
-script; no KOB script combines with a bid that way today (2026-11-25 contract review).
+A bid's fill names the output that returns its unspent KAS (`refundOut`, any index; `docs/spec/matcher.md` §3.2), so a
+transaction that also fills orders of other programs is free to give its last outputs to them.
+Known limits of that output (`refundTo`): it may have the index of any input without a covenant id, including another
+program's script, and an input of another covenant claims only the output of its own index. A program that pays the same
+key at an output it picks in another way could count a bid's refund as its own payment; no KOB script does.
 
 ## Order types
 
