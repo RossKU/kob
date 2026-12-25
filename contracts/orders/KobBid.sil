@@ -9,7 +9,7 @@ pragma silverscript ^0.1.0;
 // docs/design/bid-delivery-spec.md.
 //
 // Entries:
-//   fill(nb, tokIn, t, form), with n = int(nb)
+//   fill(nb, tokIn, t, form, refundOut), with n = int(nb)
 //     Buy n base units. Anyone, once tx.daa >= activeFrom.
 //   cancel(sig)
 //     Maker only, signed with SIGHASH_ALL. A cancel that continues the order
@@ -26,7 +26,8 @@ pragma silverscript ^0.1.0;
 //   2  The filler picks a form per fill: a new plain UTXO, a new receive
 //      UTXO, or a top-up of the maker's receive UTXO tokIn.
 // tokIn is the token input whose template the delivery uses. t is the time
-// of a rising bid, proven by CLTV.
+// of a rising bid, proven by CLTV. refundOut is the output that returns the
+// unspent KAS of an ending bid to the maker, read only when one is due.
 //
 // nb is a fixed 8-byte push and the first argument. A conditional order that
 // uses this fill as trigger evidence reads it at sigscript[1..9), after the
@@ -109,6 +110,9 @@ contract KobBid(
     // has KIP-9 storage mass 10^12 / v, so a smaller remainder stays on the
     // delivery.
     int constant REFUND_MIN = 100000000;
+    // A refund output's value is its bid's input index modulo this, so no two
+    // bids of a transaction share one. It costs the filler at most 255 sompi.
+    int constant REFUND_TAG = 256;
     // An order untouched for 90 days (10 DAA/s) becomes refundable by anyone.
     int constant MAX_IDLE = 77760000;
     // The IOC/FOK kill. Refundable by anyone 60 s (10 DAA/s) after the order
@@ -155,9 +159,9 @@ contract KobBid(
 
     // Refund output of a terminal fill. The KAS that the bid does not spend
     // and the delivery does not need goes to the maker as a plain P2PK output,
-    // the destination of refund(). It is output M - 1 - self, where M is the
-    // number of outputs. Each bid input has its own slot, counted from the
-    // end, so no two bids can share an output.
+    // the destination of refund(). The filler puts it at any output r. Its
+    // value is self modulo REFUND_TAG. An output has one value and two inputs
+    // have two indices, so no two bids can share an output.
     //
     // The slot must not be an output that another input claims by position.
     // An input at that index must be an input of this token, since the token
@@ -165,14 +169,14 @@ contract KobBid(
     // covenant input refuses the fill. An order pays, delivers or refunds at
     // its own index, and a router intent at j and j + 1. The placement of the
     // refunds is in docs/spec/matcher.md, "Objective and hard constraints".
-    function refundTo(int self, int rem) {
-        int r = tx.outputs.length - 1 - self;
+    function refundTo(int self, int r, int rem) {
         if (r < tx.inputs.length) {
             byte[32] ci = OpInputCovenantId(r);
             require(ci == tokenCovId || ci == ZERO32);
         }
         require(tx.outputs[r].scriptPubKey == byte[](new ScriptPubKeyP2PK(maker)));
         require(tx.outputs[r].value >= rem);
+        require(tx.outputs[r].value % REFUND_TAG == self);
     }
 
     // P2SH of this script with `bought` replaced: the 8 payload bytes
@@ -211,7 +215,7 @@ contract KobBid(
             + byte[](0x20) + extensionCommitment);
     }
 
-    entry fill(byte[8] nb, int tokIn, int t, int form) {
+    entry fill(byte[8] nb, int tokIn, int t, int form, int refundOut) {
         // Row 1: native lane only (KIP-21 user lanes are refused), for every entry.
         require(OpTxSubnetId() == byte[20](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[4])));
         int n = int(nb);
@@ -391,7 +395,7 @@ contract KobBid(
             require(OpCovOutputCount(selfId) == 0);
             int rem = inValue - allIn - released;
             if (rem >= REFUND_MIN) {
-                refundTo(self, rem);
+                refundTo(self, refundOut, rem);
                 require(tx.outputs[self].value >= haveKas + onDelivery);
             } else {
                 require(rem + onDelivery >= 0);

@@ -78,7 +78,7 @@
 // Output j+1 is the last output of the token group the intent observes.
 // Output j is checked by index, and in TokenSwap it is the last output of the
 // token B group. An order pays or delivers at its own input index. A bid's
-// end-of-fill refund sits at output M-1-i and a resting ask's change at any
+// end-of-fill refund and a resting ask's change sit at any
 // index. The bid's own covenant check keeps its refund off output j. The
 // intent must be the last input (tx.inputs.length == j + 1).
 // Otherwise an unobserved bid of the merchant or payer at j + 1 could take
@@ -96,8 +96,8 @@
 // in `swap2`.
 
 import "./kcc20_8x8.ag";
-import "./KOBOrders/artifact.json" id "b0b4cbd99cf3655105ca42f5c5b9df0f9016a876a997edb2b86376fdd5dac2b2";
-import "./KOBOrdersKron/artifact.json" id "aba8a1e44008b56abadc10df1df2d7611d2192460c01975997c20c4b6721dfda";
+import "./KOBOrders/artifact.json" id "f22992135b17b9ab8f5752483662fd7e151f2c425691e0a8c03f2c65a1e86190";
+import "./KOBOrdersKron/artifact.json" id "b226cf1b677b1364a14358f6b1e7c348e3c18e458d15cf7a1ecb587e6e31303b";
 
 const int MAX_SOMPI = 2900000000000000000;
 const byte SIGHASH_ALL = 0x01;

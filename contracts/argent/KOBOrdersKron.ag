@@ -84,7 +84,7 @@ actor KobBidKron owns KobBidKronState {
     // Buy n base units. nb is n as 8 bytes, little-endian. The KRON delivery to
     // the maker, of id_type 3, sits at the bid's own input index. A GTC bid
     // with buying power left continues byte-identically. Otherwise it ends.
-    entry fill(byte[8] nb, int tokenTplIn, int t) emits {
+    entry fill(byte[8] nb, int tokenTplIn, int t, int refundOut) emits {
         next: KobBidKron[0..=1],
     } {
         KobBidKronState[] cont;

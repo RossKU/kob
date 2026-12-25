@@ -38,7 +38,7 @@ contract TokenSwapKron_swap_bid_out(
 
     // :: linked templates
     byte[32] constant gen__kob_orders__kob_ask_template_const = byte[32](0x946d04e22377679cabf8995497edd3bf540bf817c37d08ca59e33413a3774a93);
-    byte[32] constant gen__kob_orders_kron__kob_bid_kron_template_const = byte[32](0x451e39fd3b5419efc5411a0687a87433dafdcdcc1179f49c52c17998031a820b);
+    byte[32] constant gen__kob_orders_kron__kob_bid_kron_template_const = byte[32](0xfec04bbd132eab7cb6bd2a7be459ad24936f5f75ce8f24b4698ce3fa41908f26);
 
     // :: state layouts
     struct KasToTokenState {

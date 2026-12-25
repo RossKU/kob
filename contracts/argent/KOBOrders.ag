@@ -386,7 +386,7 @@ actor KobBid owns KobBidState {
     // a top-up, or else any input of the token. form is read in mode 2 only.
     // It is 0 for a new plain UTXO, 1 for a new receive UTXO and 2 for a
     // top-up. A mode-1 continuation adds n to bought.
-    entry fill(byte[8] nb, int tokIn, int t, int form) emits {
+    entry fill(byte[8] nb, int tokIn, int t, int form, int refundOut) emits {
         next: KobBid[0..=1],
     } {
         KobBidState[] cont;
@@ -506,7 +506,7 @@ actor KobCondAsk owns KobCondAskState {
 }
 
 actor KobCondBid owns KobCondBidState {
-    entry settle(byte[8] nb, int tokIn, int leg, int ev, int t, int form) emits {
+    entry settle(byte[8] nb, int tokIn, int leg, int ev, int t, int form, int refundOut) emits {
         next: KobCondBid[0..=1],
     } {
         KobCondBidState[] cont;

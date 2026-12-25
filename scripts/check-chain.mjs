@@ -6,8 +6,9 @@
 // suffix lengths as three constructor arguments in its `.ctor.json`. After a template changes, the files that embed it
 // must be rebuilt, until nothing changes: build, fix the chain, build again (in practice two or three rounds).
 //
-// A stale entry is a 32-byte argument that is the hash of an order template some deployment listed
-// (crates/kob-protocol/data/retired/record-history.tsv) but not the hash of the current artifact of the same name.
+// Which template an argument must hold follows from the constructor parameter's name in the source (`BID_TPL` is KobBid,
+// in a KRON twin KobBidKron), so any other value is stale: also the hash of a build between two rounds, which no
+// deployment ever listed.
 //
 //   node scripts/check-chain.mjs          exit 1 if any constructor file embeds a stale template (build-contracts.sh --check)
 //   node scripts/check-chain.mjs --fix    replace each stale triple by the current artifact's (then build again)
@@ -28,13 +29,31 @@ for (const f of fs.readdirSync(path.join(root, 'contracts', 'artifacts'))) {
     art[name] = { hash: Buffer.from(comp.template_hash).toString('hex'), pre: offset, suf: comp.bytecode.length - offset - len };
   }
 }
-const current = new Map(Object.entries(art).map(([n, v]) => [v.hash, n]));
-// every hash an order template of a deployment had, with its kind's name
-const recorded = new Map();
-for (const line of fs.readFileSync(path.join(root, 'crates/kob-protocol/data/retired/record-history.tsv'), 'utf8').split('\n')) {
-  if (!line || line.startsWith('#')) continue;
-  const [hash, name] = line.split('\t');
-  recorded.set(hash, name);
+
+// The template a `*_TPL` / `*_TPL_KRON` parameter of source `kind` names.
+function embedded(kind, param) {
+  const m = /^(ASK|BID|PAIR|COND|COND_BID)_TPL(_KRON)?$/.exec(param);
+  const base = {
+    ASK: 'KobAsk',
+    BID: 'KobBid',
+    PAIR: 'KobPair',
+    COND_BID: 'KobCondBid',
+    COND: kind.startsWith('KobIfdPair') ? 'KobCondPair' : 'KobCondAsk',
+  }[m?.[1]];
+  if (!base) throw new Error(`${kind}: which template does the parameter ${param} hold? Add it to scripts/check-chain.mjs`);
+  return base + (m[2] || kind.endsWith('Kron') ? 'Kron' : '');
+}
+
+/** The constructor parameter names of a source, in order. */
+function params(src, file) {
+  const m = /^contract \w+\(([\s\S]*?)^\) \{/m.exec(src);
+  if (!m) throw new Error(`${file}: no constructor`);
+  return m[1]
+    .replace(/\/\/.*$/gm, '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => p.split(/\s+/).at(-1));
 }
 
 function ctors(dir, acc = []) {
@@ -47,36 +66,29 @@ function ctors(dir, acc = []) {
 }
 
 let stale = 0;
-for (const p of ctors(path.join(root, 'contracts', 'orders')).concat(ctors(path.join(root, 'contracts', 'locks')))) {
+for (const p of ctors(path.join(root, 'contracts', 'orders'))) {
+  const kind = path.basename(p, '.ctor.json');
+  const source = p.replace(/\.ctor\.json$/, '.sil');
+  const names = params(fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n'), path.relative(root, source));
   const args = JSON.parse(fs.readFileSync(p, 'utf8'));
+  if (names.length !== args.length) throw new Error(`${path.relative(root, p)}: ${args.length} arguments for ${names.length} parameters`);
   let changed = false;
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.kind !== 'bytes' || a.value.length !== 32) continue;
-    const hex = Buffer.from(a.value).toString('hex');
-    const name = current.get(hex);
-    if (name) {
-      // a current template: its lengths must follow it
-      const lens = [args[i + 1]?.value, args[i + 2]?.value];
-      if (lens[0] !== art[name].pre || lens[1] !== art[name].suf) {
-        console.error(`${path.relative(root, p)}: ${name} ${hex.slice(0, 8)} with lengths ${lens}, not ${art[name].pre}, ${art[name].suf}`);
-        stale++;
-        if (fix) {
-          args[i + 1].value = art[name].pre;
-          args[i + 2].value = art[name].suf;
-          changed = true;
-        }
-      }
-      continue;
-    }
-    const was = recorded.get(hex);
-    if (!was) continue; // not a template hash (an id, a commitment)
-    console.error(`${path.relative(root, p)}: ${was} ${hex.slice(0, 8)} is not the current ${was} (${art[was]?.hash.slice(0, 8) ?? 'none'})`);
+    if (!names[i].includes('_TPL')) continue;
+    const name = embedded(kind, names[i]);
+    const want = art[name];
+    if (!want) throw new Error(`${path.relative(root, p)}: no artifact ${name}`);
+    const hex = Buffer.from(args[i].value).toString('hex');
+    const lens = [args[i + 1]?.value, args[i + 2]?.value];
+    if (hex === want.hash && lens[0] === want.pre && lens[1] === want.suf) continue;
+    console.error(
+      `${path.relative(root, p)}: ${names[i]} ${hex.slice(0, 8)} (${lens}) is not the current ${name} ${want.hash.slice(0, 8)} (${want.pre},${want.suf})`,
+    );
     stale++;
-    if (fix && art[was]) {
-      a.value = [...Buffer.from(art[was].hash, 'hex')];
-      args[i + 1].value = art[was].pre;
-      args[i + 2].value = art[was].suf;
+    if (fix) {
+      args[i].value = [...Buffer.from(want.hash, 'hex')];
+      args[i + 1].value = want.pre;
+      args[i + 2].value = want.suf;
       changed = true;
     }
   }

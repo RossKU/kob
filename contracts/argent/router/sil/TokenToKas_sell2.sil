@@ -35,7 +35,7 @@ contract TokenToKas_sell2(
     int constant MAX_TOKEN_OUTPUTS = 8;
 
     // :: linked templates
-    byte[32] constant gen__kob_orders__kob_bid_template_const = byte[32](0x3dbfad203bd5eedf9cfb5296b2d85b13de11a7c38e54343eba9174755f284307);
+    byte[32] constant gen__kob_orders__kob_bid_template_const = byte[32](0xc0360c75e6a83f3733e3e04468e00670d6f98d17cb44b51d883560898c0e1f50);
 
     // :: state layouts
     struct KasToTokenState {

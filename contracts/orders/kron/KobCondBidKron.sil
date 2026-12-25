@@ -111,6 +111,9 @@ contract KobCondBidKron(
     // has KIP-9 storage mass 10^12 / v, so a smaller remainder stays on the
     // delivery.
     int constant REFUND_MIN = 100000000;
+    // A refund output's value is its bid's input index modulo this, so no two
+    // bids of a transaction share one. It costs the filler at most 255 sompi.
+    int constant REFUND_TAG = 256;
     // An order untouched for 90 days (10 DAA/s) becomes refundable by anyone.
     int constant MAX_IDLE = 77760000;
     // The largest stopPrice whose band product stopPrice * slipBps, with
@@ -171,18 +174,18 @@ contract KobCondBidKron(
     }
 
     // Refund output of a terminal fill, as KobBid.refundTo. The KAS not spent
-    // goes to the maker as a plain P2PK output at output M - 1 - self, where
-    // M is the number of outputs. Each bid input has its own slot, counted
-    // from the end. An input at that index must be an input of this token or
-    // a plain key input, so the slot is no other input's positional output.
-    function refundTo(int self, int rem) {
-        int r = tx.outputs.length - 1 - self;
+    // goes to the maker as a plain P2PK output at the output r the filler
+    // names. Its value is self modulo REFUND_TAG, so no two bids can share it.
+    // An input at that index must be an input of this token or a plain key
+    // input, so the slot is no other input's positional output.
+    function refundTo(int self, int r, int rem) {
         if (r < tx.inputs.length) {
             byte[32] ci = OpInputCovenantId(r);
             require(ci == tokenCovId || ci == ZERO32);
         }
         require(tx.outputs[r].scriptPubKey == byte[](new ScriptPubKeyP2PK(maker)));
         require(tx.outputs[r].value >= rem);
+        require(tx.outputs[r].value % REFUND_TAG == self);
     }
 
     // P2SH of this script with stopPrice, amountLeft and armed replaced, the
@@ -311,7 +314,7 @@ contract KobCondBidKron(
     // limit leg and 1 for the stop leg. ev is the evidence bid, read only when
     // the stop leg fills unarmed. t is the auction time, proven by CLTV and
     // read only by an armed stop leg with bandDaa > 0.
-    entry settle(byte[8] nb, int tokenTplIn, int leg, int ev, int t) {
+    entry settle(byte[8] nb, int tokenTplIn, int leg, int ev, int t, int refundOut) {
         // Row 1: native lane only (KIP-21 user lanes are refused), for every entry.
         require(OpTxSubnetId() == byte[20](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[4])));
         int n = int(nb);
@@ -484,7 +487,7 @@ contract KobCondBidKron(
             if (!rearm) {
                 int rem = left - deliveryCarrier;
                 if (rem >= REFUND_MIN) {
-                    refundTo(self, rem);
+                    refundTo(self, refundOut, rem);
                     require(tx.outputs[self].value >= deliveryCarrier);
                 } else {
                     require(tx.outputs[self].value >= left);

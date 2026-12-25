@@ -21,8 +21,8 @@ artifact id you reviewed; do not pin a file name or a branch.
 
 | App | Artifact id (`id` field of `artifact.json`) |
 |---|---|
-| `KOBOrders` | `b0b4cbd99cf3655105ca42f5c5b9df0f9016a876a997edb2b86376fdd5dac2b2` |
-| `KOBOrdersKron` | `aba8a1e44008b56abadc10df1df2d7611d2192460c01975997c20c4b6721dfda` |
+| `KOBOrders` | `f22992135b17b9ab8f5752483662fd7e151f2c425691e0a8c03f2c65a1e86190` |
+| `KOBOrdersKron` | `b226cf1b677b1364a14358f6b1e7c348e3c18e458d15cf7a1ecb587e6e31303b` |
 | `KOBToken` | `364f6518d3ae5a31d0fcf768c9a1cc5d6e187cb2d03787dee8d8e9088ffec39f` |
 | `KobRouter` | `b9f847c6197d1490deed369940aae0295823c250282a2c4872c1eda10f633e97` |
 
@@ -91,7 +91,7 @@ Two ways to name a KOB order kind in `observes`. Both compile-checked examples l
 ### Closed ICC (recommended)
 
 ```
-import "./KOBOrders/artifact.json" id "b0b4cbd99cf3655105ca42f5c5b9df0f9016a876a997edb2b86376fdd5dac2b2";
+import "./KOBOrders/artifact.json" id "f22992135b17b9ab8f5752483662fd7e151f2c425691e0a8c03f2c65a1e86190";
 
 actor PriceGate owns PriceGateState {
     entry spend(cov_id ask_covid, int n, sig s)

@@ -7,7 +7,7 @@ pragma silverscript ^0.1.0;
 // contracts/orders/kron/README.md describes the family, and the
 // specification is docs/spec/order-types.md.
 //
-// Entries. fill(nb, tokenTplIn, t), cancel(sig) and refund(), as in KobBid.
+// Entries. fill(nb, tokenTplIn, t, refundOut), cancel(sig) and refund(), as in KobBid.
 // Every fill delivers a new token UTXO to the maker, so fill has no form
 // argument, and the state has no mode, recvThreshold, topupTip or bought.
 // The refund carries no token input at all.
@@ -89,6 +89,9 @@ contract KobBidKron(
     // has KIP-9 storage mass 10^12 / v, so a smaller remainder stays on the
     // delivery.
     int constant REFUND_MIN = 100000000;
+    // A refund output's value is its bid's input index modulo this, so no two
+    // bids of a transaction share one. It costs the filler at most 255 sompi.
+    int constant REFUND_TAG = 256;
     // An order untouched for 90 days (10 DAA/s) becomes refundable by anyone.
     int constant MAX_IDLE = 77760000;
     // The IOC/FOK kill. Refundable by anyone 60 s (10 DAA/s) after the order
@@ -128,9 +131,9 @@ contract KobBidKron(
 
     // Refund output of a terminal fill. The KAS that the bid does not spend
     // and the delivery does not need goes to the maker as a plain P2PK output,
-    // the destination of refund(). It is output M - 1 - self, where M is the
-    // number of outputs. Each bid input has its own slot, counted from the
-    // end, so no two bids can share an output.
+    // the destination of refund(). The filler puts it at any output r. Its
+    // value is self modulo REFUND_TAG. An output has one value and two inputs
+    // have two indices, so no two bids can share an output.
     //
     // The slot must not be an output that another input claims by position.
     // An input at that index must be an input of this token, since the token
@@ -138,17 +141,17 @@ contract KobBidKron(
     // covenant input refuses the fill. An order pays, delivers or refunds at
     // its own index, and a router intent at j and j + 1. The placement of the
     // refunds is in docs/spec/matcher.md, "Objective and hard constraints".
-    function refundTo(int self, int rem) {
-        int r = tx.outputs.length - 1 - self;
+    function refundTo(int self, int r, int rem) {
         if (r < tx.inputs.length) {
             byte[32] ci = OpInputCovenantId(r);
             require(ci == tokenCovId || ci == ZERO32);
         }
         require(tx.outputs[r].scriptPubKey == byte[](new ScriptPubKeyP2PK(maker)));
         require(tx.outputs[r].value >= rem);
+        require(tx.outputs[r].value % REFUND_TAG == self);
     }
 
-    entry fill(byte[8] nb, int tokenTplIn, int t) {
+    entry fill(byte[8] nb, int tokenTplIn, int t, int refundOut) {
         // Row 1: native lane only (KIP-21 user lanes are refused), for every entry.
         require(OpTxSubnetId() == byte[20](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[4])));
         int n = int(nb);
@@ -264,7 +267,7 @@ contract KobBidKron(
             require(OpCovOutputCount(selfId) == 0);
             int rem = inValue - allIn - deliveryCarrier;
             if (rem >= REFUND_MIN) {
-                refundTo(self, rem);
+                refundTo(self, refundOut, rem);
                 require(tx.outputs[self].value >= deliveryCarrier);
             } else {
                 require(tx.outputs[self].value >= inValue - allIn);
