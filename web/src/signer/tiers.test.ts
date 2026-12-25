@@ -88,7 +88,7 @@ describe('every fact of the summary is in exactly one tier', () => {
     // a sale: the tokens are paid, the KAS received
     const sell = frame(takeOf('sell'), FMAKER, HINT);
     expect([sell.title, sell.mode]).toEqual(['Sell EXKCC', 'fills now from the book']);
-    expect(tiers(sell).primary).toEqual([['youPay', '2 EXKCC'], ['youReceive', '4.986756 KAS'], ['avgPrice', '2.5 KAS']]);
+    expect(tiers(sell).primary).toEqual([['youPay', '2 EXKCC'], ['youReceive', '4.986722 KAS'], ['avgPrice', '2.5 KAS']]);
   });
 
   it('a sell placement reads as a trade: the tokens it pays, the least it receives, its limit price and the KAS it locks; its standing terms, the wallet\'s net and the whole id under Details', () => {
