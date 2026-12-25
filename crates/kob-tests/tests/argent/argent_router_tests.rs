@@ -694,7 +694,8 @@ fn sign(tx: &Transaction, entries: &[UtxoEntry], idx: usize, kp: &Keypair, ht: u
     s
 }
 fn entry_ss(art: &SilAbiArtifact, entry: &str, args: &[ArtifactValue]) -> Vec<u8> {
-    let mut s = encode_entry_sig_script(art, entry, args).unwrap_or_else(|e| panic!("encode {entry}: {e}"));
+    let mut s =
+        encode_entry_sig_script(art, entry, &common::pad_args(art, entry, args)).unwrap_or_else(|e| panic!("encode {entry}: {e}"));
     s.extend_from_slice(&push_redeem_script(&bytecode(art)));
     s
 }
@@ -2073,19 +2074,38 @@ impl BidLeg {
         tok_delegate(t, TOKEN_A, CUST_KAS, self.p.bought, &self.covid.as_bytes())
     }
 }
-/// The refund outputs of a sweep's terminating bids (input i -> output M - 1 - i, M the number of outputs), as the
-/// LAST outputs of the transaction in output order: the bid with the highest refunding input index first, input 0
-/// last. A bid below the highest refunding index that returns nothing leaves its slot to a filler (the builders put the
-/// refunding bids first, so there is none in the honest layouts).
-fn refund_tail(f: &Fx, legs: &[BidLeg]) -> Vec<TransactionOutput> {
-    let Some(top) = legs.iter().rposition(|l| l.refund().is_some()) else { return vec![] };
-    (0..=top)
-        .rev()
-        .map(|i| match legs[i].refund() {
-            Some(rem) => out(rem, p2pk_spk(&legs[i].p.maker), None),
-            None => out(FILLER, p2pk_spk(&pk(&f.keeper)), None),
-        })
-        .collect()
+/// The refund outputs of a sweep's terminating bids, as the LAST outputs of the transaction: input 0's is the last. Each
+/// holds what its bid owes, rounded up to the next value that is the bid's input index modulo 256.
+fn refund_tail(legs: &[BidLeg]) -> Vec<TransactionOutput> {
+    let refund = |(i, l): (usize, &BidLeg)| {
+        l.refund().map(|rem| out(kob_protocol::tx::refund_value(i, rem as u64) as i64, p2pk_spk(&l.p.maker), None))
+    };
+    legs.iter().enumerate().rev().filter_map(refund).collect()
+}
+/// Names output `at` as the refund of the bid at input `i`: the last argument of its fill.
+fn set_refund_out(s: &mut Scn, i: usize, at: usize) {
+    if let Role::Call { args, .. } = &mut s.inputs[i].role {
+        *args.last_mut().expect("a bid's fill") = iv(at as i64);
+    }
+}
+/// The output the bid at input `i` names as its refund.
+fn refund_out(s: &Scn, i: usize) -> usize {
+    match &s.inputs[i].role {
+        Role::Call { args, .. } => match args.last() {
+            Some(Arg::V(ArtifactValue::Int(at))) => *at as usize,
+            _ => panic!("bid {i} names no refund"),
+        },
+        _ => panic!("input {i} is no bid"),
+    }
+}
+/// Names the refunds of `refund_tail`, the last outputs of `s`, in their bids' fills.
+fn name_refunds(mut s: Scn, legs: &[BidLeg]) -> Scn {
+    let mut at = s.outputs.len();
+    for (i, _) in legs.iter().enumerate().filter(|(_, l)| l.refund().is_some()) {
+        at -= 1;
+        set_refund_out(&mut s, i, at);
+    }
+    s
 }
 fn ask_leg_art(f: &Fx, l: &AskLeg) -> SilAbiArtifact {
     ask_art(&f.t, TOKEN_B, &l.p, Prog::Shipped)
@@ -2293,7 +2313,7 @@ fn t2km(f: &Fx, legs: Vec<BidLeg>) -> T2Km {
 ///       [me] intent
 ///   out [0..k) bid deliveries  [k] bid continuation (if the last bid rests) or a filler  then c fillers
 ///       [me] merchant KAS  [me+1] payer token change  [me+2] keeper KAS
-///       then the refunds of the terminating bids that return KAS (see `refund_tail`: bid i -> output M - 1 - i)
+///       then the refunds of the terminating bids that return KAS (see `refund_tail`)
 fn t2k_multi(f: &Fx, p: &T2Km, name: &str) -> Scn {
     let t = &f.t;
     let k = p.legs.len();
@@ -2313,7 +2333,14 @@ fn t2k_multi(f: &Fx, p: &T2Km, name: &str) -> Scn {
     let mut inputs = vec![];
     for (m, l) in p.legs.iter().enumerate() {
         let tok_in = if m < c { k + 1 + m } else { k };
-        inputs.push(call(&bid_leg_art(f, l), l.value, l.covid, "fill", vec![nb(l.n), iv(tok_in as i64), iv(l.t), iv(0)], "bid"));
+        inputs.push(call(
+            &bid_leg_art(f, l),
+            l.value,
+            l.covid,
+            "fill",
+            vec![nb(l.n), iv(tok_in as i64), iv(l.t), iv(0), iv(0)],
+            "bid",
+        ));
     }
     let mut next: Vec<ArtifactValue> = p.legs.iter().map(|l| l.delivery_state()).collect();
     next.push(tok_state(p.keep, &p.payer, SCHEME_P2PK));
@@ -2337,9 +2364,10 @@ fn t2k_multi(f: &Fx, p: &T2Km, name: &str) -> Scn {
     }
     outs.push(out(p.merchant_kas, p2pk_spk(&merchant), None));
     outs.push(out(CARRIER, t.spk(p.keep, &p.payer, SCHEME_P2PK), Some((k as u16, TOKEN_A))));
-    let tail = refund_tail(f, &p.legs);
+    let tail = refund_tail(&p.legs);
     keeper_out(f, &inputs, &mut outs, keeper_at, tail);
-    Scn { lock: p.legs.iter().map(|l| l.t as u64).max().unwrap_or(0), name: name.into(), inputs, outputs: outs }
+    let lock = p.legs.iter().map(|l| l.t as u64).max().unwrap_or(0);
+    name_refunds(Scn { lock, name: name.into(), inputs, outputs: outs }, &p.legs)
 }
 
 /// The keeper's KAS (everything the other outputs and the fee leave) at `at` (a filler slot, replaced) or after the other
@@ -2392,7 +2420,7 @@ fn swm(f: &Fx, bids: Vec<BidLeg>, asks: Vec<AskLeg>) -> Swm {
 ///       [a0..me) the first `ka + 1 + c` of: escrow B change, bid continuation, ask continuation
 ///       (fillers when fewer)  [me] merchant delivery (B)  [me+1] payer token A change
 ///       then the remaining continuations, then the keeper's KAS, then the refunds of the terminating bids that return
-///       KAS (see `refund_tail`: bid i -> output M - 1 - i)
+///       KAS (see `refund_tail`)
 fn swap_multi(f: &Fx, p: &Swm, name: &str) -> Scn {
     let t = &f.t;
     let (kb, ka) = (p.bids.len(), p.asks.len());
@@ -2420,7 +2448,14 @@ fn swap_multi(f: &Fx, p: &Swm, name: &str) -> Scn {
     let mut inputs = vec![];
     for (m, l) in p.bids.iter().enumerate() {
         let tok_in = if m < c { a0 + 1 + m } else { a0 };
-        inputs.push(call(&bid_leg_art(f, l), l.value, l.covid, "fill", vec![nb(l.n), iv(tok_in as i64), iv(l.t), iv(0)], "bid"));
+        inputs.push(call(
+            &bid_leg_art(f, l),
+            l.value,
+            l.covid,
+            "fill",
+            vec![nb(l.n), iv(tok_in as i64), iv(l.t), iv(0), iv(0)],
+            "bid",
+        ));
     }
     for (m, l) in p.asks.iter().enumerate() {
         inputs.push(call(
@@ -2483,10 +2518,10 @@ fn swap_multi(f: &Fx, p: &Swm, name: &str) -> Scn {
     outs.push(out(CARRIER, t.spk(amount_b, &merchant, SCHEME_P2PK), Some((e0 as u16, TOKEN_B))));
     outs.push(out(CARRIER, t.spk(p.keep, &p.payer, SCHEME_P2PK), Some((a0 as u16, TOKEN_A))));
     outs.extend(queue);
-    let tail = refund_tail(f, &p.bids);
+    let tail = refund_tail(&p.bids);
     keeper_out(f, &inputs, &mut outs, keeper_at, tail);
     let lock = p.bids.iter().map(|l| l.t).chain(p.asks.iter().map(|l| l.t)).max().unwrap_or(0) as u64;
-    Scn { lock, name: name.into(), inputs, outputs: outs }
+    name_refunds(Scn { lock, name: name.into(), inputs, outputs: outs }, &p.bids)
 }
 
 // ---------------------------------------------------------------- tests: sold-out and multi-order shapes
@@ -2892,15 +2927,15 @@ fn run_bad_only(t: &Token, s: &Scn, expect: &[usize]) {
         expect.iter().map(|&i| format!("in[{i}] {}", role_name(&s.inputs[i].role))).collect::<Vec<_>>().join(", ")
     );
 }
-/// The refund of bid `i` is the output `M - 1 - i`: a plain P2PK output of the maker holding the remainder, and the bid's
-/// delivery holds the carrier alone; a terminating bid below REFUND_MIN keeps everything unspent on its delivery.
+/// The refund of bid `i` is the output its fill names: a plain P2PK output of the maker holding the remainder and at most
+/// 255 sompi more, the value being `i` modulo 256. The bid's delivery holds the carrier alone; a terminating bid below REFUND_MIN keeps everything unspent on its delivery.
 fn assert_refund_layout(s: &Scn, legs: &[BidLeg]) {
-    let m = s.outputs.len();
     for (i, l) in legs.iter().enumerate() {
         if let Some(rem) = l.refund() {
-            let o = &s.outputs[m - 1 - i];
+            let o = &s.outputs[refund_out(s, i)];
             assert_eq!(o.script_public_key, p2pk_spk(&l.p.maker), "{}: refund of bid {i} pays its maker", s.name);
-            assert_eq!(o.value as i64, rem, "{}: refund of bid {i}", s.name);
+            assert_eq!(o.value % 256, i as u64, "{}: refund of bid {i} has its tag", s.name);
+            assert!((0..256).contains(&(o.value as i64 - rem)), "{}: refund of bid {i}", s.name);
             assert!(o.covenant.is_none());
             assert_eq!(s.outputs[i].value as i64, DC, "{}: delivery of bid {i} holds the carrier alone", s.name);
         } else if !l.rests() {
@@ -2917,8 +2952,8 @@ fn assert_refund_layout(s: &Scn, legs: &[BidLeg]) {
 /// 3.3 KAS beyond the carrier: a bid that ends, funded like `BID_OUT_VALUE`.
 const REM_BIG: i64 = 330_000_000;
 
-/// TokenToKas / TokenSwap executions in which terminating bids return KAS: the refund outputs are the last outputs (bid i at
-/// M - 1 - i), bids are inputs 0 and 1 in the order given, a bid below REFUND_MIN keeps the rest on its delivery, and the
+/// TokenToKas / TokenSwap executions in which terminating bids return KAS: the refund outputs are the last outputs, bid 0's
+/// at the end, bids are inputs 0 and 1 in the order given, a bid below REFUND_MIN keeps the rest on its delivery, and the
 /// last bid may rest.
 #[test]
 fn router_positive_bid_refunds() {
@@ -2978,9 +3013,9 @@ fn router_positive_bid_refunds() {
     assert_refund_layout(&s, &legs);
     run_ok(t, &s);
 
-    // the covenant does not require the refunding bids to come first: bid 1 refunds at M-2 and M-1 is a plain output
+    // the covenant does not require the refunding bids to come first
     let legs = refund_legs(&[(3, below), (3, REM_BIG)], true);
-    let s = t2k_multi(&f, &t2km(&f, legs.clone()), "R8o A->KAS via sell3: bid 0 stays, bid 1 refunds (slot M-2, a filler at M-1)");
+    let s = t2k_multi(&f, &t2km(&f, legs.clone()), "R8o A->KAS via sell3: bid 0 stays, bid 1 refunds");
     assert_refund_layout(&s, &legs);
     run_ok(t, &s);
 
@@ -2995,11 +3030,10 @@ fn router_positive_bid_refunds() {
     assert_refund_layout(&s, &legs);
     run_ok(t, &s);
 
-    // a bid whose maker is the merchant: the refund is an output of its own at M-1-i, apart from the merchant KAS output j
+    // a bid whose maker is the merchant: the refund is an output of its own, apart from the merchant KAS output j
     let mut legs = refund_legs(&[(3, below), (3, below), (3, REM_BIG)], false);
     legs[2].p.maker = pk(&f.merchant);
-    let s =
-        t2k_multi(&f, &t2km(&f, legs.clone()), "R8p A->KAS via sell3_out: the merchant is bid 2's maker (refund at M-3, not at j)");
+    let s = t2k_multi(&f, &t2km(&f, legs.clone()), "R8p A->KAS via sell3_out: the merchant is bid 2's maker (its refund is not at j)");
     assert_refund_layout(&s, &legs);
     run_ok(t, &s);
 }
@@ -3017,36 +3051,41 @@ fn router_negative_bid_refunds() {
     let m = base("layout").outputs.len();
     assert_eq!(m, 8);
 
-    // N-R2: both refunds are missing: the slots M-1 and M-2 hold the keeper's change and the payer's token change
-    let mut s = base("N-R2 sell2_out: both refunds dropped (the slots hold the keeper's and the payer's outputs)");
+    // N-R2: both refunds are missing: the fills name the keeper's change and the payer's token change
+    let mut s = base("N-R2 sell2_out: both refunds dropped (the fills name the keeper's and the payer's outputs)");
     s.outputs.truncate(m - 2);
+    set_refund_out(&mut s, 0, m - 3);
+    set_refund_out(&mut s, 1, m - 4);
     run_bad_only(t, &s, &[0, 1]);
-    // N-R3: bid 1's refund is missing: bid 0's is still the last output, bid 1's slot holds the keeper's change
-    let mut s = base("N-R3 sell2_out: bid 1's refund dropped");
-    s.outputs.remove(m - 2);
-    run_bad_only(t, &s, &[1]);
+    // N-R3: bid 1's refund is missing: it names the keeper's change, then bid 0's refund
+    for at in [m - 3, m - 2] {
+        let mut s = base(&format!("N-R3 sell2_out: bid 1's refund dropped, its fill names output {at}"));
+        s.outputs.remove(m - 2);
+        set_refund_out(&mut s, 0, m - 2);
+        set_refund_out(&mut s, 1, at);
+        run_bad_only(t, &s, &[1]);
+    }
     // N-R4: bid 0's refund is redirected to a thief
     let mut s = base("N-R4 sell2_out: bid 0's refund redirected");
     s.outputs[m - 1] = out(s.outputs[m - 1].value as i64, p2pk_spk(&thief), None);
     run_bad_only(t, &s, &[0]);
-    // N-R5: a refund one sompi short
-    let mut s = base("N-R5 sell2_out: bid 1's refund one sompi short");
-    s.outputs[m - 2].value -= 1;
+    // N-R5: a refund short, with the right tag
+    let mut s = base("N-R5 sell2_out: bid 1's refund 256 sompi short");
+    s.outputs[m - 2].value -= 256;
     run_bad_only(t, &s, &[1]);
-    // N-R6: the refunds sit in the wrong slots (bid 0's at M-2, bid 1's at M-1)
+    // N-R6: each fill names the other's refund
     let mut s = base("N-R6 sell2_out: the two refunds swapped");
     s.outputs.swap(m - 1, m - 2);
     run_bad_only(t, &s, &[0, 1]);
-    // N-R7: bid 0's refund is one slot early (swapped with the keeper's change in front of the tail)
+    // N-R7: bid 0's refund swapped with the keeper's change in front of the tail
     let mut s = base("N-R7 sell2_out: bid 0's refund in the wrong slot (swapped with the keeper's change)");
     s.outputs.swap(m - 1, m - 3);
     run_bad_only(t, &s, &[0]);
-    // N-R8: the remainder rides on the delivery instead of a refund output: not allowed from REFUND_MIN on (and the
-    // dropped output shifts bid 1's slot too)
+    // N-R8: the remainder rides on the delivery instead of a refund output: not allowed from REFUND_MIN on
     let mut s = base("N-R8 sell2_out: bid 0's remainder left on its delivery, refund output dropped");
     s.outputs[0].value += s.outputs[m - 1].value;
     s.outputs.remove(m - 1);
-    run_bad_only(t, &s, &[0, 1]);
+    run_bad_only(t, &s, &[0]);
 
     // N-R9: the router bounds still stand next to the refunds: the merchant KAS not at output j
     let mut s = base("N-R9 sell2_out with refunds: merchant KAS not at output j");
@@ -3058,10 +3097,9 @@ fn router_negative_bid_refunds() {
     s.outputs[m - 2] = out(s.outputs[m - 2].value as i64, p2pk_spk(&thief), None);
     run_bad_only(t, &s, &[1]);
 
-    // N-R11: aliasing. The merchant is bid 2's maker. The honest layout puts bid 2's refund at M-3, apart from the merchant
-    // KAS at j = 4. The attack drops the refund (and the fillers of the unused slots) so that M = 7: bid 2's slot
-    // M-1-2 is the intent's own output j, and ONE output of max(merchant_kas, rem) satisfies both the intent (merchant_kas)
-    // and the bid (rem), the keeper pockets the other. The bid's guard refuses: input j (the intent) is a router covenant
+    // N-R11: aliasing. The merchant is bid 2's maker. The honest layout puts bid 2's refund last, apart from the merchant
+    // KAS at j = 4. The attack drops the refund and names the intent's own output j instead: ONE output of
+    // max(merchant_kas, rem) satisfies both the intent (merchant_kas) and the bid (rem), the keeper pockets the other. The bid's guard refuses: input j (the intent) is a router covenant
     // input, not a token or a plain input, so it cannot have its output used as a refund.
     let mut legs = refund_legs(&[(3, REFUND_MIN - 1), (3, REFUND_MIN - 1), (3, REM_BIG)], false);
     legs[2].p.maker = pk(&f.merchant);
@@ -3069,20 +3107,21 @@ fn router_negative_bid_refunds() {
     let honest = t2k_multi(&f, &t2km(&f, legs), "R8q sell3_out: merchant = bid 2's maker, honest layout");
     run_ok(t, &honest);
     let mut s = honest.clone();
-    s.name = "N-R11 sell3_out: bid 2's refund slot aliased onto the intent's merchant output (one output pays both)".into();
+    s.name = "N-R11 sell3_out: bid 2 names the intent's merchant output as its refund (one output pays both)".into();
     let m = s.outputs.len();
-    assert_eq!(m, 10, "7 outputs + refund of bid 2 + fillers of the slots of bids 1 and 0");
-    s.outputs.truncate(m - 3);
+    assert_eq!(m, 8, "7 outputs + refund of bid 2");
+    s.outputs.truncate(m - 1);
     let j = 4; // me = k + 1: the intent's merchant KAS output
     assert_eq!(s.outputs[j].script_public_key, p2pk_spk(&pk(&f.merchant)));
-    s.outputs[j].value = (s.outputs[j].value as i64).max(rem) as u64;
+    // with bid 2's tag, so that only the slot is wrong
+    s.outputs[j].value = kob_protocol::tx::refund_value(2, (s.outputs[j].value as i64).max(rem) as u64);
+    set_refund_out(&mut s, 2, j);
     // the keeper's change (the last output) takes what the dropped refund and fillers no longer need
     let last = s.outputs.len() - 1;
     let total_in: i64 = s.inputs.iter().map(|i| i.entry.amount as i64).sum();
     let others: i64 = s.outputs[..last].iter().map(|o| o.value as i64).sum();
     s.outputs[last].value = (total_in - others - FEE) as u64;
     check_value_balance(&s);
-    assert_eq!(s.outputs.len() - 1 - 2, j, "bid 2's refund slot is the intent's output j");
     run_bad_only(t, &s, &[2]);
 }
 

@@ -565,8 +565,9 @@ fn bid(f: &Fx, p: &BidP) -> SilAbiArtifact {
 fn spk_of(a: &SilAbiArtifact) -> ScriptPublicKey {
     pay_to_script_hash_script(&bytecode(a))
 }
+/// The arguments of a fill whose refund, if one is due, `close_with` names.
 fn fill_args(n: i64, tok_in: usize, form: i64) -> Vec<ArtifactValue> {
-    vec![bytes(&n.to_le_bytes()), int(tok_in as i64), int(0), int(form)]
+    vec![bytes(&n.to_le_bytes()), int(tok_in as i64), int(0), int(form), int(0)]
 }
 /// The escrow of a bid funded for QTY whole tokens and one delivery carrier.
 fn v0() -> i64 {
@@ -643,12 +644,18 @@ enum Lead {
     Recv(St, i64),
 }
 /// The last outputs: `change` to `to` (the KAS left over; the engine does not look at the fee) and then the refunds of
-/// terminal bids, `refunds[i]` belonging to the bid at input i (its slot M - 1 - i).
+/// terminal bids, `refunds[i]` belonging to the bid at input i, which names it in the last argument of its fill.
 fn close_with(mut s: Scn, to: &Keypair, refunds: &[(i64, [u8; 32])]) -> Scn {
     let vin: i64 = s.inputs.iter().map(|i| i.entry.amount as i64).sum();
+    let refunds: Vec<(i64, [u8; 32])> =
+        refunds.iter().enumerate().map(|(i, (v, m))| (kob_protocol::tx::refund_value(i, *v as u64) as i64, *m)).collect();
     let vout: i64 = s.outputs.iter().map(|o| o.value as i64).sum::<i64>() + refunds.iter().map(|r| r.0).sum::<i64>();
     s.outputs.push(out(vin - vout, p2pk_spk(&pk(to)), None));
-    for (v, m) in refunds.iter().rev() {
+    for (i, (v, m)) in refunds.iter().enumerate().rev() {
+        let at = s.outputs.len();
+        if let Role::Call { args, .. } = &mut s.inputs[i].role {
+            *args.last_mut().expect("a fill") = int(at as i64);
+        }
         s.outputs.push(out(*v, p2pk_spk(m), None));
     }
     s

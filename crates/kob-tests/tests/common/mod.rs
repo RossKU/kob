@@ -128,6 +128,86 @@ pub fn entry_by_name<'a>(artifact: &'a SilAbiArtifact, name: &str) -> Option<&'a
     single_contract(artifact).entry(name)
 }
 
+/// The arguments of a call, with 0 for the ones the entry gained after the call was written: a bid fill's `form` and
+/// `refundOut`.
+pub fn pad_args(artifact: &SilAbiArtifact, entry: &str, args: &[ArtifactValue]) -> Vec<ArtifactValue> {
+    let want = entry_by_name(artifact, entry).map(|e| e.params.len()).unwrap_or(0);
+    let mut v = args.to_vec();
+    v.resize(want.max(v.len()), ArtifactValue::Int(0));
+    v
+}
+
+/// The layouts a filler may and may not give the refund of a terminal bid fill, by the output its last argument names.
+///
+/// `$one` is a fill of one bid (input 0): [delivery, seller's KAS, refund]. `$two` fills two bids of one maker (inputs 0
+/// and 1): [delivery 0, delivery 1, seller's KAS, refund 1, refund 0]. `$ok` and `$bad` run a scenario; `$bad` takes the
+/// input that must refuse it. The suite has its own `Scn`, `out`, `with_name` and `set_refund_out`.
+#[macro_export]
+macro_rules! refund_out_cases {
+    ($id:literal, $one:expr, $two:expr, $ok:expr, $bad:expr) => {{
+        let (one, two, ok, bad) = ($one, $two, $ok, $bad);
+        let other = || out(100_000_000, p2pk_spk(&[0x5b; 32]), None);
+
+        // ---- the filler puts a refund where it likes
+        // the last two outputs are another program's, as in a transaction that also fills another venue
+        let mut s = with_name(one(), concat!($id, "50+ the refund behind the delivery, other programs' outputs last"));
+        let r = s.outputs.pop().unwrap();
+        s.outputs.insert(1, r);
+        s.outputs.extend([other(), other()]);
+        set_refund_out(&mut s, 0, 1);
+        ok(s);
+        let mut s = with_name(two(), concat!($id, "51+ two bids of one maker: refunds in input order, other programs' outputs last"));
+        s.outputs.swap(3, 4);
+        s.outputs.extend([other(), other()]);
+        set_refund_out(&mut s, 0, 3);
+        set_refund_out(&mut s, 1, 4);
+        ok(s);
+        let mut s = with_name(one(), concat!($id, "52+ a refund of 256 sompi more than the bid owes"));
+        s.outputs[2].value += 256;
+        ok(s);
+
+        // ---- one output for two bids: its value has one tag
+        for (tag, refuses) in [(0u64, 1usize), (1, 0)] {
+            let mut s = two();
+            let sum = s.outputs[3].value + s.outputs[4].value;
+            s.outputs.truncate(4);
+            s.outputs[3].value = sum / 256 * 256 + 256 + tag;
+            set_refund_out(&mut s, 0, 3);
+            set_refund_out(&mut s, 1, 3);
+            bad(
+                with_name(s, &format!(concat!($id, "60 two bids of one maker name one output that holds the sum (tag {})"), tag)),
+                refuses,
+            );
+        }
+        let mut s = with_name(two(), concat!($id, "61 the second bid names the first one's refund, its own goes to the filler"));
+        s.outputs[3].script_public_key = p2pk_spk(&[0x5b; 32]);
+        set_refund_out(&mut s, 1, 4);
+        bad(s, 1);
+
+        // ---- the value
+        let mut s = with_name(one(), concat!($id, "62 a refund with another input's tag"));
+        s.outputs[2].value += 1;
+        bad(s, 0);
+        let mut s = with_name(one(), concat!($id, "63 a refund with the right tag, 256 sompi short"));
+        s.outputs[2].value -= 256;
+        bad(s, 0);
+
+        // ---- the index
+        for (at, what) in [
+            (-1i64, "a negative index"),
+            (3, "the index past the last output"),
+            (1 << 40, "an index far past the outputs"),
+            (i64::MAX, "the largest index"),
+            (0, "the bid's own delivery"),
+            (1, "the seller's KAS"),
+        ] {
+            let mut s = with_name(one(), &format!(concat!($id, "64 the refund argument is {}"), what));
+            set_refund_out(&mut s, 0, at);
+            bad(s, 0);
+        }
+    }};
+}
+
 pub fn template_hash(artifact: &SilAbiArtifact) -> [u8; 32] {
     single_contract(artifact).compiled.template_hash
 }

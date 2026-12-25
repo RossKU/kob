@@ -431,7 +431,7 @@ fn push(data: &[u8]) -> Vec<u8> {
     push_redeem_script(data)
 }
 fn entry_ss(art: &SilAbiArtifact, entry: &str, args: &[ArtifactValue]) -> Vec<u8> {
-    let mut s = encode_entry_sig_script(art, entry, args).expect("encode entry");
+    let mut s = encode_entry_sig_script(art, entry, &common::pad_args(art, entry, args)).expect("encode entry");
     s.extend_from_slice(&push(&bytecode(art)));
     s
 }

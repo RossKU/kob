@@ -37,9 +37,11 @@ pub fn roles(t: TemplateId, entry: &str) -> &'static [Role] {
     let base = t.base();
     match (base, entry) {
         (TemplateId::KobAsk, "settle") => &[N, In, Out, Time],
-        (TemplateId::KobBid, "fill") => &[N, In, Time],
+        (TemplateId::KobBid, "fill") if t == base => &[N, In, Time, Leg, Out],
+        (TemplateId::KobBid, "fill") => &[N, In, Time, Out],
         (TemplateId::KobCondAsk, "settle") => &[N, In, Out, Leg, In, InOrNeg, Time],
-        (TemplateId::KobCondBid, "settle") => &[N, In, Leg, In, Time],
+        (TemplateId::KobCondBid, "settle") if t == base => &[N, In, Leg, In, Time, Leg, Out],
+        (TemplateId::KobCondBid, "settle") => &[N, In, Leg, In, Time, Out],
         (TemplateId::KobCondAsk | TemplateId::KobCondBid | TemplateId::KobIfdAsk, "update") => &[In, InOrNeg],
         (TemplateId::KobIfdBid, "update") => &[In],
         // settle(nb, custIn, tTplIn, t, sOut, tOut)

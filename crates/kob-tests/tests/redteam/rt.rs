@@ -674,15 +674,9 @@ pub fn names_token(m: &Mtx, i: usize, token: &[u8; 32]) -> bool {
     }
 }
 
-/// Where a new attacker output goes: before the trailing outputs that pay a key a target names (terminal refunds sit at
-/// `M - 1 - i`, so an output appended after them would move them).
+/// Where a new attacker output goes: after the others, whose indices the fills name (a bid's refund, an ask's rest).
 pub fn insert_pos(m: &Mtx) -> usize {
-    let named: BTreeSet<[u8; 32]> = targets(m).into_iter().flat_map(|i| named_keys(m, i)).collect();
-    let mut j = m.tx.outputs.len();
-    while j > 0 && p2pk_key_of(&m.tx.outputs[j - 1]).is_some_and(|k| named.contains(&k)) && m.tx.outputs[j - 1].covenant.is_none() {
-        j -= 1;
-    }
-    j
+    m.tx.outputs.len()
 }
 
 /// Gives `v` sompi to the attacker: onto an existing plain seat output, or a new attacker output.

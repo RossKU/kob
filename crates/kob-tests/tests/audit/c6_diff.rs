@@ -425,7 +425,8 @@ fn rule_ask(d: &mut D) {
 /// `REFUND_MIN` of KobBid, KobBidKron, KobCondBid and KobCondBidKron (the Rust model of the terminal-fill rule; the
 /// builders' `kob_protocol::tx::REFUND_MIN` is cross-checked against it): a fill that ends the order (no continuation) leaves
 /// `rem = (what the order holds after the spend) - deliveryCarrier`; from REFUND_MIN on, `rem` returns to the maker as a plain
-/// P2PK output at output `M - 1 - i` (M the number of outputs, i the order's input index) and the delivery carries the
+/// P2PK output, which the fill names in its last argument and whose value is the order's input index modulo 256, and the
+/// delivery carries the
 /// carrier alone; below it, the delivery carries everything unspent.
 const REFUND_MIN: i64 = 100_000_000;
 
@@ -476,11 +477,32 @@ impl D {
     }
 }
 
+/// The output the bid at input `i` names as its refund.
+fn refund_out(m: &MTx, i: usize) -> Option<usize> {
+    let SigPlan::Entry { template, args, .. } = &m.ins[i].plan else { return None };
+    match args.get(kob_protocol::tx::refund_out_arg(*template)?)? {
+        Arg::Int(v) => usize::try_from(*v).ok(),
+        _ => None,
+    }
+}
+
+/// The refund at output `r` holds the least value from `rem` up with its bid's tag: it is accepted, and the values one
+/// below, one above and one tag below are refused.
+fn refund_floor(d: &mut D, rule: &'static str, m: &MTx, r: usize, rem: i64, ctx: &str) {
+    d.expect(rule, m, true, format!("{ctx}: refund of {rem} at output {r}"));
+    for by in [-1i64, 1, -256] {
+        let mut x = m.clone();
+        x.outs[r].value = (x.outs[r].value as i64 + by) as u64;
+        d.expect(rule, &x, false, format!("{ctx}: refund of {rem} at output {r} off by {by}"));
+    }
+}
+
 /// The terminal-fill rule of a bid kind, probed on the builder's own transaction. `left` is what the order holds after the
 /// spend (`inValue - allIn`; conditional bid: `inValue - spend`), `i` its input (= its delivery output), `maker` its maker.
-///   rem = left - deliveryCarrier >= REFUND_MIN: the builder puts rem at output `M - 1 - i`, a P2PK output of the maker, and
-///     the carrier alone on the delivery. Probed at the boundary (rem accepted, rem - 1 refused; the carrier likewise) and
-///     with the layouts refused: refund redirected, missing, in the neighbouring slot, remainder left on the delivery.
+///   rem = left - deliveryCarrier >= REFUND_MIN: the builder puts `refund_value(i, rem)` at the output the fill names, a P2PK
+///     output of the maker, and the carrier alone on the delivery. Probed at the boundary (the least value with the order's
+///     tag accepted, the one before it and an untagged one refused; the carrier likewise) and with the layouts refused:
+///     refund redirected, missing, in the neighbouring slot, remainder left on the delivery.
 ///   rem < REFUND_MIN: everything unspent rides on the delivery (accepted at `left`, `left - 1` refused), and splitting the
 ///     remainder off into an output of its own is refused.
 #[allow(clippy::too_many_arguments)]
@@ -491,17 +513,18 @@ fn terminal_probe(d: &mut D, rule: &'static str, m: &MTx, i: usize, left: i64, d
     d.note(format!("{rule}: terminal fill, {} program, {}", if kron { "KRON" } else { "base" }, rem_class(rem)));
     let attacker = kob_protocol::script::p2pk_spk(&pk(ATTACKER));
     if rem >= REFUND_MIN {
-        let Some(r) = size.checked_sub(1 + i) else {
-            d.fails.push(format!("{rule}: input {i} has no output M-1-i of {size} ({ctx})"));
+        let Some(r) = refund_out(m, i).filter(|r| *r < size) else {
+            d.fails.push(format!("{rule}: input {i} names no output of {size} as its refund ({ctx})"));
             return;
         };
-        let ok = p2pk_of(&m.outs[r].script_public_key) == Some(maker) && m.outs[r].value as i64 >= rem && m.outs[r].covenant.is_none();
+        let want = kob_protocol::tx::refund_value(i, rem as u64);
+        let ok = p2pk_of(&m.outs[r].script_public_key) == Some(maker) && m.outs[r].value == want && m.outs[r].covenant.is_none();
         if !ok {
-            d.fails.push(format!("{rule}: the builder does not put the refund {rem} to the maker at output M-1-i = {r} ({ctx})"));
+            d.fails.push(format!("{rule}: the builder does not put the refund {rem} to the maker at output {r} ({ctx})"));
             return;
         }
         d.floor(rule, m, i, dc, &format!("{ctx} (delivery carries the carrier, remainder {rem} refunded)"));
-        d.floor(rule, m, r, rem, &format!("{ctx} (refund at output {r})"));
+        refund_floor(d, rule, m, r, rem, ctx);
         // the layouts the covenant refuses
         let mut x = m.clone();
         x.outs[r].script_public_key = attacker;
@@ -662,9 +685,8 @@ fn bid_case(d: &mut D, rule: &'static str, force: Option<(bool, Rem)>) {
     }
 }
 
-/// Two bids of one batch that both end: the refunds sit at the last outputs in the reverse order of the inputs (the builder
-/// puts the bids with a refund first). Every pair of remainders around REFUND_MIN; swapping the two refunds, dropping one or
-/// redirecting one is refused.
+/// Two bids of one batch that both end: each names its own refund output. Every pair of remainders around REFUND_MIN;
+/// swapping the two refunds, dropping one, redirecting one or naming one for both is refused.
 fn rule_bid_terminal_pair(d: &mut D) {
     const R: &str = "bid.terminal2";
     let (tpl, kron) = d.prog();
@@ -704,12 +726,12 @@ fn rule_bid_terminal_pair(d: &mut D) {
         let rem = lefts[k] - DC;
         d.note(format!("{R}: bid {k}, {}", rem_class(rem)));
         if rem >= REFUND_MIN {
-            let slot = size - 1 - idx[k];
+            let slot = refund_out(&m, idx[k]).filter(|r| *r < size).unwrap_or(0);
             if p2pk_of(&m.outs[slot].script_public_key) != Some(pk(makers[k])) || (m.outs[slot].value as i64) < rem {
-                d.fails.push(format!("{R}: the builder does not put bid {k}'s refund {rem} at output M-1-i = {slot} ({ctx})"));
+                d.fails.push(format!("{R}: the builder does not put bid {k}'s refund {rem} at output {slot} ({ctx})"));
                 return;
             }
-            d.floor(R, &m, slot, rem, &format!("{ctx} (bid {k}'s refund at output {slot})"));
+            refund_floor(d, R, &m, slot, rem, &format!("{ctx} (bid {k}'s refund at output {slot})"));
             refunds.push((k, slot, rem));
         } else {
             d.floor(R, &m, idx[k], lefts[k], &format!("{ctx} (bid {k}: remainder {rem} rides on the delivery)"));
@@ -1578,7 +1600,7 @@ fn c6_differential_rust_vs_covenant() {
         let s = d.stats.get(rule).map(|s| s.off_scale).unwrap_or(0);
         assert!(cases < 10 || s > 0, "{rule}: no case with a fill that is not a multiple of the scale");
     }
-    // the terminal-fill rule (REFUND_MIN, refund slot M - 1 - i) is probed on KobBid, KobBidKron, KobCondBid and KobCondBidKron,
+    // the terminal-fill rule (REFUND_MIN, the named refund output) is probed on KobBid, KobBidKron, KobCondBid and KobCondBidKron,
     // with a remainder below MIN - 1, at MIN - 1, at MIN, at MIN + 1 and above
     if cases >= 24 {
         for rule in ["bid.terminal", "condBid.terminal"] {

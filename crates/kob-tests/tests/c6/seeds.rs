@@ -47,7 +47,7 @@ pub fn one_maker(a: &Action) -> Option<Action> {
 
 /// Terminal bid fills around `REFUND_MIN` (KobBid, KobBidKron, KobCondBid, KobCondBidKron): the order holds the spend, the
 /// delivery carrier and a remainder of REFUND_MIN - 1 (stays on the delivery), REFUND_MIN, REFUND_MIN + 1 and 7 KAS (returns to
-/// the maker in an output of its own at output M - 1 - i), plus a batch of two such bids (both refunds; one refund and one
+/// the maker in an output of its own, which the fill names), plus a batch of two such bids (both refunds; one refund and one
 /// remainder that stays). The fuzzer mutates these layouts: refund missing, redirected, short, in the wrong slot.
 pub fn refund_actions() -> Vec<(String, Action)> {
     use crate::common::{bid, cond_bid, cov, dc, order, taker_carrier, tok, MAKER_C, NOW, P250, SCALE, TAKER, WHOLE};
