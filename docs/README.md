@@ -1,7 +1,7 @@
 # KOB documentation
 
-Everything here describes a system in **open review**. There is no external audit and the specification is not final. Mainnet
-launches as a canary, and testnet-10 is the test network. Where a document says "normative", it is normative for this repository's
+Everything here describes a system in **open review**. There is no external audit and the specification is not final. Testnet-10
+is the test network, and the maintainer runs no mainnet service. Where a document says "normative", it is normative for this repository's
 code, not for the Kaspa network.
 
 ## Guides

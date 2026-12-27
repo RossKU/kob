@@ -1,5 +1,7 @@
 # Incident response: a contract or app bug after the mainnet launch
 
+> **Status: no mainnet launch is planned.** The maintainer runs no mainnet service (no web app, indexer or executor). This page is kept for reference.
+
 What the maintainer can do when a bug is found in an order contract, a signing path of the web app or `kob`, or the public indexer
 after mainnet is live. The hosted app has one built-in tool for this, the **incident banner** (section 3a): a warning on every page,
 set through repository variables. It blocks nothing (section 8). Everything else in this page needs no

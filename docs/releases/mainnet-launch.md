@@ -1,5 +1,7 @@
 # Mainnet launch runbook (web app and index-main)
 
+> **Status: no mainnet launch is planned.** The maintainer runs no mainnet service (no web app, indexer or executor). This runbook is kept for reference; `launch-day-docs.patch` no longer applies to the current README and SECURITY.md.
+
 The launch is a change of repository variables on the existing Pages project `kob-web`, not a new site. No new project, no domain move; `kob-web`
 stays after the launch. Background: `docs/ops/web-hosting.md` 4b and 4d.
 

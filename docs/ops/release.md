@@ -1,11 +1,13 @@
 # KOB mainnet release checklist
 
+> **Status: no mainnet launch is planned.** The maintainer runs no mainnet service (no web app, indexer or executor). This checklist is kept for reference.
+
 What a release manager does to cut a mainnet release, and what an operator needs to run it. KOB ships
 software only (ISC): the release is a commit, its reproducible artifacts and the hashes below; the
 mainnet services (node, Indexer, Executor with its matcher and keepers, x402 facilitator) are run by community operators.
 
-Nothing in KOB has been independently audited, and the launch has no external audit:
-mainnet launches as a canary, with a visible open review notice in the web app (`SECURITY.md`). The order
+Nothing in KOB has been independently audited, and a launch would have no external audit:
+it would be a canary, with a visible open review notice in the web app (`SECURITY.md`). The order
 contracts and the token programs this build supports were reviewed internally only, and nothing on chain can pause or
 rescue an order. The launch therefore runs with a strict program allowlist (section 3).
 

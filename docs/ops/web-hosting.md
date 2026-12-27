@@ -376,13 +376,15 @@ Jobs `build` and `deploy` are a matrix with one entry, `testnet` (project `KOB_P
 One deployment runs at a time; a newer push cancels an older run. Every job has read access to the repository only. With required
 reviewers set (section 4a), the approval is asked once job `build` has finished and the `ci.yml` run of the commit has passed.
 
-### 4b. Hosts today, and what the mainnet launch changes
+### 4b. Hosts today, and what a mainnet launch would change
 
-**Today** `https://kob.kaspa.ag` and `https://kob-tn10.kaspa.ag` serve the same Cloudflare Pages project (`kob-web`, `KOB_PAGES_PROJECT`): the same deployment and the same files, the testnet-10 app. Its `config.json` names `testnet-10`, the testnet-10 indexer (`https://kob-api-tn10.kaspa.ag`) and `"lockNetwork": true`, so both hosts open on testnet-10 with no network switch. `kob-tn10.kaspa.ag` is the host of `KOB_PAGES_PUBLIC_URL`; it is an alias of the same deployment, not a second site. The page at `#/` is the app's own front page (`web/src/ui/landing/`), part of the app: wallets connect and orders can be placed from every address.
+> **Status: no mainnet launch is planned.** The maintainer runs no mainnet service (no web app, indexer or executor). What this page says about a mainnet launch describes how the deployment supports one.
 
-The repository variables behind it: `KOB_PAGES_PROJECT=kob-web`, `KOB_PAGES_PUBLIC_URL=https://kob-tn10.kaspa.ag`, `KOB_PAGES_NETWORK=testnet-10`, `KOB_PAGES_INDEXER_URL=https://kob-api-tn10.kaspa.ag`. `KOB_PAGES_MAINNET_PROJECT` is not set. There is no separate mainnet site and no separate landing build. A host of this same deployment can still show only the landing page, with the app closed there, through `landingOnlyHosts` of `config.json` (`KOB_PAGES_LANDING_ONLY_HOSTS`, section 4d); the other hosts keep the app.
+**Today** `https://kob.kaspa.ag` and `https://kob-tn10.kaspa.ag` serve the same Cloudflare Pages project (`kob-web`, `KOB_PAGES_PROJECT`): the same deployment and the same files, the testnet-10 app. Its `config.json` names `testnet-10`, the testnet-10 indexer (`https://kob-api-tn10.kaspa.ag`) and `"lockNetwork": true`, so there is no network switch. `landingOnlyHosts` names `kob.kaspa.ag`: that host shows only the front page, and the app is on `kob-tn10.kaspa.ag`. `kob-tn10.kaspa.ag` is the host of `KOB_PAGES_PUBLIC_URL`; it is an alias of the same deployment, not a second site. The page at `#/` is the app's own front page (`web/src/ui/landing/`), part of the app.
 
-**The mainnet launch** changes that one deployment (section 4d has the details):
+The repository variables behind it: `KOB_PAGES_PROJECT=kob-web`, `KOB_PAGES_PUBLIC_URL=https://kob-tn10.kaspa.ag`, `KOB_PAGES_NETWORK=testnet-10`, `KOB_PAGES_INDEXER_URL=https://kob-api-tn10.kaspa.ag`, `KOB_PAGES_LANDING_ONLY_HOSTS=kob.kaspa.ag` (section 4d). `KOB_PAGES_MAINNET_PROJECT` is not set. There is no separate mainnet site and no separate landing build.
+
+**A mainnet launch** would change that one deployment (section 4d has the details):
 
 1. `kob.kaspa.ag` opens on mainnet by default and `kob-tn10.kaspa.ag` stays on testnet-10, through `hostNetworks` of `config.json` (`KOB_PAGES_HOST_NETWORKS`, with `KOB_PAGES_NETWORK=mainnet`, the mainnet indexer in `KOB_PAGES_INDEXER_URL` and the testnet-10 servers in `KOB_PAGES_NETWORKS`);
 2. the header network switch is turned on (`KOB_PAGES_NETWORK_SWITCH=1`): until then every site gets `"lockNetwork": true`;
