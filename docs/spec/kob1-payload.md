@@ -193,32 +193,32 @@ and the record's family is the family of the pair's base token A.
 
 | Code | Template | State bytes | Custody part | Pinned template hash |
 |---|---|---|---|---|
-| `0x01` | `KobAsk` | 276 | yes (`extensionCommitment`) | `070bb3b2…63b887c` |
-| `0x02` | `KobBid` | 321 (legacy 285) | no | `2f6079ae…fd00d8d` |
-| `0x03` | `KobCondAsk` | 363 | yes (`extensionCommitment`) | `209cf0da…7483aaa` |
-| `0x04` | `KobCondBid` | 417 (legacy 381) | no | `aad44664…7b7f987` |
-| `0x05` | `KobIfdBid` | 585 | no | `3ea83cf4…234f638` |
-| `0x06` | `KobIfdAsk` | 621 (legacy 594) | yes (its exit's `extensionCommitment`) | `812905a9…dce7003` |
+| `0x01` | `KobAsk` | 276 | yes (`extensionCommitment`) | `946d04e2…3774a93` |
+| `0x02` | `KobBid` | 321 (legacy 285) | no | `c0360c75…c0e1f50` |
+| `0x03` | `KobCondAsk` | 363 | yes (`extensionCommitment`) | `34dcf98b…b4a7c54` |
+| `0x04` | `KobCondBid` | 417 (legacy 381) | no | `6b93b7ef…8b7a184` |
+| `0x05` | `KobIfdBid` | 585 | no | `a1de34f2…8f606f1` |
+| `0x06` | `KobIfdAsk` | 621 (legacy 594) | yes (its exit's `extensionCommitment`) | `e32d28f6…97fe22d` |
 | `0x07` | reserved | — | — | never reused: a record of this kind is refused |
-| `0x08` | `KobPair` (pair order, token A KCC-20) | 483 (legacy 447) | the custody of S (`sExt`) | `d3d775de…59a6ec8` |
-| `0x09` | `KobCondPair` (pair conditional / exit, token A KCC-20) | 579 (legacy 543) | the custody of S (`sExt`) | `46fd3606…8d285e4` |
-| `0x0a` | `KobIfdPair` (pair if-done entry, token A KCC-20) | 936 (legacy 909) | buy-first: the B escrow; sell-first: A, then the B prefund | `59bc8aec…8569e71` |
-| `0x0b` | `KobCurveAsk` (stepped sell curve, KCC-20 only) | 214 to 216 + 8 per level | yes (`extensionCommitment`); unbound (`tokenCovId` 0): its token is the custody output's, a genesis of this transaction | `1e9bee3b…65d46d8b9` |
+| `0x08` | `KobPair` (pair order, token A KCC-20) | 483 (legacy 447) | the custody of S (`sExt`) | `f470d093…1653e80` |
+| `0x09` | `KobCondPair` (pair conditional / exit, token A KCC-20) | 579 (legacy 543) | the custody of S (`sExt`) | `6a12a787…d5eb35f` |
+| `0x0a` | `KobIfdPair` (pair if-done entry, token A KCC-20) | 936 (legacy 909) | buy-first: the B escrow; sell-first: A, then the B prefund | `7ff95ef3…c4a04d3` |
+| `0x0b` | `KobCurveAsk` (stepped sell curve, KCC-20 only) | 214 to 216 + 8 per level | yes (`extensionCommitment`); unbound (`tokenCovId` 0): its token is the custody output's, a genesis of this transaction | `b30fba50…5faf020` |
 
 KRON (family `0x02`), same kind codes:
 
 | Code | Template | State bytes | Custody part | Pinned template hash |
 |---|---|---|---|---|
-| `0x01` | `KobAskKron` | 243 | yes (token output only) | `f7274b79…ef8f76d` |
-| `0x02` | `KobBidKron` | 252 | no | `4dc2420d…9e83dcf` |
-| `0x03` | `KobCondAskKron` | 330 | yes (token output only) | `75ad2407…5003204` |
-| `0x04` | `KobCondBidKron` | 348 | no | `401b2e29…13a9c1d` |
-| `0x05` | `KobIfdBidKron` | 552 | no | `10c1a47f…1901a03` |
-| `0x06` | `KobIfdAskKron` | 561 | yes (token output only) | `8e030d24…4fc7dc8` |
+| `0x01` | `KobAskKron` | 243 | yes (token output only) | `6494c47f…f7f33d3` |
+| `0x02` | `KobBidKron` | 252 | no | `fec04bbd…1908f26` |
+| `0x03` | `KobCondAskKron` | 330 | yes (token output only) | `79116f4a…28c3dff` |
+| `0x04` | `KobCondBidKron` | 348 | no | `98a72e06…61765b5` |
+| `0x05` | `KobIfdBidKron` | 552 | no | `f4e4a56e…49bef1b` |
+| `0x06` | `KobIfdAskKron` | 561 | yes (token output only) | `b11fa311…7761327` |
 | `0x07` | reserved | — | — | refused |
-| `0x08` | `KobPair` (token A KRON; the same template as in family `0x01`) | 483 (legacy 447) | the custody of S (`sExt`) | `d3d775de…59a6ec8` |
-| `0x09` | `KobCondPair` (token A KRON; the same template) | 579 (legacy 543) | the custody of S (`sExt`) | `46fd3606…8d285e4` |
-| `0x0a` | `KobIfdPair` (token A KRON; the same template) | 936 (legacy 909) | buy-first: the B escrow; sell-first: A, then the B prefund | `59bc8aec…8569e71` |
+| `0x08` | `KobPair` (token A KRON; the same template as in family `0x01`) | 483 (legacy 447) | the custody of S (`sExt`) | `f470d093…1653e80` |
+| `0x09` | `KobCondPair` (token A KRON; the same template) | 579 (legacy 543) | the custody of S (`sExt`) | `6a12a787…d5eb35f` |
+| `0x0a` | `KobIfdPair` (token A KRON; the same template) | 936 (legacy 909) | buy-first: the B escrow; sell-first: A, then the B prefund | `7ff95ef3…c4a04d3` |
 
 The executor's record log keeps the template of a spent order in one byte: the kind code, with `0x80` set for the KRON kinds.
 Bit `0x40` is reserved: a code with it names no template of this build, and its reveal is dropped.
