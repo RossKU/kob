@@ -1,0 +1,19 @@
+[package]
+name = "argent-keyed"
+description = "Publish KOB's Argent artifacts in the keyed layout of current Argent"
+version = "0.1.0"
+edition = "2024"
+license = "ISC"
+publish = false
+
+# Not a member of the KOB workspace: it builds against rusty-kaspa 2.3.0 and SilverScript 1.0.3, as current Argent does.
+[workspace]
+
+[dependencies]
+argent = { git = "https://github.com/argent-lang/argent", rev = "93ff3cdc0e13230e704e9cf209141e6e06a451d4" }
+serde = "1"
+serde_json = "1"
+
+[dev-dependencies]
+argent-runtime = { git = "https://github.com/argent-lang/argent", rev = "93ff3cdc0e13230e704e9cf209141e6e06a451d4" }
+kaspa-txscript = "=2.3.0"

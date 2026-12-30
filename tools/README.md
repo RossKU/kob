@@ -3,6 +3,7 @@
 | Tool | Role | Used by CI or build scripts | Documentation |
 |---|---|---|---|
 | `sil2argent` | Publishes the hand-written orders as an Argent app artifact and verifies it | Yes. `scripts/build-argent.sh` runs it. It is a workspace member and CI tests it | `src/main.rs`, [docs/argent/argent.md](../docs/argent/argent.md) |
+| `argent-keyed` | Writes `contracts/argent/keyed/`: the Argent artifacts in the layout of current Argent | Yes. `scripts/build-argent.sh` runs it. It has its own lockfile and is not a workspace member | [docs/argent/argent.md](../docs/argent/argent.md), "The keyed layout" |
 | `router-gen` | Writes `contracts/argent/kob_router.ag` from `router_head.ag` | Yes. `scripts/build-argent.sh` runs it, and `router_head.ag` is a pin file of `scripts/check-pins.mjs` | `gen-router.sh`, [docs/argent/argent.md](../docs/argent/argent.md) |
 | `ablation` | Contract mutation runner. It shows which `require` rejects which attack | No, run by hand | [README](ablation/README.md), [RESULTS](ablation/RESULTS.md) |
 | `soak` | Testnet-10 market simulator with executors, bots, a checker and reports | No, run by hand | [README](soak/README.md) |

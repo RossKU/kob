@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reproducible build of the Argent side of KOB (contracts/argent/, and the port measurement under contracts/research/argent/).
 #
-#   scripts/build-argent.sh            write contracts/argent/{KOBOrders,KOBOrdersKron,KOBToken,router,examples-out} and
+#   scripts/build-argent.sh            write contracts/argent/{KOBOrders,KOBOrdersKron,KOBToken,router,examples-out,keyed} and
 #                                      contracts/research/argent/port-out
 #   scripts/build-argent.sh --check    fail (exit 1) if any of them differs; writes nothing
 #
@@ -25,6 +25,7 @@
 #                  published under contracts/argent/examples-out/ (engine-tested), nothing else.
 #   6. port        contracts/research/argent/port/kob_ask_port.ag (KobAsk ported 1:1, a size measurement) must compile; its
 #                  generated SilverScript is published under contracts/research/argent/port-out/.
+#   7. keyed       tools/argent-keyed writes KOBOrders, KOBOrdersKron and KOBToken in the layout of current Argent.
 # Needs the silverc artifacts to be current: scripts/build-contracts.sh runs this after them.
 set -euo pipefail
 
@@ -34,7 +35,7 @@ MODE=write
 for arg in "$@"; do
   case "$arg" in
     --check) MODE=check ;;
-    -h|--help) sed -n "2,24p" "$0"; exit 0 ;;
+    -h|--help) sed -n "2,29p" "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -194,3 +195,10 @@ for d in KOBOrders KOBOrdersKron KOBToken router examples-out port-out; do
   fi
 done
 [ "$fail" = 0 ] || { echo "contracts/argent or contracts/research/argent is stale: run scripts/build-argent.sh" >&2; exit 1; }
+
+# 7. The keyed layout, with its own lockfile. Its dependencies declare Rust 1.95 and build with the pinned 1.94.
+keyed() {
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/argent-keyed" cargo "$1" --locked -q --ignore-rust-version \
+    --manifest-path tools/argent-keyed/Cargo.toml "${@:2}"
+}
+if [ "$MODE" = check ]; then keyed run -- --check && keyed test; else keyed run; fi

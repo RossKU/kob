@@ -26,6 +26,32 @@ artifact id you reviewed; do not pin a file name or a branch.
 | `KOBToken` | `364f6518d3ae5a31d0fcf768c9a1cc5d6e187cb2d03787dee8d8e9088ffec39f` |
 | `KobRouter` | `793ee4212292f1cbcc023664ccce71c4a85dba73acac8c2186185b7f3bbd7465` |
 
+### The keyed layout
+
+Argent changed the layout of `artifact.json` after the pinned commit, in
+[argent-lang/argent#91](https://github.com/argent-lang/argent/pull/91): lists became maps, and the schema number stayed 1. Current
+`argentc inspect` and `argent-runtime` refuse the four files above with `invalid type: sequence, expected a map`. The apps that other
+projects read are therefore published a second time under `contracts/argent/keyed/`, in the layout of Argent `93ff3cd`:
+
+| App | Artifact id of the keyed file |
+|---|---|
+| `KOBOrders` | `1fe86bd87ad02e6395139c3ae1f56fb4bd8ffe8f8fa37fe98e88265db1ef1456` |
+| `KOBOrdersKron` | `771d3f59a91cb3f6bf7dd1f766a1c0acf74eda4ddeb8341c2c8e99c2ecd9ba7a` |
+| `KOBToken` | `5b1306e846356b495d6e5604a2b97e0ebc5f419b8d319562a2ac6bb404d07b0f` |
+
+The contracts, handles and addresses are the same in both layouts. Only the ids differ, because an id hashes the file's content.
+
+- Use the keyed file with current Argent: `argent-runtime`, `argentc inspect`, or an open-ICC handle taken from it.
+- Use the file in the table above, and its id, with the artifact import of the patched `argentc` ("Closed ICC" below). Stock Argent
+  has no artifact import in either layout.
+- `KobRouter` has no keyed file. Its source uses that import, so stock Argent cannot compile it, and no other app reads it.
+
+`tools/argent-keyed` writes the files with Argent's own library. It refuses a contract, state layout, entry or handle that differs from
+the published app. `scripts/build-argent.sh --check` reproduces them and tests that `argent-runtime` derives the same lock as KOB for
+all 11 order kinds of `KOBOrders` and `KOBOrdersKron`.
+
+### Handles
+
 Actor-type handles (the template hash of the hand-written program: blake3 over prefix and suffix
 around the state span, the same value silverc reports as `template_hash`):
 
