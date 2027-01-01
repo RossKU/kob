@@ -24,7 +24,7 @@
 //!   template table per frame: the record-log code of every order template and token program the
 //!   frame refers to, with its template hash. States are length-prefixed. A frame therefore
 //!   decodes whatever the templates are when it is read. Unrecognized reveals are dropped and
-//!   counted. The previous plain bid fill has an explicit replay decoder in `historical_bid`.
+//!   counted. The previous plain bid has an explicit replay decoder in `historical_bid`.
 //! - Format 3 ([`FORMAT_KCC23`]) is format 2 with KCC-23 declaration sections in its records. It is
 //!   written only for the frames that hold one.
 //! - Format 4 ([`FORMAT_PAYER`]) is format 3 with payer sections (who funded a transaction that
@@ -2284,12 +2284,27 @@ mod tests {
         let decoded = LogBatch::decode(&body).unwrap();
         assert_eq!(decoded.stats.dropped(), 0);
         let tx = &decoded.batch.blocks[0].txs[0];
-        let projected = historical_bid::for_replay(ing.conn(), tx).unwrap();
+        let projected = historical_bid::for_replay(tx);
         assert_eq!(projected.inputs[0].reveal.as_ref().unwrap().int(4), Some(2));
         assert_eq!(tx.inputs[0].reveal.as_ref().unwrap().args.len(), 4);
-        let mut wrong = tx.clone();
-        wrong.inputs[0].index += 1;
-        assert!(historical_bid::check(ing.conn(), &wrong).is_err());
+        // A store that began after the placement recorded the fill as evidence only. Its replay goes on.
+        let mut late = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+        late.replay(vec![(0, decoded.batch.clone())]).unwrap();
+        assert!(reads::order(late.conn(), &ctx, &cov).unwrap().is_none());
+        // The maker's cancel and the refund have today's tags. Under the old hash they end the order too.
+        for (entry, args, status) in [("cancel", vec![vec![1; 65]], "cancelled"), ("refund", vec![], "refunded")] {
+            let mut end = tx.clone();
+            let tag = *template(TemplateId::KobBid).contract().entries[entry].dispatch_tag.as_bytes();
+            end.inputs[0].reveal = Some(Reveal { template: TemplateId::KobBid, state: state.encode(), tag, args });
+            let mut body = batch_of(1, vec![end]).encode(0);
+            assert_eq!(&body[5..37], &template(TemplateId::KobBid).hash);
+            body[5..37].copy_from_slice(&old.hash);
+            let ended = LogBatch::decode(&body).unwrap();
+            assert_eq!(ended.stats.dropped(), 0, "{entry}");
+            let mut ing = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+            ing.replay(vec![(0, batch_of(0, vec![place.clone()])), (1, ended.batch)]).unwrap();
+            assert_eq!(order(&ing).status, status);
+        }
         ing.replay(vec![(1, decoded.batch)]).unwrap();
         assert_eq!(order(&ing).status, "filled");
         assert_eq!(order(&ing).cancel_only, Some(true));

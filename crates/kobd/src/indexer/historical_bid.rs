@@ -1,14 +1,13 @@
 //! Replay only. Before a163fa7, KobBid.fill had four arguments and a fixed refund slot.
 //! Never add this template to the live extractor, order builders or matcher.
 
-use super::db::{DbError, DbResult};
 use super::record::{RecIn, TxRecord};
-use crate::script::spk_bytes;
+use crate::model;
+use crate::script::{script_int, spk_bytes};
 use kob_protocol::artifacts::TemplateId::KobBid;
 use kob_protocol::payload::{self, Record, RecoveredOrder};
 use kob_protocol::retired::{self, RetiredTemplate, Retirement};
 use kob_protocol::state::AnyState;
-use rusqlite::{params, Connection};
 use std::borrow::Cow;
 
 /// Dispatch tag of fill(nb, tokIn, t, form) in the RefundSlot retirement.
@@ -37,6 +36,17 @@ pub(super) fn recover(rec: &TxRecord, record: &Record) -> Option<RecoveredOrder>
     })
 }
 
+/// Whether a reveal under the retired hash calls one of its entries.
+///
+/// `cancel` and `refund` have today's tags and arguments. Only `fill` differs.
+pub(super) fn is_call(state: &[u8], tag: [u8; 4], args: &[Vec<u8>]) -> bool {
+    let fill = tag == FILL
+        && args.len() == 4
+        && matches!(model::nb(&args[0]), Some(model::Nb::Fill(_)))
+        && args[1..].iter().all(|a| script_int(a).is_some());
+    (fill || matches!(model::entry_name(KobBid, tag), Some("cancel" | "refund"))) && AnyState::decode(KobBid, state).is_ok()
+}
+
 pub(super) fn is_fill(input: &RecIn) -> bool {
     input.reveal.as_ref().is_some_and(|r| r.template == KobBid && r.tag == FILL)
 }
@@ -50,41 +60,19 @@ pub(super) fn continuation(before: Option<&AnyState>, n: i64, output: &[u8]) -> 
     (spk_bytes(&template().spk(&after.encode()).ok()?) == output).then_some(after)
 }
 
-/// A signed snapshot must retain the original output, even for a fully filled bid.
-/// Check the same binding when deriving rows from the log alone.
-pub(crate) fn check(conn: &Connection, rec: &TxRecord) -> DbResult<()> {
-    for input in rec.inputs.iter().filter(|input| is_fill(input)) {
-        let r = input.reveal.as_ref().unwrap();
-        let old = template();
-        let spk = old.spk(&r.state).map_err(|e| DbError::Invalid(e.to_string()))?;
-        let matches = conn
-            .prepare_cached(
-                "SELECT 1 FROM order_utxos u JOIN orders o ON o.id=u.order_id JOIN ids t ON t.id=o.template_id
-                 WHERE u.txid=?1 AND u.idx=?2 AND o.covenant_id=?3 AND t.h=?4 AND u.spk=?5",
-            )?
-            .exists(params![&input.txid.0[..], input.index, input.cov.map(|h| h.0), &old.hash[..], spk_bytes(&spk)])?;
-        if !matches {
-            return Err(DbError::Invalid(format!("historical bid fill has no matching output in {}", rec.txid)));
-        }
-    }
-    Ok(())
-}
-
 /// Project the old fill onto the processor's argument positions in memory only.
 /// A partial fill may have no refund slot. The original record bytes stay untouched.
-pub(super) fn for_replay<'a>(conn: &Connection, rec: &'a TxRecord) -> DbResult<Cow<'a, TxRecord>> {
+///
+/// The store need not hold the spent bid. The extractor also records the fill of a bid it never saw placed, as trigger
+/// evidence, after it checked the script against the spent output. Such a fill must not end the replay.
+pub(super) fn for_replay(rec: &TxRecord) -> Cow<'_, TxRecord> {
     let mut tx = Cow::Borrowed(rec);
-    for (i, input) in rec.inputs.iter().enumerate() {
-        if is_fill(input) {
-            if matches!(tx, Cow::Borrowed(_)) {
-                check(conn, rec)?;
-            }
-            let r = tx.to_mut().inputs[i].reveal.as_mut().unwrap();
-            r.tag = *kob_protocol::artifacts::template(KobBid).contract().entries["fill"].dispatch_tag.as_bytes();
-            if let Some(slot) = rec.outputs.len().checked_sub(i + 1) {
-                r.args.push((slot as i64).to_le_bytes().to_vec());
-            }
+    for (i, _) in rec.inputs.iter().enumerate().filter(|(_, input)| is_fill(input)) {
+        let Some(r) = tx.to_mut().inputs[i].reveal.as_mut() else { continue };
+        r.tag = *kob_protocol::artifacts::template(KobBid).contract().entries["fill"].dispatch_tag.as_bytes();
+        if let Some(slot) = rec.outputs.len().checked_sub(i + 1) {
+            r.args.push((slot as i64).to_le_bytes().to_vec());
         }
     }
-    Ok(tx)
+    tx
 }

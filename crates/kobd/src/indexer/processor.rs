@@ -860,7 +860,7 @@ impl Processor {
     ) -> DbResult<()> {
         let ctx = BlockCtx::new(conn, header)?;
         for rec in recs {
-            let tx = super::historical_bid::for_replay(conn, rec)?;
+            let tx = super::historical_bid::for_replay(rec);
             self.apply_tx(conn, &ctx, &tx, Source::Replay(rec), delta)?;
             if let Some(full) = rec.prev_tx.as_ref().filter(|_| keep_prev_txs) {
                 if super::prev_txs::creates_tracked(conn, &rec.txid)? {

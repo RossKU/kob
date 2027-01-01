@@ -362,17 +362,15 @@ impl<'a> DecodeCtx<'a> {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("4");
         let args = read_args(r)?;
         // The old fill tag is meaningful only with its own frame hash and ABI.
-        if code == code_of(TemplateId::KobBid) && tag == super::historical_bid::FILL {
-            if self.orders.and_then(|table| table.get(&code)) == Some(&super::historical_bid::template().hash)
-                && args.len() == 4
-                && matches!(model::nb(&args[0]), Some(model::Nb::Fill(_)))
-                && args[1..].iter().all(|a| crate::script::script_int(a).is_some())
-                && AnyState::decode(TemplateId::KobBid, &state).is_ok()
-            {
+        if code == code_of(TemplateId::KobBid) {
+            let retired = self.orders.and_then(|table| table.get(&code)) == Some(&super::historical_bid::template().hash);
+            if retired && super::historical_bid::is_call(&state, tag, &args) {
                 return Ok(Some(Reveal { template: TemplateId::KobBid, state, tag, args }));
             }
-            self.stats.unknown_reveals += 1;
-            return Ok(None);
+            if retired || tag == super::historical_bid::FILL {
+                self.stats.unknown_reveals += 1;
+                return Ok(None);
+            }
         }
         Ok(match self.order_layout(code)? {
             // a retired template's cancel keeps its own (legacy) layout
