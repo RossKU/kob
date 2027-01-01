@@ -4,8 +4,9 @@
 // never trusted blindly when more than one is configured (config `extraIndexerUrls`). The key
 // facts a UI decision rests on are read from each indexer and compared:
 // - the token's powers,
-// - the scale of an open-list token's market (`market_scale`), which sets the price scale of new
-//   orders,
+// - the price scale of the token's market, which new orders use: `scale` where the indexer knows the
+//   decimals (it then reports no `market_scale`), else `market_scale`, its first order's. So an
+//   indexer that lacks the token's declaration still agrees when its first order says the same,
 // - the best ask and bid of the book.
 // A disagreement is surfaced as a warning. Nothing is silently averaged or "voted".
 import type { Hex } from '../kob/types';
@@ -14,8 +15,8 @@ import type { IndexerApi } from './indexer';
 /** The key facts of one token as one indexer reports them. */
 export interface IndexerFacts {
   /**
-   * The token as this indexer lists it, null when not listed. `marketScale` is undefined when the
-   * indexer does not report it.
+   * The token as this indexer lists it, null when not listed. `marketScale` is the price scale of
+   * its market (`effectiveScale`), undefined when the indexer does not report one.
    */
   token: { powers: string[]; marketScale?: number | null } | null;
   bestAsk: bigint | null;
@@ -63,6 +64,15 @@ export function compareFacts(primary: IndexerFacts, other: IndexerFacts, label: 
   return out;
 }
 
+/**
+ * The price scale of a token's market as an indexer's row gives it. `market_scale` is null for a token
+ * with known decimals, whose scale is `scale`. The result is null when the indexer says it knows none,
+ * and undefined when it reports neither (a build without `market_scale`).
+ */
+function effectiveScale(t: { scale?: number | null; market_scale?: number | null }): number | null | undefined {
+  return t.market_scale ?? t.scale ?? (t.market_scale === null ? null : undefined);
+}
+
 const priceOf = (l: { price: string } | undefined): bigint | null => (l && /^\d+$/.test(l.price) ? BigInt(l.price) : null);
 
 /** Reads the facts of one token from one indexer. */
@@ -70,9 +80,10 @@ export async function readFacts(api: Pick<IndexerApi, 'tokens' | 'book'>, covena
   const o = signal ? { signal } : undefined;
   const [tokens, book] = await Promise.all([api.tokens(o), api.book(covenantId, { depth: 1, aggregate: true }, o)]);
   const t = tokens.find((x) => x.covenant_id === covenantId);
+  const scale = t ? effectiveScale(t) : undefined;
   return {
     token: t
-      ? { powers: Array.isArray(t.powers) ? t.powers : [], ...(t.market_scale !== undefined ? { marketScale: t.market_scale } : {}) }
+      ? { powers: Array.isArray(t.powers) ? t.powers : [], ...(scale !== undefined ? { marketScale: scale } : {}) }
       : null,
     bestAsk: priceOf(book.asks[0]),
     bestBid: priceOf(book.bids[0]),
