@@ -6,6 +6,9 @@
 //!   import-orders, rebase.
 //! - The token-logo reports, `kobd logo-reports <command>`.
 
+mod declarations;
+mod history;
+
 use crate::config::NodeConfig;
 use crate::config::{IndexerConfig, StartMode};
 use crate::indexer::{self, Indexer};
@@ -214,6 +217,41 @@ fn migrate_about() -> &'static str {
 /// The tools of `kobd db`.
 #[derive(Subcommand)]
 pub enum DbSub {
+    /// Fetch missing KCC-23 launch proofs for known tokens on a stopped indexer, and list their open orders by the
+    /// declared decimals.
+    FetchDeclarations {
+        /// HTTPS origin of an indexer. No publisher key is needed.
+        #[arg(long)]
+        peer: String,
+        /// A locally observed covenant ID. Repeat for more tokens.
+        #[arg(long, required = true, value_parser = crate::hex::Hash32::parse)]
+        token: Vec<crate::hex::Hash32>,
+        /// Fetch the proofs an earlier run stored again, for example from another peer. A proof captured from the
+        /// chain is never replaced.
+        #[arg(long)]
+        replace: bool,
+        /// The genesis transaction id of a token that declares a creator lock, confirmed on an explorer or a node (repeat
+        /// for more). The covenant id does not commit to the transaction, and the lock depends on it.
+        #[arg(long, value_parser = crate::hex::Hash32::parse)]
+        genesis: Vec<crate::hex::Hash32>,
+    },
+    /// Make a signed snapshot from a stopped indexer copy, for distribution to peers.
+    PublishHistory {
+        #[command(flatten)]
+        node: NodeOpts,
+        /// Ask the configured node to confirm the cursor is on chain and settled before signing.
+        #[arg(long)]
+        check_settled: bool,
+        #[command(flatten)]
+        archive: history::Publish,
+    },
+    /// Verify a signed peer snapshot in a new directory and check the node can continue it.
+    Bootstrap {
+        #[command(flatten)]
+        node: NodeOpts,
+        #[command(flatten)]
+        archive: history::BootstrapOpts,
+    },
     /// Rebuild a NEW database from the record log (the log is not modified), then follow the node
     /// from its cursor.
     Replay {
@@ -627,10 +665,23 @@ pub async fn follow_and_serve(opts: IndexOpts) -> Result<()> {
     Ok(())
 }
 
+/// Says how many retired bids a replay left open, because its log may not hold their end.
+fn print_retired_open(n: u64) {
+    if n > 0 {
+        println!(
+            "{n} bid(s) of the retired plain template are open in the database; a log whose store did not track such a bid has no record \
+             of its cancel or refund: compare them with the node (docs/ops/indexer.md, 7.6)"
+        );
+    }
+}
+
 /// Runs a tool of `kobd db`.
 pub async fn run_db(a: DbArgs) -> Result<()> {
     let node = match &a.sub {
-        DbSub::ImportOrders { node, .. } | DbSub::Rebase { node, .. } => Some(node),
+        DbSub::PublishHistory { node, .. }
+        | DbSub::Bootstrap { node, .. }
+        | DbSub::ImportOrders { node, .. }
+        | DbSub::Rebase { node, .. } => Some(node),
         _ => None,
     };
     let opts = IndexOpts::of_store(&a.store, node);
@@ -640,6 +691,18 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
     let cfg = build_config(&opts)?;
     match a.sub {
         DbSub::Info { .. } => unreachable!("answered above"),
+        DbSub::FetchDeclarations { peer, token, replace, genesis } => declarations::run(&cfg, &peer, token, replace, &genesis)?,
+
+        DbSub::PublishHistory { archive, check_settled, .. } => {
+            let checked = if check_settled { Some(history::verify::settled(&cfg, node_client(&cfg).as_ref()).await?) } else { None };
+            history::publish(&cfg, &archive, checked)?;
+        }
+        DbSub::Bootstrap { archive, .. } => {
+            if a.store.data_dir.is_none() {
+                return Err(anyhow!("bootstrap requires an explicit new --data-dir"));
+            }
+            history::bootstrap(&cfg, &archive, node_client(&cfg).as_ref()).await?;
+        }
         DbSub::Replay { onto_database: true } => {
             let f = indexer::replay_onto_database(&cfg)?;
             let r = &f.replay;
@@ -658,6 +721,7 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
                     r.skipped.iter().map(|(n, _)| n).collect::<Vec<_>>()
                 );
             }
+            print_retired_open(r.retired_open);
         }
         DbSub::Replay { onto_database: false } => {
             let r = indexer::replay_from_log(&cfg)?;
@@ -678,6 +742,7 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
                     r.dropped.unknown_imports
                 );
             }
+            print_retired_open(r.retired_open);
             // A placement this build cannot interpret is a reject in the new database, not an
             // order. That is an order or a token program that the build does not pin. Say how many
             // there are, by reason, so that a rebuild that leaves orders out never looks complete.

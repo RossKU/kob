@@ -19,6 +19,7 @@ pub mod db;
 pub mod delivery;
 pub mod flags;
 pub mod follower;
+pub(crate) mod historical_bid;
 pub mod ids;
 pub mod income;
 pub mod ingest;
@@ -154,7 +155,7 @@ fn ingest_config(cfg: &IndexerConfig) -> IngestConfig {
     }
 }
 
-fn processor(cfg: &IndexerConfig, tokens: Arc<TokenAllowlist>) -> Processor {
+pub(crate) fn processor(cfg: &IndexerConfig, tokens: Arc<TokenAllowlist>) -> Processor {
     Processor { tokens, rules: cfg.rules.clone() }
 }
 
@@ -612,6 +613,8 @@ pub struct ReplayReport {
     pub relevant: u64,
     /// Orders in the new database.
     pub orders: u64,
+    /// Bids of the retired plain template that are still open (`historical_bid`).
+    pub retired_open: u64,
     /// Frames this build could not decode (kept in the log, skipped), with the reason.
     pub skipped: Vec<(u64, String)>,
     /// Reveals, holdings and imports of layouts this build does not have, dropped from decoded
@@ -677,7 +680,8 @@ pub fn replay_from_log(cfg: &IndexerConfig) -> Result<ReplayReport, IndexerError
     // prunes the rest as it applies blocks. A log keeps only the chain blocks of its transactions,
     // so a rebuild may end with none in the window, and nothing is final until it does.
     ing.archive_prune_all()?;
-    Ok(ReplayReport { frames, relevant, orders, skipped: streamed.skipped, dropped: streamed.dropped })
+    let retired_open = historical_bid::open_bids(ing.conn())?;
+    Ok(ReplayReport { frames, relevant, orders, retired_open, skipped: streamed.skipped, dropped: streamed.dropped })
 }
 
 /// What [`replay_onto_database`] did.
@@ -720,8 +724,9 @@ pub fn replay_onto_database(cfg: &IndexerConfig) -> Result<ForwardReport, Indexe
         return Err(recordlog::RecordLogError::BehindDatabase { log_next: end.frames, db_next: from }.into());
     }
     if end.frames == from {
+        let retired_open = historical_bid::open_bids(&conn)?;
         let orders = Ingest::new(conn, processor(cfg, load_tokens(cfg)?), None).order_count()?;
-        let replay = ReplayReport { frames: from, relevant: 0, orders, skipped: vec![], dropped: Default::default() };
+        let replay = ReplayReport { frames: from, relevant: 0, orders, retired_open, skipped: vec![], dropped: Default::default() };
         return Ok(ForwardReport { from, replay });
     }
     if end.torn {
@@ -733,8 +738,10 @@ pub fn replay_onto_database(cfg: &IndexerConfig) -> Result<ForwardReport, Indexe
     // where it stopped.
     let (streamed, (frames, relevant, orders)) = apply_frames(&mut ing, &dir, from, Some(end.frames), true)?;
     ing.archive_prune_all()?;
+    let retired_open = historical_bid::open_bids(ing.conn())?;
     // `dropped` counts the decoded frames from `from` on.
-    Ok(ForwardReport { from, replay: ReplayReport { frames, relevant, orders, skipped: streamed.skipped, dropped: streamed.dropped } })
+    let replay = ReplayReport { frames, relevant, orders, retired_open, skipped: streamed.skipped, dropped: streamed.dropped };
+    Ok(ForwardReport { from, replay })
 }
 
 /// The cursor after the last record-log frame the database applied (`log_cursor_hash`,

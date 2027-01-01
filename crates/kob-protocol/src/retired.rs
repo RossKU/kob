@@ -6,7 +6,8 @@
 //! before keeps its script until it is spent. Such an order is unknown to this build
 //! ([`crate::artifacts::PINNED`] does not list its template). Nothing fills it, arms or trails its
 //! stop, merges its repeat or refunds it as a keeper. No book lists it, and no placement record of
-//! it is accepted.
+//! it is accepted. Only a replay of an indexer's record log reads the placement of the plain bid
+//! retired as [`Retirement::RefundSlot`].
 //!
 //! This table adds exactly one thing: the maker's `cancel(sig)` of such an order. Its custody, its
 //! strays and its carrier go back to the maker ([`crate::build::CancelOrder::retired`],

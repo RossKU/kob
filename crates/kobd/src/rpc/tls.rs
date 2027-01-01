@@ -29,22 +29,63 @@ fn config() -> Arc<rustls::ClientConfig> {
     .clone()
 }
 
+/// The TCP connection under a [`Stream`].
+///
+/// With a deadline, no read and no write waits past it. It is checked here, under TLS: one read of a TLS stream takes as
+/// many reads of the socket as its record needs, each with a timeout of its own.
+pub struct Tcp {
+    socket: TcpStream,
+    /// The most one read or write waits.
+    wait: Duration,
+    deadline: Option<Instant>,
+    /// Bytes per second that move the deadline on, and the last deadline, see [`connect_paced`].
+    pace: Option<(u64, Instant)>,
+}
+
+impl Tcp {
+    /// The most the next read or write may wait. `None` without a deadline, when the timeouts of the socket hold.
+    fn left(&self) -> std::io::Result<Option<Duration>> {
+        let Some(deadline) = self.deadline else { return Ok(None) };
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the deadline passed"));
+        }
+        Ok(Some(left.min(self.wait)))
+    }
+}
+
+impl Read for Tcp {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(left) = self.left()? {
+            self.socket.set_read_timeout(Some(left))?;
+        }
+        let n = self.socket.read(buf)?;
+        if let (Some(deadline), Some((rate, end))) = (&mut self.deadline, self.pace) {
+            let worth = Duration::from_nanos(n as u64 * 1_000_000_000 / rate);
+            *deadline = (*deadline + worth).min(Instant::now() + self.wait).min(end);
+        }
+        Ok(n)
+    }
+}
+
+impl Write for Tcp {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(left) = self.left()? {
+            self.socket.set_write_timeout(Some(left))?;
+        }
+        self.socket.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.socket.flush()
+    }
+}
+
 /// A plain or TLS stream over TCP.
 pub enum Stream {
     /// A TCP stream.
-    Plain(TcpStream),
+    Plain(Tcp),
     /// A TCP stream under TLS.
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
-}
-
-impl Stream {
-    /// The TCP connection under it.
-    fn tcp(&self) -> &TcpStream {
-        match self {
-            Stream::Plain(s) => s,
-            Stream::Tls(s) => s.get_ref(),
-        }
-    }
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, Tcp>>),
 }
 
 impl Read for Stream {
@@ -132,17 +173,37 @@ pub fn target(url: &str) -> Result<Target, String> {
 /// The TLS server name is the host. Every address that the host resolves to is tried in turn
 /// until one takes the connection, all of them within `timeout`.
 pub fn connect(t: &Target, timeout: Duration) -> Result<Stream, String> {
-    connect_until(t, Instant::now() + timeout, timeout)
+    connect_until(t, Instant::now() + timeout, timeout, None, None)
 }
 
-/// [`connect`] by `deadline`, with read and write timeouts of `io_timeout`.
-fn connect_until(t: &Target, deadline: Instant, io_timeout: Duration) -> Result<Stream, String> {
+/// [`connect`] for one exchange that is over by `deadline`, whatever the peer sends. No single read or write waits longer
+/// than `wait`.
+pub fn connect_by(t: &Target, deadline: Instant, wait: Duration) -> Result<Stream, String> {
+    connect_until(t, deadline, wait, Some(deadline), None)
+}
+
+/// [`connect`] for a transfer of at most `bytes` from a peer that must send `rate` bytes per second. It fails once the peer
+/// is `wait` behind, whether it stalls or sends a byte now and then. In all it has the time of `bytes` at this rate and
+/// `wait`, also where TLS pads them.
+pub fn connect_paced(t: &Target, bytes: u64, rate: u64, wait: Duration) -> Result<Stream, String> {
+    let (rate, deadline) = (rate.max(1), Instant::now() + wait);
+    connect_until(t, deadline, wait, Some(deadline), Some((rate, deadline + Duration::from_secs(bytes / rate))))
+}
+
+fn connect_until(
+    t: &Target,
+    by: Instant,
+    wait: Duration,
+    deadline: Option<Instant>,
+    pace: Option<(u64, Instant)>,
+) -> Result<Stream, String> {
     let addrs: Vec<SocketAddr> =
         (t.host.as_str(), t.port).to_socket_addrs().map_err(|e| format!("resolve {}: {e}", t.host))?.collect();
-    let tcp = connect_any(&addrs, deadline).map_err(|e| format!("connect {}: {e}", t.host))?;
-    tcp.set_read_timeout(Some(io_timeout)).map_err(|e| e.to_string())?;
-    tcp.set_write_timeout(Some(io_timeout)).map_err(|e| e.to_string())?;
+    let tcp = connect_any(&addrs, by).map_err(|e| format!("connect {}: {e}", t.host))?;
+    tcp.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
+    let tcp = Tcp { socket: tcp, wait, deadline, pace };
     if !t.tls {
         return Ok(Stream::Plain(tcp));
     }
@@ -190,7 +251,7 @@ pub fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream,
     Err(errors.join("; "))
 }
 
-/// The most a GET answer may be, in bytes. The answers of the resolver are small.
+/// The most a GET answer of [`http_get`] may be, in bytes. The answers of the resolver are small.
 const MAX_BODY: usize = 64 * 1024;
 
 /// Makes a `GET url` over HTTP/1.1 with `Connection: close`.
@@ -199,9 +260,14 @@ const MAX_BODY: usize = 64 * 1024;
 /// most `timeout`, with every address of the host tried and the answer read. A server that
 /// answers a byte at a time does not hold it longer.
 pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
+    http_get_up_to(url, timeout, MAX_BODY)
+}
+
+/// [`http_get`] of an answer of at most `max` bytes, its headers included.
+pub fn http_get_up_to(url: &str, timeout: Duration, max: usize) -> Result<(u16, String), String> {
     let t = target(url)?;
     let deadline = Instant::now() + timeout;
-    let mut s = connect_until(&t, deadline, timeout)?;
+    let mut s = connect_by(&t, deadline, timeout)?;
     let host = if (t.tls && t.port == 443) || (!t.tls && t.port == 80) { t.host.clone() } else { format!("{}:{}", t.host, t.port) };
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: kobd/{}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
@@ -212,17 +278,15 @@ pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= deadline {
             return Err(format!("GET {url}: no complete answer within {timeout:?}"));
         }
-        let _ = s.tcp().set_read_timeout(Some(left));
         match s.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);
-                if raw.len() > MAX_BODY {
-                    return Err(format!("GET {url}: answer larger than {MAX_BODY} bytes"));
+                if raw.len() > max {
+                    return Err(format!("GET {url}: answer larger than {max} bytes"));
                 }
             }
             // A TLS peer that closes without close_notify. What was read is the answer, because of
@@ -318,6 +382,55 @@ mod tests {
             let e = target(bad).unwrap_err();
             assert!(!e.contains("hunter2"), "{e}");
         }
+    }
+
+    /// A peer that sends a byte now and then keeps every single read short of its timeout.
+    #[test]
+    fn an_exchange_ends_at_its_deadline() {
+        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let t = target(&format!("http://{}", peer.local_addr().unwrap())).unwrap();
+        let drip = std::thread::spawn(move || {
+            let (mut s, _) = peer.accept().unwrap();
+            while s.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let started = Instant::now();
+        let mut s = connect_by(&t, started + Duration::from_millis(400), Duration::from_secs(30)).unwrap();
+        let mut got = Vec::new();
+        assert!(s.read_to_end(&mut got).is_err());
+        assert!(!got.is_empty() && started.elapsed() < Duration::from_secs(10));
+        drop(s);
+        drip.join().unwrap();
+    }
+
+    #[test]
+    fn a_paced_transfer_lasts_as_long_as_its_peer_keeps_up() {
+        // Sends `bytes` every 20 ms, 150 times.
+        let from = |bytes: usize, most: u64, wait: Duration| {
+            let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let t = target(&format!("http://{}", peer.local_addr().unwrap())).unwrap();
+            let sender = std::thread::spawn(move || {
+                let (mut s, _) = peer.accept().unwrap();
+                for _ in 0..150 {
+                    if s.write_all(&vec![b'x'; bytes]).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let mut got = Vec::new();
+            let result = connect_paced(&t, most, 5_000, wait).unwrap().read_to_end(&mut got);
+            sender.join().unwrap();
+            (result.is_ok(), got.len())
+        };
+        // Three seconds in all. Ten times the rate is enough although that is longer than the wait, a hundredth is not.
+        assert_eq!(from(1_000, 150_000, Duration::from_secs(2)), (true, 150_000));
+        let (whole, got) = from(1, 150_000, Duration::from_millis(400));
+        assert!(!whole && got < 150);
+        // Nor does it last when more comes than there should be.
+        let (whole, got) = from(1_000, 5_000, Duration::from_millis(400));
+        assert!(!whole && got < 150_000);
     }
 
     #[test]

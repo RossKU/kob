@@ -46,6 +46,7 @@ secp256k1.workspace = true
 thiserror.workspace = true
 
 anyhow = "1"
+tempfile = "3"
 axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
@@ -85,7 +86,6 @@ deploy-tn10 = ["kob-protocol/deploy-tn10"]
 deploy-mainnet = ["kob-protocol/deploy-mainnet"]
 
 [dev-dependencies]
-tempfile = "3"
 # C6 planner property tests: the value oracle names outputs through `kob_protocol::artifacts::spk_trace` (test-only feature)
 kob-protocol = { path = "../kob-protocol", features = ["adversarial"] }
 # Simulated time for the tests of slow nodes (`rpc::multi`, tests/multinode.rs)

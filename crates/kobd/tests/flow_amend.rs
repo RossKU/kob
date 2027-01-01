@@ -145,7 +145,7 @@ async fn a_reorg_restores_the_terms_an_amend_replaced() {
 async fn an_amend_is_listed_by_the_rules_like_a_new_order() {
     let rules =
         kobd::tokens::ListingRules { min_order_value_sompi: 20 * KAS as i64, max_expiry_span_daa: 1 << 40, ..Default::default() };
-    let proc = kobd::indexer::processor::Processor { tokens: std::sync::Arc::new(allowlist()), rules };
+    let proc = kobd::indexer::processor::Processor { tokens: std::sync::Arc::new(allowlist()), rules: rules.clone() };
     let hs = Harness::with_processor(MockNode::new("testnet-10"), conn(), None, wide_window(), proc);
     let c = Ctx::with(hs);
     let (create, cov, a, _) = placed(&c).await;
@@ -158,6 +158,16 @@ async fn an_amend_is_listed_by_the_rules_like_a_new_order() {
     assert!(v.unlisted_reason.is_some());
     assert!(matcher_book(&c).iter().all(|o| o.id() != cov.0));
     assert!(ask_prices(&c).is_empty());
+    // Listed again by a declaration that was fetched later, it is judged as amended. As placed it would pass.
+    {
+        let g = c.hs.ingest.lock().unwrap();
+        fetch_declaration(g.conn(), 3);
+        g.conn().execute("UPDATE orders SET unlisted_reason = 'non_standard_scale'", []).unwrap();
+        let rules = kobd::tokens::ListingRules { require_allowlist: false, ..rules };
+        let open = kobd::indexer::processor::Processor { tokens: Default::default(), rules };
+        assert_eq!(open.relist_declared(g.conn(), &Hash32(TOKEN_COV)).unwrap(), (0, 0));
+    }
+    assert_eq!(view(&c, &cov).unlisted_reason, v.unlisted_reason);
     // amended back above the minimum, it is listed again
     let back = AskState { price: P250, ..cheap.clone() };
     let am2 = c.w.sign(&Action::AmendOrder(amend_req(&c, &am, 0, &cheap, back)));

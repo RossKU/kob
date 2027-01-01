@@ -33,11 +33,15 @@ fn open_list() -> TokenAllowlist {
     TokenAllowlist::from_entries([]).with_strict_templates([strict(KR), strict(PM)])
 }
 
-fn ctx() -> (Ctx, Arc<TokenAllowlist>) {
-    let tokens = Arc::new(open_list());
+fn proc(tokens: &Arc<TokenAllowlist>) -> Processor {
     // production-like rules: the 1 KAS default minimum order value
     let rules = ListingRules { max_expiry_span_daa: 1 << 40, ..ListingRules::default() };
-    let proc = Processor { tokens: tokens.clone(), rules };
+    Processor { tokens: tokens.clone(), rules }
+}
+
+fn ctx() -> (Ctx, Arc<TokenAllowlist>) {
+    let tokens = Arc::new(open_list());
+    let proc = proc(&tokens);
     (Ctx::with(Harness::with_processor(MockNode::new("testnet-10"), conn(), None, wide_window(), proc)), tokens)
 }
 
@@ -120,4 +124,51 @@ async fn a_placement_naming_another_strict_program_makes_the_token_ambiguous_ins
     assert!(r.candidate_templates.contains(&pm_hash), "{:?}", r.candidate_templates);
     assert_eq!(r.candidate_templates.len(), 2);
     assert_eq!((r.decimals, r.decimals_source), (None, None), "no program, no program convention");
+}
+
+/// A launch proof fetched from a peer (`kobd db fetch-declarations`) fixes the scale as a captured declaration does: the
+/// open orders are listed again by it, and the next ones are held to it.
+#[tokio::test]
+async fn a_fetched_declaration_lists_the_open_orders_by_its_scale() {
+    // (program, scale of the order that was listed without the declaration)
+    for (id, other) in [(PM, 1_000_000), (KR, 1000)] {
+        let (c, tokens) = ctx();
+        let order = |scale: i64, maker: u8| {
+            // 50 KAS each, and above the smallest fill
+            let (price, amount) = if scale == 1 { (250_000, 20_000) } else { (250_000_000, 20 * scale) };
+            let b = BidState { maker: pk(maker), ..bid_on(id, scale, price) };
+            let escrow = b.escrow(amount, 2).unwrap() as u64;
+            c.w.create_tx(AnyState::KobBid(b), escrow, maker, 0)
+        };
+        let (at_other, at_declared) = (order(other, MAKER_A), order(100_000_000, MAKER_B));
+        c.push(&[&at_other]).await;
+        c.push(&[&at_declared]).await;
+        let [wrong, right] = [c.w.cov(&at_other, 0), c.w.cov(&at_declared, 0)];
+        assert!(view(&c, &wrong).listed);
+        assert_eq!(view(&c, &right).listed, id == PM, "the default of the KaspaRocket program refuses it");
+
+        let relist = || {
+            let g = c.hs.ingest.lock().unwrap();
+            proc(&tokens).relist_declared(g.conn(), &kobd::hex::Hash32(TOKEN_COV)).unwrap()
+        };
+        assert_eq!(relist(), (0, 0), "no declaration is held");
+        let prep = kcc23_prep(1, kob_protocol::kcc23::encode(KCC23_EXAMPLE).unwrap());
+        let (genesis, cov) = kcc23_genesis(&prep, 0, 1);
+        let proof = kob_protocol::kcc23::LaunchProof::of(&prep, &genesis, kaspa_consensus_core::Hash::from_bytes(cov.0));
+        let json = serde_json::to_string(&proof).unwrap();
+        kobd::indexer::db::meta_set(c.hs.ingest.lock().unwrap().conn(), &format!("kcc23:{}", hex(&TOKEN_COV)), &json).unwrap();
+
+        let registered = processor().relist_declared(c.hs.ingest.lock().unwrap().conn(), &kobd::hex::Hash32(TOKEN_COV)).unwrap();
+        assert_eq!(registered, (0, 0), "a registry entry fixes the scale of its token");
+        assert_eq!(relist(), (usize::from(id == KR), 1));
+        assert_eq!(view(&c, &wrong).unlisted_reason.as_deref(), Some("non_standard_scale"));
+        assert!(view(&c, &right).listed);
+        assert_eq!(relist(), (0, 0), "nothing is left to change");
+        let rows = token_row(&c, &tokens);
+        assert_eq!((rows[0].decimals, rows[0].decimals_source, rows[0].market_scale), (Some(8), Some("declaration"), None));
+        // The next order is held to the declared scale.
+        let late = order(1, MAKER_A);
+        c.push(&[&late]).await;
+        assert_eq!(view(&c, &c.w.cov(&late, 0)).unlisted_reason.as_deref(), Some("non_standard_scale"));
+    }
 }

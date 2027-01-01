@@ -178,6 +178,16 @@ pub fn batch(w: &World, lock: u64, legs: Vec<Leg>) -> Batch {
     }
 }
 
+/// Stores a launch proof of the test token that declares `decimals`, as `kobd db fetch-declarations` does.
+pub fn fetch_declaration(conn: &rusqlite::Connection, decimals: u32) {
+    let declaration = format!(r#"{{"name":"Three","symbol":"THR","decimals":{decimals}}}"#);
+    let prep = kcc23_prep(1, kob_protocol::kcc23::encode(&declaration).unwrap());
+    let (genesis, id) = kcc23_genesis(&prep, 0, 1);
+    let proof = kob_protocol::kcc23::LaunchProof::of(&prep, &genesis, kaspa_consensus_core::Hash::from_bytes(id.0));
+    let key = format!("kcc23:{}", Hash32(TOKEN_COV));
+    kobd::indexer::db::meta_set(conn, &key, &serde_json::to_string(&proof).unwrap()).unwrap();
+}
+
 /// Index of the output bound to covenant `cov` (an order's continuation).
 pub fn find_cov(t: &SignedTx, cov: &Hash32) -> Option<usize> {
     t.tx.outputs.iter().position(|o| o.covenant.as_ref().is_some_and(|c| c.covenant_id == cov.0))

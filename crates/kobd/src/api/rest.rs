@@ -399,10 +399,10 @@ pub async fn token(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiRe
 /// stores a proof only after `LaunchProof::verify` accepts it, and a client verifies it again
 /// itself. An indexer can withhold a declaration and cannot forge one.
 ///
-/// It is one primary-key lookup on the light lane. It answers 404 when the indexer holds none.
+/// It uses up to two primary-key lookups on the light lane. It answers 404 when the indexer holds none.
 pub async fn token_declaration(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
     let id = parse_hash("covenant_id", &id)?;
-    match app.state.pool.with_light(move |c| crate::indexer::kcc23::proof_json(c, &id)).await? {
+    match app.state.pool.with_light(move |c| crate::indexer::kcc23::metadata_proof(c, &id)).await? {
         // The proof is stored as `serde_json::to_string(&proof)` and served as it is.
         Some(json) => {
             Ok(([(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"))], json).into_response())

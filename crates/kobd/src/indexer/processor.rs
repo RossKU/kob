@@ -4,9 +4,8 @@
 //! protocol v3 order kind in both token families. Quantities are in token base units, and prices
 //! are per whole token.
 //!
-//! A placement under a template this build does not pin never becomes an order. Either its payload
-//! does not decode, or its output is not the P2SH of a pinned template, and the placement is a
-//! reject.
+//! Live placements require a pinned template. Log replay can also reconstruct the preceding
+//! plain bid under its original hash, which keeps it out of the active book.
 //!
 //! Arms, trailing ratchets and triggered fills read their trigger evidence from a plain resting
 //! `KobAsk` or `KobBid` filled in the same transaction. A pair conditional reads two such fills,
@@ -28,7 +27,7 @@
 //! These rules keep the processor safe against it:
 //! - Malformed or lying transactions never abort a batch, because a stalled follower would be a
 //!   DoS. They are recorded in `rejects` or ignored, and only database errors propagate.
-//! - An order exists only if `kob_protocol::payload::recover_orders` accepts its placement record.
+//! - A live order exists only if `kob_protocol::payload::recover_orders` accepts its placement record.
 //!   The P2SH rebuilt from the pinned template and the state must equal the output. The output
 //!   must be a fresh covenant whose id is the consensus genesis id of a group that is this output
 //!   alone. On the ask side the custody output must be exactly `amountLeft` base units owned by
@@ -84,6 +83,12 @@ pub struct Delta {
     ///
     /// See `super::release`.
     pub release_noticed: bool,
+}
+
+// Live extraction can run without precomputation. Only a record log carries historical placements.
+enum Source<'a> {
+    Live(Option<&'a super::record::PreTx>),
+    Replay(&'a TxRecord),
 }
 
 /// The rules and token allowlist that decide what the indexer stores and lists.
@@ -861,7 +866,7 @@ impl Processor {
         for (pos, tx) in txs.iter().enumerate() {
             let p = pre.and_then(|m| m.get(&tx.verbose_data.transaction_id));
             if let Some(mut rec) = ex.extract_with(tx, pos as u32, p)? {
-                self.apply_tx(conn, &ctx, &rec, p, delta)?;
+                self.apply_tx(conn, &ctx, &rec, Source::Live(p), delta)?;
                 if keep_prev_txs && super::prev_txs::creates_tracked(conn, &rec.txid)? {
                     match super::prev_txs::fields_of(tx) {
                         Ok(Some(full)) => {
@@ -906,7 +911,8 @@ impl Processor {
     ) -> DbResult<()> {
         let ctx = BlockCtx::new(conn, header)?;
         for rec in recs {
-            self.apply_tx(conn, &ctx, rec, None, delta)?;
+            let tx = super::historical_bid::for_replay(rec);
+            self.apply_tx(conn, &ctx, &tx, Source::Replay(rec), delta)?;
             if let Some(full) = rec.prev_tx.as_ref().filter(|_| keep_prev_txs) {
                 if super::prev_txs::creates_tracked(conn, &rec.txid)? {
                     // As on the live path, one whose id does not recompute is not kept and the
@@ -924,14 +930,7 @@ impl Processor {
         Ok(())
     }
 
-    fn apply_tx(
-        &self,
-        conn: &Connection,
-        ctx: &BlockCtx<'_>,
-        rec: &TxRecord,
-        pre: Option<&super::record::PreTx>,
-        delta: &mut Delta,
-    ) -> DbResult<()> {
+    fn apply_tx(&self, conn: &Connection, ctx: &BlockCtx<'_>, rec: &TxRecord, source: Source<'_>, delta: &mut Delta) -> DbResult<()> {
         let txid = rec.txid;
         let seq = ctx.seq;
         let daa = ctx.header.daa_score;
@@ -1036,25 +1035,38 @@ impl Processor {
             let Some((_, cov)) = out.cov else { continue };
             if let Some(si) = spent.iter().position(|s| s.cov == cov) {
                 let after = match spent[si].act {
-                    Act::Cancel => match self.amend_of(conn, rec, &spent[si], j, &amends, seq, delta)? {
-                        Some((st, deadline)) => {
-                            spent[si].amend = Some(deadline);
-                            Some(st)
-                        }
-                        None => match self.sweep_of(conn, rec, &spent[si], j, &amends, seq, delta)? {
-                            Some(st) => {
-                                spent[si].sweep = true;
+                    Act::Cancel => {
+                        let rec = if super::historical_bid::holds(conn, &cov)? {
+                            super::historical_bid::continued(rec, j, spent[si].input_idx, spent[si].before.as_ref(), &amends)
+                        } else {
+                            std::borrow::Cow::Borrowed(rec)
+                        };
+                        match self.amend_of(conn, &rec, &spent[si], j, &amends, seq, delta)? {
+                            Some((st, deadline)) => {
+                                spent[si].amend = Some(deadline);
                                 Some(st)
                             }
-                            None => match self.claim_of(conn, rec, &spent[si], j)? {
-                                Some((st, released)) => {
-                                    spent[si].claim = Some(released);
+                            None => match self.sweep_of(conn, &rec, &spent[si], j, &amends, seq, delta)? {
+                                Some(st) => {
+                                    spent[si].sweep = true;
                                     Some(st)
                                 }
-                                None => None,
+                                None => match self.claim_of(conn, &rec, &spent[si], j)? {
+                                    Some((st, released)) => {
+                                        spent[si].claim = Some(released);
+                                        Some(st)
+                                    }
+                                    None => None,
+                                },
                             },
-                        },
-                    },
+                        }
+                    }
+                    Act::Fill(n)
+                        if matches!(source, Source::Replay(original)
+                        if super::historical_bid::is_fill(&original.inputs[spent[si].input_idx])) =>
+                    {
+                        super::historical_bid::continuation(spent[si].before.as_ref(), n, &out.spk)
+                    }
                     _ => self.derive_after(&spent[si], out.spk.as_slice(), &evidence_prices, rec),
                 };
                 let state = after.as_ref().map(|a| a.encode());
@@ -1122,7 +1134,7 @@ impl Processor {
 
         // 4. placement records
         if !rec.payload.is_empty() {
-            self.genesis_orders(conn, ctx, rec, pre, delta, &mut created)?;
+            self.genesis_orders(conn, ctx, rec, source, delta, &mut created)?;
         }
 
         // 5. Token outputs owned by orders: the exact custody of the order, or a stray.
@@ -1352,13 +1364,8 @@ impl Processor {
             .query_map(params![&token.0[..], &tpl, Self::RELIST_MAX], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (cov, contract, span, daa, value) in rows {
-            let Some(id) = TemplateId::from_name(&contract) else { continue };
-            let Ok(state) = AnyState::decode(id, &span) else { continue };
-            let Ok(cov) = Hash32::from_slice(&cov).ok_or(()) else { continue };
-            let (listed, reason) = match crate::sanity::check(&state) {
-                Err(why) => (false, Some(why)),
-                Ok(()) => self.listing(conn, &state, order_ext_commit(conn, &cov)?, daa.max(0) as u64, value.max(0) as u64)?,
-            };
+            let Some(cov) = Hash32::from_slice(&cov) else { continue };
+            let Some((listed, reason)) = self.listing_of_stored(conn, &cov, &contract, &span, daa, value)? else { continue };
             if !listed && reason.as_deref() == Some("token_program_conflict") {
                 continue;
             }
@@ -1373,6 +1380,91 @@ impl Processor {
             ])?;
         }
         Ok(())
+    }
+
+    /// The listing rules on a stored state of an order, with the DAA score and the KAS of its output. `None` when the state
+    /// does not decode.
+    fn listing_of_stored(
+        &self,
+        conn: &Connection,
+        cov: &Hash32,
+        contract: &str,
+        span: &[u8],
+        daa: i64,
+        value: i64,
+    ) -> DbResult<Option<(bool, Option<String>)>> {
+        let Some(id) = TemplateId::from_name(contract) else { return Ok(None) };
+        let Ok(state) = AnyState::decode(id, span) else { return Ok(None) };
+        Ok(Some(match crate::sanity::check(&state) {
+            Err(why) => (false, Some(why)),
+            Ok(()) => self.listing(conn, &state, order_ext_commit(conn, cov)?, daa.max(0) as u64, value.max(0) as u64)?,
+        }))
+    }
+
+    /// Lists the open orders of `token` again by the scale its declaration fixes. Returns how many came into the books and how
+    /// many left them.
+    ///
+    /// A launch proof fetched from a peer can come after orders that were listed without it. An index that captured the
+    /// declaration refused those at another scale (`non_standard_scale`), and listed those at the declared scale even
+    /// where the program of the token has another default. So does this one from here on. The exits of an if-done entry come
+    /// back with it, also when the entry itself is complete.
+    ///
+    /// It is an offline tool's step, not a block's, so it leaves no `order_amends` row. A reorg that takes back an amend from
+    /// before it brings back the listing of that time too.
+    pub fn relist_declared(&self, conn: &Connection, token: &Hash32) -> DbResult<(usize, usize)> {
+        // A registry entry fixes the scale of its token, whatever is declared.
+        if self.tokens.get(token).is_some() {
+            return Ok((0, 0));
+        }
+        let Some(scale) = super::reads::open_standard_scale(conn, token, None)? else { return Ok((0, 0)) };
+        let left = conn.execute(
+            "UPDATE orders SET listed = 0, unlisted_reason = 'non_standard_scale' \
+             WHERE token_id = (SELECT id FROM ids WHERE h = ?1) AND quote_id IS NULL AND listed = 1 AND scale > 0 AND scale != ?2 \
+             AND id IN (SELECT order_id FROM order_state WHERE status IN ('open', 'partial'))",
+            params![&token.0[..], scale],
+        )?;
+        // As of the latest amend, which was judged when it came, else as of the placement.
+        // A lean store drops the output of an amend once a fill has spent it. Such an order is judged as it was placed.
+        type Row = (Vec<u8>, String, Vec<u8>, i64, i64, bool);
+        let rows: Vec<Row> = conn
+            .prepare(concat!(
+                "SELECT o.covenant_id, o.contract, COALESCE(",
+                sql_ustate!("a", "o"),
+                ", ",
+                sql_genesis!("o"),
+                "), COALESCE(a.created_daa, o.genesis_daa), COALESCE(a.value, o.genesis_value, u.value), \
+                 o.id IN (SELECT order_id FROM order_state WHERE status IN ('open', 'partial')) AS live FROM orders o \
+                 LEFT JOIN order_utxos u ON u.txid = o.genesis_txid AND u.idx = o.genesis_out \
+                 LEFT JOIN order_utxos a ON a.order_id = o.id AND a.txid = (SELECT e.txid FROM order_events e \
+                 WHERE e.order_id = o.id AND e.kind = 'amend' ORDER BY e.id DESC LIMIT 1)",
+                sql_order_ids!("o"),
+                " WHERE o.token_id = (SELECT id FROM ids WHERE h = ?1) AND o.quote_id IS NULL AND o.listed = 0 \
+                 AND o.unlisted_reason = 'non_standard_scale' AND o.scale = ?2 AND COALESCE(o.genesis_value, u.value) IS NOT NULL \
+                 AND (live OR EXISTS (SELECT 1 FROM orders x JOIN order_state s ON s.order_id = x.id WHERE x.parent = o.covenant_id \
+                 AND x.unlisted_reason = 'parent_unlisted' AND s.status IN ('open', 'partial'))) \
+                 ORDER BY o.genesis_block, o.covenant_id"
+            ))?
+            .query_map(params![&token.0[..], scale], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut came = 0;
+        for (cov, contract, span, daa, value, live) in rows {
+            let Some(cov) = Hash32::from_slice(&cov) else { continue };
+            let Some((listed, reason)) = self.listing_of_stored(conn, &cov, &contract, &span, daa, value)? else { continue };
+            conn.execute(
+                "UPDATE orders SET listed = ?2, unlisted_reason = ?3 WHERE covenant_id = ?1",
+                params![&cov.0[..], listed as i64, reason],
+            )?;
+            if listed {
+                came += usize::from(live);
+                came += conn
+                    .prepare_cached(
+                        "UPDATE orders SET listed = 1, unlisted_reason = NULL WHERE parent = ?1 AND unlisted_reason = 'parent_unlisted' \
+                         AND EXISTS (SELECT 1 FROM order_state s WHERE s.order_id = orders.id AND s.status IN ('open', 'partial'))",
+                    )?
+                    .execute([&cov.0[..]])?;
+            }
+        }
+        Ok((came, left))
     }
 
     /// Unlists the orders of `token` that pin a program its holdings do not prove.
@@ -1455,7 +1547,7 @@ impl Processor {
         conn: &Connection,
         ctx: &BlockCtx<'_>,
         rec: &TxRecord,
-        pre: Option<&super::record::PreTx>,
+        source: Source<'_>,
         delta: &mut Delta,
         created: &mut HashSet<Hash32>,
     ) -> DbResult<()> {
@@ -1491,15 +1583,20 @@ impl Processor {
                     continue;
                 }
             };
-            let checked = match pre.and_then(|p| p.placements.get(&single)) {
-                Some(r) => r.clone(),
-                None => payload::recover_orders(&tx_json(rec, single)).map_err(|e| e.to_string()),
+            let cached = match source {
+                Source::Live(Some(p)) => p.placements.get(&single),
+                _ => None,
             };
-            let recovered = match checked {
-                Ok(v) => v,
+            let checked = cached.cloned().unwrap_or_else(|| payload::recover_orders(&tx_json(rec, single)).map_err(|e| e.to_string()));
+            let (recovered, historical) = match checked {
+                Ok(v) => (v, None),
                 Err(e) => {
-                    self.record_reject(conn, seq, &rec.txid, &format!("placement:{e}"), delta)?;
-                    continue;
+                    let old = matches!(source, Source::Replay(_)).then(|| super::historical_bid::recover(rec, r)).flatten();
+                    let Some(bid) = old else {
+                        self.record_reject(conn, seq, &rec.txid, &format!("placement:{e}"), delta)?;
+                        continue;
+                    };
+                    (vec![bid], Some(super::historical_bid::template().hash))
                 }
             };
             for ro in recovered {
@@ -1535,9 +1632,10 @@ impl Processor {
                 let prefund = parts.get(1).map(|(c, t, _)| new_custody(c, *t));
                 let ext = ro.custody.as_ref().map(|c| c.state.extension());
                 let maker = Hash32(ro.order.maker());
-                let outcome = self.create_order(
+                let outcome = self.insert_order(
                     conn,
                     delta,
+                    historical,
                     NewOrder {
                         state: ro.order,
                         covenant_id: cov,
@@ -1599,6 +1697,16 @@ impl Processor {
     ///
     /// Chain processing, if-done exits and recovery imports share it.
     pub fn create_order(&self, conn: &Connection, delta: &mut Delta, n: NewOrder) -> DbResult<CreateOutcome> {
+        self.insert_order(conn, delta, None, n)
+    }
+
+    fn insert_order(
+        &self,
+        conn: &Connection,
+        delta: &mut Delta,
+        historical: Option<[u8; 32]>,
+        n: NewOrder,
+    ) -> DbResult<CreateOutcome> {
         let id = n.state.template_id();
         if !model::is_order(id) {
             return Ok(CreateOutcome::Rejected("not_an_order_template".into()));
@@ -1639,7 +1747,8 @@ impl Processor {
         // The maker, token, program, extension, template and quote token are rows of `ids`. The few
         // that the orders name come first, because the migration assigns them the first ids. A new
         // one is added here.
-        for h in [&template(id).hash[..], &n.state.maker()[..], &token.0[..]] {
+        let hash = historical.unwrap_or_else(|| template(id).hash);
+        for h in [&hash[..], &n.state.maker()[..], &token.0[..]] {
             intern(conn, h)?;
         }
         for h in [tpl_hash.map(|t| t.0.to_vec()), ext.map(|e| e.to_vec()), quote.map(|q| q.0.to_vec())].into_iter().flatten() {
@@ -1652,7 +1761,7 @@ impl Processor {
         .execute(params![
             &n.covenant_id.0[..],
             id.name(),
-            &template(id).hash[..],
+            &hash[..],
             n.state.family().code() as i64,
             side as i64,
             &n.state.maker()[..],

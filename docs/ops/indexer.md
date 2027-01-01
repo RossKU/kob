@@ -909,7 +909,7 @@ own programs connect and one shared set of limits is right; with a proxy in fron
 Flags of note: `--reorg-window-hours` (default 12, consensus finality), `--no-record-log` (disables
 the permanent record log: then a lost or outdated database can only be rebuilt from what the node
 still retains; not recommended). `kobd --indexer` follows and serves (the indexer alone); the database tools are `kobd db replay`, `export-orders`,
-`export-book` (the matcher's `--book-file` snapshot), `import-orders`, `rebase`, `migrate`; the logo reports are `kobd logo-reports`.
+`export-book` (the matcher's `--book-file` snapshot), `import-orders`, `rebase`, `migrate`, `fetch-declarations` (7.9); the logo reports are `kobd logo-reports`.
 `kobd --executor` (Part A) embeds this indexer together with the matcher and the keepers and takes
 the same options.
 
@@ -1015,7 +1015,7 @@ should default to settled. The mempool tier is not served by the indexer.
 | `GET /v1/health` | full status: the build (`version`: the crate version, the release tag without the `v`, `0.0.0` before the first release; `commit`: the git commit it was built from, `null` when the build did not set `KOB_GIT_COMMIT`; `payload_version`: the `KOB1` payload version it reads and writes; `docs/ops/release.md`, 7), follower state, cursor, node DAA, lag (`lag_daa`, `lag_seconds`), `alarms` for the 1/6/12/24 h thresholds, reorg and applied-block counters, record-log position (`records_next_n`), the minimum order value it lists (`min_order_value_sompi`, sompi as a string: the web app and the CLI warn below it) |
 | `GET /v1/health/ready` | 200 only when following or catching up with lag below the smallest alarm threshold (1 h; load balancers); 503 also when the node position is unknown. It is also 200 while catching up as long as the lag is under that threshold, so it is not "caught up" (that is `state = following`) |
 | `GET /v1/tokens` | registry tokens plus, with a program allowlist loaded, every token of a supported program that an order placement named (listed or not): paged (`?cursor=&limit=`, at most 2000 open tokens a page, `next_cursor` and `truncated: true` while a next page exists): the registry's tokens, then the tokens the chain proves (a holding exists) by market presence (the KAS of their fillable fixed-price bids), then the other proven ones by age, then the tokens only placements name; `GET /v1/tokens/{covenant_id}` answers one token's view wherever its place is (the route for a token just created): `ticker` (empty without a registry entry), `covenant_id`, `template_hash`, `template_id`, `extension_commitment` (without an entry: the one commitment the token's order placements named, the all-zero one of the standard class included; null when they named several, or none: a pair placement whose state does not carry a token's commitment names none for it), `family`, `decimals`, `scale` (the standard scale `10^decimals`, at most `10^9`; null without an entry: clients take it from the token's orders, and the first order names it), `market_scale` (without an entry: the scale of the token's earliest listed order, open or ended (one index seek, whatever unlisted orders came before it), or, while the token has no listed order, of the earliest of its 16 oldest orders; the first order set it and it stays the market's, so a client prices new orders at it and refuses decimals of another scale; null with an entry and before any order), `genesis_verified` (registry fact, `null` when it does not say), `warnings` (derived from facts: `genesis_unverified`, `live_mint_authority`), `registry` (`source`, `sha256` of the document loaded), `powers` (program capabilities: `freeze`, `seize`, `blacklist`, `mint-authority`, ...), `open_asks`, `open_bids`, `declaration` (`true` when the indexer holds a verified KCC-23 declaration for the covenant id, served by the next endpoint; absent otherwise) |
-| `GET /v1/tokens/{covenant_id}/declaration` | the token's KCC-23 metadata declaration as a launch proof (`kob_protocol::kcc23::LaunchProof`): `{"format": "kob-kcc23-proof/1", "covenantId", "preparation", "genesis"}`, each transaction in the fields its version 1 id commits to (`version`, `inputs` [`transactionId`, `index`, `sequence`], `outputs` [`value`, `scriptPublicKey` {`version`, `script`}, `covenant` {`authorizingInput`, `covenantId`} or null], `lockTime`, `subnetworkId`, `gas`, `payload`; bytes as hex, 64-bit numbers as decimal strings). The preparation's payload is `0x00` and the declaration JSON. The indexer keeps a proof only after `LaunchProof::verify` accepted it (both transaction ids and the covenant id recomputed) and a client verifies it again: an indexer can withhold a declaration, never forge one. It captures a preparation accepted with the standard version 1, lock time 0, native subnetwork and gas 0 (the fields a `High` answer leaves out) whose genesis is accepted within `declaration_window_hours` (72) of it. `404 not_found` when it holds none, `400 bad_request` for an id that is not 32 bytes of hex; one primary-key lookup on the light lane, rate cost 1 |
+| `GET /v1/tokens/{covenant_id}/declaration` | the token's KCC-23 metadata declaration as a launch proof (`kob_protocol::kcc23::LaunchProof`): `{"format": "kob-kcc23-proof/1", "covenantId", "preparation", "genesis"}`, each transaction in the fields its version 1 id commits to (`version`, `inputs` [`transactionId`, `index`, `sequence`], `outputs` [`value`, `scriptPublicKey` {`version`, `script`}, `covenant` {`authorizingInput`, `covenantId`} or null], `lockTime`, `subnetworkId`, `gas`, `payload`; bytes as hex, 64-bit numbers as decimal strings). The preparation's payload is `0x00` and the declaration JSON. The indexer keeps a proof only after `LaunchProof::verify` accepted it (both transaction ids and the covenant id recomputed) and a client verifies it again: an indexer can withhold a declaration, never forge one. It captures a preparation accepted with the standard version 1, lock time 0, native subnetwork and gas 0 (the fields a `High` answer leaves out) whose genesis is accepted within `declaration_window_hours` (72) of it. `404 not_found` when it holds none, `400 bad_request` for an id that is not 32 bytes of hex; up to two primary-key lookups on the light lane, rate cost 1 |
 | `GET /v1/token-utxos?owner=&token=&spent=&limit=&cursor=` | token UTXOs of tracked tokens with proven states, by owner and / or token (section 5.1) |
 | `GET /v1/token-events?token=&limit=` | token identities seen in placement records |
 | `GET /v1/books/{token}?depth=&aggregate=` | asks ascending, bids descending by **price per base unit** (`price / scale`); aggregated levels (section 5.2) or per order (with `quote`, `auction`, `deadline`, `scale`, `min_fill`, `amount_left`). KAS books only: pair orders are in none, and an unarmed stop entry (if-done entry with `entryStop`) is a stop order, in no book until armed. Only orders a conforming matcher may fill at the node's DAA score are levels, as in the pair books: not one before its `activeFrom`, past its soft expiry, idle for 90 days, an IOC / FOK past its kill time, or a day order past its deadline (`matcher.md` 2.2, 2.3; they stay in `/v1/orders`, flagged `expired`, until a keeper refunds them). Resting liquidity only, as in the pair books: no IOC / FOK order (a taker in flight), a TWAP / DCA order only once its slice is due and for that slice (`maxFill`), an auction at its quote now (levels and the per-order order). `/v1/depth` and the stats' best bid and ask, depth and `open_asks` / `open_bids` read the same book |
@@ -1787,7 +1787,12 @@ format) is kept in the log and skipped; both are counted in the replay's summary
 order whose template this build does not pin cannot be interpreted either: its placement becomes a reject in the rebuilt
 database. So does a token-holding order (an ask, a pair order, a conditional or if-done ask, the pair kinds) on a token program
 the build no longer pins (`placement:payload: unknown token program`); a bid on such a token is kept, but its in-place amends
-become non-closing `cancel` events, and the order stays unproven from there (its later fills are `unknown` events). The replay prints its rejects by reason. Before a build stops pinning a token program, end
+become non-closing `cancel` events, and the order stays unproven from there (its later fills are `unknown` events). The plain
+`KobBid` retired by `a163fa7` (`3dbfad20`) is the one exception among the templates: a replay rebuilds it with its fills, amends, sweeps, claims, cancel and refund, under its retired hash, so it stays
+cancel-only and out of every book. An import of it is dropped and counted. A log whose store did not track such a bid (one rebuilt by a build
+between that retirement and this exception) has no record of its cancel or refund, so the rebuilt bid stays open. The replay prints how
+many of them are open. To end those that are spent, let the indexer catch up, stop it, and run `kobd db rebase --to <hash>` with the
+`cursor_hash` of `kobd db info --json`: an order output the node no longer has is closed with the reason `gap`. The replay prints its rejects by reason. Before a build stops pinning a token program, end
 every order on it with the old build and keep a `VACUUM INTO` snapshot taken before the switch: a replay cannot rebuild that
 history (in the TN10 soak, the 26,348 orders of 2026-10-07 to 10-10 on the retired 8x8 program `40fef59a`, all ended before
 the switch, are such a case: drill of 2026-10-20, `docs/reports/TN10-TEST-2026-10.md`). A frame that carries a KCC-23 declaration section (a candidate preparation, or a genesis with the preparations it
@@ -2049,6 +2054,46 @@ rebase plus import. Delete the database, replay from the log, and compare `expor
 with the live instance (7.6). Restore a backup on a clean machine and compare against the live
 instance.
 
+#### 7.9 Fetching missing declarations
+
+On a stopped indexer, name a peer and the tokens whose KCC-23 launch proofs you want. The
+index must have seen an order, an event or a holding of each. Repeat `--token` for more IDs. No publisher key is needed. Give the
+configuration the indexer runs with, because the token's orders are listed again by its
+rules and token list.
+
+```sh
+kobd db fetch-declarations --config ./kobd.toml \
+  --peer https://peer.example --token "$COVENANT_ID"
+```
+
+Only missing proofs are requested, and each is stored on its own. A 404 leaves the token
+unchanged. An invalid reply or a proof for another covenant is refused and named, the
+other tokens go on, and the command ends with an error. A busy peer (429) is asked again
+for about 15 seconds. After three failures in a row the command stops. What is stored stays
+and a second run asks for the rest. A reply may be up to 256 KiB. Locally captured proofs
+take precedence and are never replaced.
+
+**What the peer can say.** The client recomputes both transaction IDs and the covenant ID.
+The covenant ID commits to the preparation with its declaration and to the token's genesis
+outputs, so the peer cannot change a name, a symbol or the decimals. It does not commit to
+the rest of the genesis: its payload, version, lock time and other outputs, and so its
+transaction ID. A creator lock depends on those. A proof that declares one is therefore refused
+with the ID of its genesis transaction. Confirm on an explorer or a node that this transaction
+created the token, then run the command again with `--genesis <id>`. To ask another peer for a
+proof that an earlier run stored, add `--replace`. A proof binds metadata to a token but does not
+establish network acceptance.
+
+**What it changes.** The decimals count as those of a captured declaration: in the token
+views, in the price basis of trades, candles, statistics and depth, and in the listing. An
+order at another scale is not listed (`non_standard_scale`), and the command lists the
+token's open orders anew by this rule. The next start rebuilds the token's candles when
+their basis changed. `GET /v1/creator-locks`, the release of automatic locks and the age of a
+token in the logo votes use captured declarations only.
+
+These proofs are in the database and in its backups, not in the record log. Fetch them again
+after a rebuild from the log. Until then the index lists the token's orders as if it were not
+declared.
+
 ### 8. Backups
 
 * Record log: `records/seg-*.kobrec` is append-only; all but the newest segment are immutable (and since schema 6 kept as
@@ -2060,7 +2105,8 @@ instance.
   is consistent while the indexer runs (WAL). It is a convenience (it saves a replay); it is
   rebuildable from the log, except for the token preparations still waiting for their genesis: those are in the database
   only (`docs/spec/token-metadata.md`, section 4). A store rebuilt or brought forward from the log lacks the ones of the frames it
-  replayed, and a token whose genesis comes after that shows no declaration there. So back the database up often.
+  replayed, and a token whose genesis comes after that shows no declaration there. The launch proofs fetched from a peer (7.9) are in
+  the database only too. So back the database up often.
 * The node database is rebuildable and needs no backup.
 
 **Restoring.** Never restore the record log from a backup over a newer live log (the newer frames are the history the

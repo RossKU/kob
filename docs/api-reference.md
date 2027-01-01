@@ -461,7 +461,7 @@ KOB makes no per-token judgement: there is no standing or "official" flag.
 
 The token's KCC-23 launch proof (`kob-kcc23-proof/1`): the preparation and genesis transactions in the fields their ids commit
 to. The indexer keeps a proof only after verifying it, and a client verifies it again: an indexer can withhold a declaration,
-never forge one. The stored JSON is served as it is (`application/json`). One primary-key lookup on the light lane. Field detail
+never forge one. The stored JSON is served as it is (`application/json`). Up to two primary-key lookups on the light lane. Field detail
 and capture rules: [ops/indexer.md](ops/indexer.md), section 5 (table row for this route) and
 [spec/token-metadata.md](spec/token-metadata.md).
 

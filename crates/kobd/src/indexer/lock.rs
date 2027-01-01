@@ -8,7 +8,7 @@
 //! Every command that writes a data directory therefore takes an exclusive OS lock on
 //! `<data_dir>/kob-writer.lock` and on `<records_dir>/kob-writer.lock`, for as long as it runs. The
 //! log may be configured elsewhere, so it has its own lock. The commands are the Executor, the
-//! Indexer, `kobd db import-orders`, `kobd db rebase` and `kobd db replay`. The OS releases the
+//! Indexer, `kobd db import-orders`, `kobd db rebase`, `kobd db fetch-declarations` and `kobd db replay`. The OS releases the
 //! lock when the process exits, crashed or not.
 //!
 //! Readers do not lock. The read API and `kobd db export-orders` open the database read-only and

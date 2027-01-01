@@ -741,7 +741,7 @@ fn open_view(
     })
 }
 
-/// The KCC-23 declarations the indexer holds (one primary-key lookup per view), and so the decimals of each token: its
+/// The KCC-23 declarations the indexer holds (up to two primary-key lookups per view), and so the decimals of each token: its
 /// declaration, else its registry entry, else its program's default ([`resolve_decimals`]).
 fn decorate_decimals(conn: &Connection, out: &mut [TokenView]) -> DbResult<()> {
     for v in out {

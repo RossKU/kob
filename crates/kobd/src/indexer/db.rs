@@ -1141,7 +1141,7 @@ fn init_meta(conn: &Connection, network: &str) -> DbResult<()> {
 
 /// Reads the `meta` value of `key`.
 pub fn meta_get(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    conn.query_row("SELECT v FROM meta WHERE k = ?1", [key], |r| r.get(0)).optional()
+    conn.prepare_cached("SELECT v FROM meta WHERE k = ?1")?.query_row([key], |r| r.get(0)).optional()
 }
 
 /// Sets the `meta` value of `key`, replacing an existing one.

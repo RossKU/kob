@@ -65,6 +65,18 @@ async fn ifd_buy_first_entry_creates_exits_that_take_profit() {
         [&cov.0[..]],
     );
     assert!(entry_fill_detail.contains(&exit.to_hex()), "the fill event names its exit");
+    // Placed at a scale that only a declaration fetched later confirms, the exit is listed again with its entry.
+    fetch_declaration(c.hs.ingest.lock().unwrap().conn(), 3);
+    let relist = || {
+        let g = c.hs.ingest.lock().unwrap();
+        let unlist = "UPDATE orders SET listed = 0, unlisted_reason = iif(parent IS NULL, 'non_standard_scale', 'parent_unlisted')";
+        g.conn().execute(unlist, []).unwrap();
+        let rules = kobd::tokens::ListingRules { require_allowlist: false, max_expiry_span_daa: 1 << 40, ..Default::default() };
+        let open = kobd::indexer::processor::Processor { tokens: Default::default(), rules };
+        open.relist_declared(g.conn(), &Hash32(TOKEN_COV)).unwrap()
+    };
+    assert_eq!(relist(), (2, 0));
+    assert!(view(&c, &cov).listed && view(&c, &exit).listed);
 
     // the exit takes profit on all 4 whole tokens (leg 0): it closes; the entry is untouched
     let ci = find_custody(&fill, &exit, 4 * WHOLE).expect("exit custody output");
@@ -95,6 +107,10 @@ async fn ifd_buy_first_entry_creates_exits_that_take_profit() {
     assert_eq!(c.hs.event_kinds(&cov), ["create", "fill", "fill"]);
     let exits: i64 = c.hs.query("SELECT COUNT(*) FROM orders WHERE parent = ?1", [&cov.0[..]]);
     assert_eq!(exits, 2, "one exit per entry fill");
+    // The entry is complete. Its open exit is listed again, the filled one is left as it is.
+    let (_, second) = find_fresh(&last, &[cov]).unwrap();
+    assert_eq!(relist(), (1, 0));
+    assert!(view(&c, &second).listed && !view(&c, &exit).listed);
 }
 
 #[tokio::test]

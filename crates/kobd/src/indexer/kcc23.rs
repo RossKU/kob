@@ -641,6 +641,19 @@ pub fn proof_json(conn: &Connection, covenant_id: &Hash32) -> DbResult<Option<St
     Ok(Some(serde_json::to_string(&proof).map_err(|e| DbError::Invalid(format!("launch proof: {e}")))?))
 }
 
+pub(crate) fn metadata_key(id: &Hash32) -> String {
+    format!("kcc23:{id}")
+}
+
+/// The launch proof held for a covenant id: the one captured from the chain, else one fetched from a peer
+/// (`kobd db fetch-declarations`). The covenant id commits to the declaration, so both say the same about the token.
+pub(crate) fn metadata_proof(conn: &Connection, id: &Hash32) -> DbResult<Option<String>> {
+    match proof_json(conn, id)? {
+        Some(json) => Ok(Some(json)),
+        None => Ok(super::db::meta_get(conn, &metadata_key(id))?),
+    }
+}
+
 /// Moves declarations stored with a whole proof to the shared form, `limit` at most.
 ///
 /// Such a row holds the whole proof once per covenant id. The preparation and genesis go to
@@ -917,9 +930,12 @@ pub fn declared(conn: &Connection, covenant_id: &Hash32) -> DbResult<bool> {
 /// The decimals the indexer's declaration of a covenant id names.
 ///
 /// `None` means no declaration, and `Some(None)` a declaration that names no usable `decimals`. The
-/// stored proof was verified when it was kept, so only the declaration's own payload is read again.
+/// stored proof ([`metadata_proof`]) was verified when it was kept, so only the declaration's own payload is read again.
+///
+/// The views and the listing rules read the same answer. A view that named decimals the rules do not hold orders to
+/// would make clients price at a scale that this index lists beside any other.
 pub fn declaration_decimals(conn: &Connection, covenant_id: &Hash32) -> DbResult<Option<Option<u32>>> {
-    let Some(json) = proof_json(conn, covenant_id)? else { return Ok(None) };
+    let Some(json) = metadata_proof(conn, covenant_id)? else { return Ok(None) };
     let decimals = serde_json::from_str::<LaunchProof>(&json)
         .ok()
         .and_then(|p| kcc23::TokenDeclaration::from_payload(&p.preparation.payload).ok())
