@@ -269,7 +269,7 @@ pub fn p2pk_spk_string(pubkey: &[u8; 32]) -> String {
 }
 
 #[cfg(unix)]
-fn check_permissions(path: &Path) -> Result<(), KeyError> {
+pub(crate) fn check_permissions(path: &Path) -> Result<(), KeyError> {
     use std::os::unix::fs::PermissionsExt;
     let m = std::fs::metadata(path).map_err(|e| KeyError::File(path.to_path_buf(), e.to_string()))?;
     let mode = m.permissions().mode() & 0o777;
@@ -999,7 +999,7 @@ fn sddl_granted(sddl: &str, me: Option<&str>, wanted: u32, here_only: bool) -> V
 ///
 /// The owner and the directory are not checked here (Unix checks both): the ACL decides who reads.
 #[cfg(not(unix))]
-fn check_permissions(path: &Path) -> Result<(), KeyError> {
+pub(crate) fn check_permissions(path: &Path) -> Result<(), KeyError> {
     std::fs::metadata(path).map_err(|e| KeyError::File(path.to_path_buf(), e.to_string()))?;
     let strict = acl_strict();
     let problem = match (windows_acl_sddl(path), current_sid()) {
