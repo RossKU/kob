@@ -1,6 +1,8 @@
 //! Explicit archive handoff only. Neither the follower nor the executor fetches an archive.
 //! The operator trusts a publisher for the historical prefix. Mirrors only supply bytes.
 
+pub(super) mod verify;
+
 use crate::config::IndexerConfig;
 use crate::hex::Hash32;
 use crate::indexer::{
@@ -29,6 +31,9 @@ const MAX_LIFETIME: u64 = 86400;
 
 #[derive(Args)]
 pub struct Publish {
+    /// Rebuild a temporary index from the log and compare indexed facts before signing.
+    #[arg(long)]
+    verify_replay: bool,
     /// New output directory. Publish only this directory.
     #[arg(long)]
     out: PathBuf,
@@ -336,7 +341,7 @@ fn entry(path: &Path, name: String) -> Result<Entry> {
     Ok(Entry { name, bytes, blake3: Hash32(*h.finalize().as_bytes()) })
 }
 
-pub(super) fn publish(cfg: &IndexerConfig, args: &Publish) -> Result<()> {
+pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash32>) -> Result<()> {
     ensure!(
         cfg.records.enabled && !cfg.lean && !cfg.archive_pruning && cfg.db_path().is_file(),
         "need a stopped full index with records"
@@ -362,6 +367,10 @@ pub(super) fn publish(cfg: &IndexerConfig, args: &Publish) -> Result<()> {
         add_metadata(root, &cfg.network, dir)?;
     }
     let checkpoint = inspect(root, &cfg.network)?;
+    ensure!(checked.is_none_or(|hash| hash == checkpoint.cursor), "cursor changed after settlement check");
+    if args.verify_replay {
+        verify::replay(cfg, root)?;
+    }
     let files = paths.iter().map(|p| entry(p, p.file_name().unwrap().to_string_lossy().into_owned())).collect::<Result<Vec<_>>>()?;
     validate_files(&files, u64::MAX)?;
     let issued = now()?;
@@ -496,16 +505,15 @@ fn fetch_files(root: &Path, m: &Manifest, peers: &[String]) -> Result<()> {
     Ok(())
 }
 
-async fn check_node(node: &impl ChainSource, m: &Manifest) -> Result<()> {
+async fn check_cursor(node: &impl ChainSource, network: &str, cursor: Hash32, cursor_daa: u64) -> Result<u64> {
     let info = node.server_info().await?;
-    ensure!(info.is_synced && info.network_id == m.network, "node unsynced or on another network");
-    let cp = &m.checkpoint;
+    ensure!(info.is_synced && info.network_id == network, "node unsynced or on another network");
     let floor = node.dag_info().await?.pruning_point_hash;
     let daa = node.block_daa_score(floor).await?.context("missing pruning point")?;
-    ensure!(cp.daa > daa, "no overlap with retained history, obtain a newer archive");
-    ensure!(node.block_daa_score(cp.cursor).await? == Some(cp.daa), "node cannot confirm cursor");
-    ensure!(node.chain_hashes(cp.cursor).await?.removed_chain_block_hashes.is_empty(), "cursor left the selected chain");
-    Ok(())
+    ensure!(cursor_daa > daa, "no overlap with retained history, obtain a newer archive");
+    ensure!(node.block_daa_score(cursor).await? == Some(cursor_daa), "node cannot confirm cursor");
+    ensure!(node.chain_hashes(cursor).await?.removed_chain_block_hashes.is_empty(), "cursor left the selected chain");
+    Ok(info.virtual_daa_score)
 }
 
 pub(super) async fn bootstrap(cfg: &IndexerConfig, args: &BootstrapOpts, node: &impl ChainSource) -> Result<()> {
@@ -517,11 +525,11 @@ pub(super) async fn bootstrap(cfg: &IndexerConfig, args: &BootstrapOpts, node: &
     let dir = stage(&cfg.data_dir)?;
     let signed = choose(cfg, args)?;
     let m = &signed.manifest;
-    check_node(node, m).await?;
+    check_cursor(node, &m.network, m.checkpoint.cursor, m.checkpoint.daa).await?;
     fetch_files(dir.path(), m, &args.peer)?;
     ensure!(inspect(dir.path(), &cfg.network)? == m.checkpoint, "checkpoint mismatch");
     // The pruning point can move during a multi-gigabyte transfer.
-    check_node(node, m).await?;
+    check_cursor(node, &m.network, m.checkpoint.cursor, m.checkpoint.daa).await?;
     check_time(m, now()?)?;
     fs::write(dir.path().join("bootstrap.json"), serde_json::to_vec_pretty(&signed)?)?;
     install(dir, &cfg.data_dir)?;
