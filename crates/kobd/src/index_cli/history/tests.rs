@@ -46,6 +46,7 @@ async fn fixture() -> Fixture {
     let live = Indexer::open(config.clone()).unwrap();
     sync(&live, &node).await;
     let publish_args = Publish {
+        verify_replay: true,
         out: dir.path().join("public"),
         metadata_dir: None,
         signing_key: dir.path().join("key"),
@@ -62,9 +63,9 @@ async fn fixture() -> Fixture {
         file.mode(0o600);
     }
     file.open(&publish_args.signing_key).unwrap().write_all(&fake).unwrap();
-    assert!(publish(&config, &publish_args).is_err());
+    assert!(publish(&config, &publish_args, None).is_err());
     drop(live);
-    publish(&config, &publish_args).unwrap();
+    publish(&config, &publish_args, None).unwrap();
     let key = Keypair::from_seckey_slice(SECP256K1, &fake).unwrap().x_only_public_key().0;
     let join = BootstrapOpts {
         peer: vec![publish_args.out.to_str().unwrap().to_owned()],
@@ -120,7 +121,7 @@ async fn metadata_survives_restore_without_registering_or_listing_a_token() {
     fs::write(f.dir.path().join("inventory.json"), inventory.to_string()).unwrap();
     f.publish.metadata_dir = Some(f.dir.path().into());
     f.publish.out = f.dir.path().join("supplemented");
-    publish(&src, &f.publish).unwrap();
+    publish(&src, &f.publish, None).unwrap();
     assert!(kcc23::metadata_proof(&db::open_reader(&src.db_path(), &src.network).unwrap(), &id).unwrap().is_none());
     f.join.peer = vec![f.publish.out.display().to_string()];
     let counts = choose(&f.config, &f.join).unwrap().manifest.checkpoint.tokens;
@@ -159,7 +160,7 @@ async fn invalid_metadata_never_publishes() {
     let reject = |network: &str, rows: Vec<serde_json::Value>, why: &str| {
         let doc = serde_json::json!({"network":network,"proofs":rows});
         fs::write(f.dir.path().join("inventory.json"), doc.to_string()).unwrap();
-        assert!(publish(&f.config, &f.publish).unwrap_err().to_string().contains(why));
+        assert!(publish(&f.config, &f.publish, None).unwrap_err().to_string().contains(why));
         assert!(!f.publish.out.exists());
     };
     reject("mainnet", vec![row.clone()], "network");
@@ -322,4 +323,31 @@ async fn refuses_a_torn_log_moderation_and_invalid_proofs() {
     let log = recordlog::segment_paths(&root.join("records")).unwrap().pop().unwrap();
     fs::OpenOptions::new().append(true).open(log).unwrap().write_all(&[0, 1]).unwrap();
     assert!(inspect(root, network).is_err());
+}
+
+#[tokio::test]
+async fn settlement_requires_depth_and_selected_chain_membership() {
+    let f = fixture().await;
+    let mut src = IndexerConfig { data_dir: f.dir.path().join("source"), ..f.config.clone() };
+    src.settle_depth_daa = 2;
+    assert!(verify::settled(&src, f.node.as_ref()).await.is_err());
+    f.node.push_empty(2);
+    let hash = verify::settled(&src, f.node.as_ref()).await.unwrap();
+    assert_ne!(hash, f.node.tip());
+    f.node.reorg(3, vec![vec![], vec![], vec![], vec![]]);
+    assert!(verify::settled(&src, f.node.as_ref()).await.is_err());
+}
+
+#[tokio::test]
+async fn matching_cursor_and_frame_count_do_not_hide_bad_holdings() {
+    let mut f = fixture().await;
+    let src = IndexerConfig { data_dir: f.dir.path().join("source"), ..f.config.clone() };
+    f.publish.out = f.dir.path().join("rechecked");
+    assert!(publish(&src, &f.publish, Some(Hash32::ZERO)).unwrap_err().to_string().contains("cursor changed"));
+    let c = db::open_writer(&src.db_path(), &src.network).unwrap();
+    assert!(c.execute("UPDATE token_holdings SET amount=amount+1", []).unwrap() > 0);
+    drop(c);
+    let e = publish(&src, &f.publish, None).unwrap_err().to_string();
+    assert!(e.contains("token_holdings"), "{e}");
+    assert!(!f.publish.out.exists());
 }
