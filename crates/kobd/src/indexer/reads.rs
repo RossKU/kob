@@ -3844,6 +3844,12 @@ pub struct Counters {
     pub fills_total: i64,
     pub last_block_seq: i64,
     pub last_block_daa: i64,
+    /// Block time of the oldest order event the store read from the chain, in unix ms. `None` when
+    /// it has read none.
+    ///
+    /// It says how far back the history goes. `book_complete` does not: it says that the store read
+    /// everything its node retained when it started, and a pruned node retains only recent blocks.
+    pub first_event_ms: Option<i64>,
     /// The previous transactions the store keeps (`super::prev_txs`).
     pub prev_txs: i64,
     /// The bytes of their encoding.
@@ -3895,6 +3901,12 @@ pub fn history_from(conn: &Connection) -> DbResult<Option<i64>> {
     Ok(closed.max(oldest))
 }
 
+/// The time of the oldest order event read from the chain, in unix ms (one index read,
+/// `order_events_ts`). An imported order's event has no time (0) and says nothing about the history.
+fn first_event_ms(conn: &Connection) -> DbResult<Option<i64>> {
+    Ok(conn.prepare_cached("SELECT MIN(ts) FROM order_events WHERE ts > 0")?.query_row([], |r| r.get(0))?)
+}
+
 /// The `/v1/health` counters.
 ///
 /// They come from the counters the write path keeps (a few rows). A database not yet opened by a
@@ -3918,6 +3930,7 @@ pub fn counters(conn: &Connection) -> DbResult<Counters> {
             fills_total: get("fills"),
             last_block_seq,
             last_block_daa,
+            first_event_ms: first_event_ms(conn)?,
             prev_txs: get("prev_txs"),
             prev_tx_bytes: get("prev_tx_bytes"),
             prev_txs_refused_total: super::prev_txs::refused_total(),
@@ -3943,6 +3956,7 @@ pub fn counted(conn: &Connection, last_block_seq: i64, last_block_daa: i64) -> D
         fills_total: count(conn, "SELECT COUNT(*) FROM order_events WHERE kind = 'fill'")?,
         last_block_seq,
         last_block_daa,
+        first_event_ms: first_event_ms(conn)?,
         // A store no writer of this build has opened has no table yet.
         prev_txs: if prev { count(conn, "SELECT COUNT(*) FROM prev_txs")? } else { 0 },
         prev_tx_bytes: if prev { count(conn, "SELECT COALESCE(SUM(length(tx)), 0) FROM prev_txs")? } else { 0 },

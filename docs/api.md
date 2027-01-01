@@ -253,7 +253,8 @@ curl -s "$API/v1/health"
 | `ok` | Following or catching up, with progress in the last 10 minutes and no lag alarm |
 | `caught_up` | `state` is `following` and the node's position is known |
 | `lag_seconds` | How far the store is behind the node (`null` while unknown) |
-| `book_complete` | `false` while history is still being indexed, or for a store that began after the oldest history |
+| `book_complete` | `false` while history is still being indexed, or for a store that began after the oldest history its node had |
+| `counters.first_event_ms` | How far back the store's history goes: the time of its oldest order event. Two indexers can both report a complete book and differ here |
 | `min_order_value_sompi` | The smallest order this server lists; smaller orders are indexed but never in a book |
 | `version`, `commit`, `payload_version`, `template_generation` | The build that answers and the order templates it serves; compare with the release you integrate with |
 | `newer_release_seen` | `{version, first_seen_daa}` once placements of at least 2 makers announce a KOB release newer than this build (`null` otherwise): informational, the operator should update (`docs/ops/release.md`, 7a) |

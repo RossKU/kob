@@ -947,7 +947,10 @@ follows the chain within a second of the start (`kobd --indexer` has no `fast_st
 past unread chain by a gap or a rebase) is not complete for good: `/v1/health` reports `book_complete: false` and
 `history_from_daa` (where its history begins, in DAA; 0 until the start block's score is known), the status line says "history from
 about N ago (older orders are not in this store)", and `kob_indexer_book_complete` is 0; a store rebuilt by `kobd db replay` from
-the record log does not carry the marker (the log holds what the store read). **Catching up**: while the state is
+the record log does not carry the marker (the log holds what the store read). A store that starts at the pruning point reports
+`book_complete: true`, yet nothing the node had already pruned is in it: not the older trades, not an order placed earlier and
+still open (until it is imported, 7.5), and not the KCC-23 declaration of a token launched earlier. `counters.first_event_ms` of
+`/v1/health` says how far back the history goes. **Catching up**: while the state is
 `catching_up`, `/v1/health` carries `catch_up` (`rate_daa_per_sec`, the DAA of chain indexed per second of wall time over the
 last minute, the chain itself moves at 10; `eta_seconds`, absent while the lag does not shrink) and the status line adds
 "indexing 15x chain speed, caught up in about 2 h 24 min" (or "catch-up time: estimating" for the first seconds). Measured on
@@ -2052,7 +2055,9 @@ instance.
   that cannot be recovered from the node after pruning.**
 * Database: `sqlite3 /var/lib/kob-index/index.sqlite3 "VACUUM INTO '/backup/index-$(date +%F).sqlite3'"`
   is consistent while the indexer runs (WAL). It is a convenience (it saves a replay); it is
-  rebuildable from the log.
+  rebuildable from the log, except for the token preparations still waiting for their genesis: those are in the database
+  only (`docs/spec/token-metadata.md`, section 4). A store rebuilt or brought forward from the log lacks the ones of the frames it
+  replayed, and a token whose genesis comes after that shows no declaration there. So back the database up often.
 * The node database is rebuildable and needs no backup.
 
 **Restoring.** Never restore the record log from a backup over a newer live log (the newer frames are the history the

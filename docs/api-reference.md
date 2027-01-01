@@ -259,7 +259,8 @@ curl -s $API/v1/health
   "settle_depth_daa": 100,
   "min_order_value_sompi": "100000000",
   "counters": { "orders_total": 295, "orders_listed": 240, "orders_by_status": { "open": 12, "filled": 200, "cancelled": 83 },
-                "rejects_total": 7, "fills_total": 270, "last_block_seq": 812345, "last_block_daa": 123456789 },
+                "rejects_total": 7, "fills_total": 270, "last_block_seq": 812345, "last_block_daa": 123456789,
+                "first_event_ms": 1764547200000 },
   "version": "0.1.0",
   "commit": null,
   "payload_version": 4
@@ -341,13 +342,13 @@ Every key the handler returns:
 | `data_dir_free_bytes`, `db_bytes` | Free bytes on the data directory's file system and the size of the database (file and write-ahead log), measured about once a minute; **omitted** until measured or when the platform cannot tell. |
 | `history_from` | number or null | A lean store's trade history is complete from this time (unix ms): the last event of the oldest closed order the store still holds that its pruning could delete (one without a live exit), else its oldest event; `null` for a full store (and an empty one). The pruning deletes closed orders oldest last activity first, with their fills, so trades, candles, 24 h figures and totals are whole from it on; before it, closed orders may be gone (live orders keep their own older events). A client labels older history as partial. |
 | `roles` | What the process does, from `executor` (the matcher and the keepers of `kobd --executor` work on this store) and `indexer` (the store keeps the history and this API serves it): `["indexer"]` for `kobd --indexer`, `["executor"]` for `kobd --executor` (a lean store, `lean: true`), `["executor", "indexer"]` for `kobd --executor --indexer` (a full store). The metrics carry `kob_role{role="executor"|"indexer"}`. |
-| `counters` | Object or `null` (`null` when the counter read failed; health never turns into an error for it): `orders_total`, `orders_listed`, `orders_by_status` (object status to count, statuses with 0 omitted), `rejects_total` (KOB1 payloads that produced no order), `fills_total`, `last_block_seq`, `last_block_daa`, `prev_txs` and `prev_tx_bytes` (the transactions kept for `GET /v1/txs`, 3.25, and the bytes of their stored form; 0 on a lean store), `prev_txs_refused_total` (transactions not kept since the start because their fields did not hash to their id; 0 on an honest node). |
+| `counters` | Object or `null` (`null` when the counter read failed; health never turns into an error for it): `orders_total`, `orders_listed`, `orders_by_status` (object status to count, statuses with 0 omitted), `rejects_total` (KOB1 payloads that produced no order), `fills_total`, `last_block_seq`, `last_block_daa`, `first_event_ms` (the block time of the oldest order event the store read from the chain, unix ms, `null` when it has read none: how far back its history goes), `prev_txs` and `prev_tx_bytes` (the transactions kept for `GET /v1/txs`, 3.25, and the bytes of their stored form; 0 on a lean store), `prev_txs_refused_total` (transactions not kept since the start because their fields did not hash to their id; 0 on an honest node). |
 
 **History and gaps**
 
 | Key | Type | Meaning |
 |---|---|---|
-| `book_complete` | bool | The store holds every order the node's history still shows. `false` during a fast start (the history is being indexed into a second store; see `backfill`) and for good in a store that began after the oldest history (`start = "sink"` or a block hash, or a rebase past unread chain). |
+| `book_complete` | bool | The store holds every order its node's history still showed when the store began. It does not say how far back that is: a store that began at a pruned node's pruning point is `true` and lacks everything older, open orders and token declarations included; compare `counters.first_event_ms`. `false` during a fast start (the history is being indexed into a second store; see `backfill`) and for good in a store that began after the oldest history (`start = "sink"` or a block hash, or a rebase past unread chain). |
 | `history_from_daa` | number, **omitted** | Where this store's history begins when it does not begin at the node's pruning point; `0` when the start block's score was not known yet. Orders created before it are not in this store. Absent for a store that read the node's whole retained history. |
 | `catch_up` | object, **omitted** | While `catching_up`: `{"rate_daa_per_sec": number, "eta_seconds": number or null}`, the pace over the last minute (chain moves at about 10 DAA per second) and the seconds until caught up (`null` while the lag does not shrink). Absent once following, and until two samples a second apart exist. |
 | `backfill` | object, **omitted** | The fast start's full store, absent once the book is complete: `state` (follower state of the full store), `cursor_daa`, `lag_daa` / `lag_seconds` (or `null`), `rate_daa_per_sec` (or `null`), `eta_seconds` (or `null`), `tip_since_unix` (when the fast store started following), `gaps` (omitted when empty). |

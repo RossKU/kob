@@ -2158,9 +2158,10 @@ async fn a_lean_store_says_where_its_history_is_complete_from() {
     seed_order(c, 5, 2, 230_000, 3, "filled", None, Some(0), true, MAKER);
     seed_fill(c, 5, 0xe5, 20_000, 2, W, 230_000);
     let app = router(e.state.clone());
-    // A full store: null.
+    // A full store: null. How far back it goes is the time of its oldest event.
     let (_, v) = get(&app, "/v1/health").await;
     assert!(v.get("history_from").is_some_and(Value::is_null), "{v}");
+    assert_eq!(v["counters"]["first_event_ms"], 1_000);
     let (_, v) = get(&app, "/v1/stats").await;
     assert!(v.get("history_from").is_some_and(Value::is_null), "{v}");
     // The same store, lean.
@@ -2181,8 +2182,12 @@ async fn a_lean_store_says_where_its_history_is_complete_from() {
     // With no closed order at all it is the oldest event. An empty store has none.
     c.execute("DELETE FROM order_state WHERE status = 'filled'", []).unwrap();
     assert_eq!(crate::indexer::reads::history_from(c).unwrap(), Some(1_000));
+    // An imported order's event has no time. It does not move the start of the history.
+    c.execute("UPDATE order_events SET ts = 0 WHERE ts = 1000", []).unwrap();
+    assert_eq!(crate::indexer::reads::counters(c).unwrap().first_event_ms, Some(2_000));
     c.execute("DELETE FROM order_events", []).unwrap();
     assert_eq!(crate::indexer::reads::history_from(c).unwrap(), None);
+    assert_eq!(crate::indexer::reads::counters(c).unwrap().first_event_ms, None);
 }
 
 /// `/v1/health` reports the minimum order value the executor lists, whatever its configuration
