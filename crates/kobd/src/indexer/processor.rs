@@ -4,9 +4,8 @@
 //! protocol v3 order kind in both token families. Quantities are in token base units, and prices
 //! are per whole token.
 //!
-//! A placement under a template this build does not pin never becomes an order. Either its payload
-//! does not decode, or its output is not the P2SH of a pinned template, and the placement is a
-//! reject.
+//! Live placements require a pinned template. Log replay can also reconstruct the preceding
+//! plain bid under its original hash, which keeps it out of the active book.
 //!
 //! Arms, trailing ratchets and triggered fills read their trigger evidence from a plain resting
 //! `KobAsk` or `KobBid` filled in the same transaction. A pair conditional reads two such fills,
@@ -28,7 +27,7 @@
 //! These rules keep the processor safe against it:
 //! - Malformed or lying transactions never abort a batch, because a stalled follower would be a
 //!   DoS. They are recorded in `rejects` or ignored, and only database errors propagate.
-//! - An order exists only if `kob_protocol::payload::recover_orders` accepts its placement record.
+//! - A live order exists only if `kob_protocol::payload::recover_orders` accepts its placement record.
 //!   The P2SH rebuilt from the pinned template and the state must equal the output. The output
 //!   must be a fresh covenant whose id is the consensus genesis id of a group that is this output
 //!   alone. On the ask side the custody output must be exactly `amountLeft` base units owned by
@@ -84,6 +83,12 @@ pub struct Delta {
     ///
     /// See `super::release`.
     pub release_noticed: bool,
+}
+
+// Live extraction can run without precomputation. Only a record log carries historical placements.
+enum Source<'a> {
+    Live(Option<&'a super::record::PreTx>),
+    Replay(&'a TxRecord),
 }
 
 /// The rules and token allowlist that decide what the indexer stores and lists.
@@ -810,7 +815,7 @@ impl Processor {
         for (pos, tx) in txs.iter().enumerate() {
             let p = pre.and_then(|m| m.get(&tx.verbose_data.transaction_id));
             if let Some(mut rec) = ex.extract_with(tx, pos as u32, p)? {
-                self.apply_tx(conn, &ctx, &rec, p, delta)?;
+                self.apply_tx(conn, &ctx, &rec, Source::Live(p), delta)?;
                 if keep_prev_txs && super::prev_txs::creates_tracked(conn, &rec.txid)? {
                     match super::prev_txs::fields_of(tx) {
                         Ok(Some(full)) => {
@@ -855,7 +860,8 @@ impl Processor {
     ) -> DbResult<()> {
         let ctx = BlockCtx::new(conn, header)?;
         for rec in recs {
-            self.apply_tx(conn, &ctx, rec, None, delta)?;
+            let tx = super::historical_bid::for_replay(conn, rec)?;
+            self.apply_tx(conn, &ctx, &tx, Source::Replay(rec), delta)?;
             if let Some(full) = rec.prev_tx.as_ref().filter(|_| keep_prev_txs) {
                 if super::prev_txs::creates_tracked(conn, &rec.txid)? {
                     // As on the live path, one whose id does not recompute is not kept and the
@@ -873,14 +879,7 @@ impl Processor {
         Ok(())
     }
 
-    fn apply_tx(
-        &self,
-        conn: &Connection,
-        ctx: &BlockCtx<'_>,
-        rec: &TxRecord,
-        pre: Option<&super::record::PreTx>,
-        delta: &mut Delta,
-    ) -> DbResult<()> {
+    fn apply_tx(&self, conn: &Connection, ctx: &BlockCtx<'_>, rec: &TxRecord, source: Source<'_>, delta: &mut Delta) -> DbResult<()> {
         let txid = rec.txid;
         let seq = ctx.seq;
         let daa = ctx.header.daa_score;
@@ -1004,6 +1003,12 @@ impl Processor {
                             },
                         },
                     },
+                    Act::Fill(n)
+                        if matches!(source, Source::Replay(original)
+                        if super::historical_bid::is_fill(&original.inputs[spent[si].input_idx])) =>
+                    {
+                        super::historical_bid::continuation(spent[si].before.as_ref(), n, &out.spk)
+                    }
                     _ => self.derive_after(&spent[si], out.spk.as_slice(), &evidence_prices, rec),
                 };
                 let state = after.as_ref().map(|a| a.encode());
@@ -1071,7 +1076,7 @@ impl Processor {
 
         // 4. placement records
         if !rec.payload.is_empty() {
-            self.genesis_orders(conn, ctx, rec, pre, delta, &mut created)?;
+            self.genesis_orders(conn, ctx, rec, source, delta, &mut created)?;
         }
 
         // 5. Token outputs owned by orders: the exact custody of the order, or a stray.
@@ -1404,7 +1409,7 @@ impl Processor {
         conn: &Connection,
         ctx: &BlockCtx<'_>,
         rec: &TxRecord,
-        pre: Option<&super::record::PreTx>,
+        source: Source<'_>,
         delta: &mut Delta,
         created: &mut HashSet<Hash32>,
     ) -> DbResult<()> {
@@ -1440,15 +1445,20 @@ impl Processor {
                     continue;
                 }
             };
-            let checked = match pre.and_then(|p| p.placements.get(&single)) {
-                Some(r) => r.clone(),
-                None => payload::recover_orders(&tx_json(rec, single)).map_err(|e| e.to_string()),
+            let cached = match source {
+                Source::Live(Some(p)) => p.placements.get(&single),
+                _ => None,
             };
-            let recovered = match checked {
-                Ok(v) => v,
+            let checked = cached.cloned().unwrap_or_else(|| payload::recover_orders(&tx_json(rec, single)).map_err(|e| e.to_string()));
+            let (recovered, historical) = match checked {
+                Ok(v) => (v, None),
                 Err(e) => {
-                    self.record_reject(conn, seq, &rec.txid, &format!("placement:{e}"), delta)?;
-                    continue;
+                    let old = matches!(source, Source::Replay(_)).then(|| super::historical_bid::recover(rec, r)).flatten();
+                    let Some(bid) = old else {
+                        self.record_reject(conn, seq, &rec.txid, &format!("placement:{e}"), delta)?;
+                        continue;
+                    };
+                    (vec![bid], Some(super::historical_bid::template().hash))
                 }
             };
             for ro in recovered {
@@ -1484,9 +1494,10 @@ impl Processor {
                 let prefund = parts.get(1).map(|(c, t, _)| new_custody(c, *t));
                 let ext = ro.custody.as_ref().map(|c| c.state.extension());
                 let maker = Hash32(ro.order.maker());
-                let outcome = self.create_order(
+                let outcome = self.insert_order(
                     conn,
                     delta,
+                    historical,
                     NewOrder {
                         state: ro.order,
                         covenant_id: cov,
@@ -1548,6 +1559,16 @@ impl Processor {
     ///
     /// Chain processing, if-done exits and recovery imports share it.
     pub fn create_order(&self, conn: &Connection, delta: &mut Delta, n: NewOrder) -> DbResult<CreateOutcome> {
+        self.insert_order(conn, delta, None, n)
+    }
+
+    fn insert_order(
+        &self,
+        conn: &Connection,
+        delta: &mut Delta,
+        historical: Option<[u8; 32]>,
+        n: NewOrder,
+    ) -> DbResult<CreateOutcome> {
         let id = n.state.template_id();
         if !model::is_order(id) {
             return Ok(CreateOutcome::Rejected("not_an_order_template".into()));
@@ -1588,7 +1609,8 @@ impl Processor {
         // The maker, token, program, extension, template and quote token are rows of `ids`. The few
         // that the orders name come first, because the migration assigns them the first ids. A new
         // one is added here.
-        for h in [&template(id).hash[..], &n.state.maker()[..], &token.0[..]] {
+        let hash = historical.unwrap_or_else(|| template(id).hash);
+        for h in [&hash[..], &n.state.maker()[..], &token.0[..]] {
             intern(conn, h)?;
         }
         for h in [tpl_hash.map(|t| t.0.to_vec()), ext.map(|e| e.to_vec()), quote.map(|q| q.0.to_vec())].into_iter().flatten() {
@@ -1601,7 +1623,7 @@ impl Processor {
         .execute(params![
             &n.covenant_id.0[..],
             id.name(),
-            &template(id).hash[..],
+            &hash[..],
             n.state.family().code() as i64,
             side as i64,
             &n.state.maker()[..],

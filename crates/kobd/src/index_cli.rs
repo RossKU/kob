@@ -7,6 +7,7 @@
 //! - The token-logo reports, `kobd logo-reports <command>`.
 
 mod declarations;
+mod history;
 
 use crate::config::NodeConfig;
 use crate::config::{IndexerConfig, StartMode};
@@ -224,6 +225,15 @@ pub enum DbSub {
         /// A locally observed covenant ID. Repeat for more tokens.
         #[arg(long, required = true, value_parser = crate::hex::Hash32::parse)]
         token: Vec<crate::hex::Hash32>,
+    },
+    /// Make a signed snapshot from a stopped indexer copy, for distribution to peers.
+    PublishHistory(history::Publish),
+    /// Verify a signed peer snapshot in a new directory and check the node can continue it.
+    Bootstrap {
+        #[command(flatten)]
+        node: NodeOpts,
+        #[command(flatten)]
+        archive: history::BootstrapOpts,
     },
     /// Rebuild a NEW database from the record log (the log is not modified), then follow the node
     /// from its cursor.
@@ -641,7 +651,7 @@ pub async fn follow_and_serve(opts: IndexOpts) -> Result<()> {
 /// Runs a tool of `kobd db`.
 pub async fn run_db(a: DbArgs) -> Result<()> {
     let node = match &a.sub {
-        DbSub::ImportOrders { node, .. } | DbSub::Rebase { node, .. } => Some(node),
+        DbSub::Bootstrap { node, .. } | DbSub::ImportOrders { node, .. } | DbSub::Rebase { node, .. } => Some(node),
         _ => None,
     };
     let opts = IndexOpts::of_store(&a.store, node);
@@ -653,6 +663,13 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
         DbSub::Info { .. } => unreachable!("answered above"),
         DbSub::FetchDeclarations { peer, token } => declarations::run(&cfg, &peer, token)?,
 
+        DbSub::PublishHistory(args) => history::publish(&cfg, &args)?,
+        DbSub::Bootstrap { archive, .. } => {
+            if a.store.data_dir.is_none() {
+                return Err(anyhow!("bootstrap requires an explicit new --data-dir"));
+            }
+            history::bootstrap(&cfg, &archive, node_client(&cfg).as_ref()).await?;
+        }
         DbSub::Replay { onto_database: true } => {
             let f = indexer::replay_onto_database(&cfg)?;
             let r = &f.replay;

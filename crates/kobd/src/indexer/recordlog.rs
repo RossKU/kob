@@ -23,8 +23,8 @@
 //! - Format 2 is self-describing. It starts with `0x00 0x02` and the write time, and it carries a
 //!   template table per frame: the record-log code of every order template and token program the
 //!   frame refers to, with its template hash. States are length-prefixed. A frame therefore
-//!   decodes whatever the templates are when it is read. A reveal of a template this build does
-//!   not pin is dropped and counted, never misread.
+//!   decodes whatever the templates are when it is read. Unrecognized reveals are dropped and
+//!   counted. The previous plain bid fill has an explicit replay decoder in `historical_bid`.
 //! - Format 3 ([`FORMAT_KCC23`]) is format 2 with KCC-23 declaration sections in its records. It is
 //!   written only for the frames that hold one.
 //! - Format 4 ([`FORMAT_PAYER`]) is format 3 with payer sections (who funded a transaction that
@@ -2221,6 +2221,84 @@ mod tests {
 
     fn reveal_of(b: &LogBatch) -> Option<&Reveal> {
         b.blocks[0].txs[0].inputs[0].reveal.as_ref()
+    }
+
+    #[test]
+    fn historical_bid_replay_keeps_the_original_template_and_refund_slot() {
+        use crate::indexer::{book, db, historical_bid, ingest::Ingest, reads};
+        use crate::testkit::{bid, processor, MAKER_A, TOKEN_COV, WHOLE};
+        use kob_protocol::{payload, state::AnyState};
+        let old = historical_bid::template();
+        let bid = bid(MAKER_A, 245_000_000);
+        let value = bid.escrow(10 * WHOLE, 3).unwrap() as u64;
+        let state = AnyState::KobBid(bid);
+        let spk = old.spk(&state.encode()).unwrap();
+        let mut place = cross_tx(1, 0, [0; 4], vec![]);
+        place.inputs.remove(0);
+        let input = &place.inputs[0];
+        let script = kob_protocol::tx::spk_to_string(&spk);
+        let cov = Hash32(payload::genesis_covenant_id(input.txid.0, input.index, &[(0, value, script)]).unwrap());
+        place.payload = payload::encode(&[payload::Record::order(0, &state, None, None)]).unwrap();
+        place.outputs[0] = RecOut { value, spk: crate::script::spk_bytes(&spk), cov: Some((0, cov)) };
+        let live = crate::indexer::processor::tx_json(&place, place.payload.clone());
+        assert!(payload::recover_orders(&live).is_err());
+        let mut ing = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+        ing.replay(vec![(0, batch_of(0, vec![place.clone()]))]).unwrap();
+        let ctx = reads::ReadCtx { node_daa: Some(101), settle_depth_daa: 0, now_unix: None };
+        let order = |db: &Ingest| reads::order(db.conn(), &ctx, &cov).unwrap().unwrap();
+        assert_eq!(order(&ing).cancel_only, Some(true));
+        assert_eq!(order(&ing).template_hash, old.hash_hex());
+        assert!(order(&ing).current.is_some());
+        assert!(book::listed_orders(ing.conn()).unwrap().is_empty());
+        assert!(book::unlisted_orders(ing.conn()).unwrap().is_empty());
+        let view = reads::book(ing.conn(), &ctx, &Hash32(TOKEN_COV), 10, false).unwrap();
+        assert!(matches!(view.bids, reads::BookSide::Orders(v) if v.is_empty()));
+
+        // A v2 frame originally written with the four-argument fill and the old hash.
+        let mut fill = cross_tx(2, 0, [0; 4], vec![]);
+        fill.inputs[0] = RecIn {
+            txid: place.txid,
+            index: 0,
+            cov: Some(cov),
+            daa: 100,
+            reveal: Some(Reveal {
+                template: TemplateId::KobBid,
+                state: state.encode(),
+                tag: historical_bid::FILL,
+                args: vec![(10 * WHOLE).to_le_bytes().to_vec(), vec![1], vec![], vec![]],
+            }),
+        };
+        fill.outputs.resize(3, fill.outputs[0].clone());
+        assert_eq!(historical_bid::continuation(Some(&state), WHOLE, &place.outputs[0].spk), Some(state.clone()));
+        assert!(historical_bid::continuation(Some(&state), WHOLE, &crate::script::spk_bytes(&state.spk())).is_none());
+        let mut malformed = fill.clone();
+        malformed.inputs[0].reveal.as_mut().unwrap().args.pop();
+        let mut invalid = batch_of(1, vec![malformed]).encode(0);
+        // Zero timestamp, one template table entry. Its 32-byte hash begins at byte five.
+        invalid[5..37].copy_from_slice(&old.hash);
+        assert_eq!(LogBatch::decode(&invalid).unwrap().stats.unknown_reveals, 1);
+        let mut body = batch_of(1, vec![fill]).encode(0);
+        assert_eq!(&body[5..37], &template(TemplateId::KobBid).hash);
+        assert_eq!(LogBatch::decode(&body).unwrap().stats.unknown_reveals, 1);
+        body[5..37].copy_from_slice(&old.hash);
+        let decoded = LogBatch::decode(&body).unwrap();
+        assert_eq!(decoded.stats.dropped(), 0);
+        let tx = &decoded.batch.blocks[0].txs[0];
+        let projected = historical_bid::for_replay(ing.conn(), tx).unwrap();
+        assert_eq!(projected.inputs[0].reveal.as_ref().unwrap().int(4), Some(2));
+        assert_eq!(tx.inputs[0].reveal.as_ref().unwrap().args.len(), 4);
+        let mut wrong = tx.clone();
+        wrong.inputs[0].index += 1;
+        assert!(historical_bid::check(ing.conn(), &wrong).is_err());
+        ing.replay(vec![(1, decoded.batch)]).unwrap();
+        assert_eq!(order(&ing).status, "filled");
+        assert_eq!(order(&ing).cancel_only, Some(true));
+
+        body[5] ^= 1;
+        assert_eq!(LogBatch::decode(&body).unwrap().stats.unknown_reveals, 1);
+        place.outputs[0].value += 1;
+        let record = &payload::decode(&place.payload).unwrap().unwrap().records[0];
+        assert!(historical_bid::recover(&place, record).is_none());
     }
 
     #[test]
