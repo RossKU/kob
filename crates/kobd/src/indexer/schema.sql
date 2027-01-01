@@ -164,6 +164,9 @@ CREATE INDEX IF NOT EXISTS order_events_amends ON order_events (order_id, id) WH
 -- The closing event of an order (one, if any): the status of a closed order reads the latest one (`processor::refresh_order_state`)
 -- without walking the order's other events.
 CREATE INDEX IF NOT EXISTS order_events_closes ON order_events (order_id, id) WHERE closes = 1;
+-- The cancels that continued an order with an unproven state (none for nearly every order): a spend of an output whose state is unknown looks for
+-- one (`processor::left_unproven`) without walking the order's other events.
+CREATE INDEX IF NOT EXISTS order_events_unproven ON order_events (order_id, id) WHERE kind = 'cancel' AND closes = 0;
 
 -- In-place amends (AMEND record): the order row's terms BEFORE the amend of block `block_seq` (restored on revert).
 CREATE TABLE IF NOT EXISTS order_amends (
