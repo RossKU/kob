@@ -4,7 +4,7 @@
 //! terms into the order (price, tip, expiry, listing decision); a reorg restores the old terms
 //! exactly. A continuation of a cancel that is not a verified amend (forged record, no record, a
 //! second output carrying the id) stays unproven and is listed nowhere: neither in the matcher's
-//! book nor in the public book, depth or counts. A plain bid is amended the same way (it owns no
+//! book nor in the public book, depth or counts. No later spend of it proves it again. A plain bid is amended the same way (it owns no
 //! custody: its quantity is its escrow), and its budget rate (and so the amount its escrow funds)
 //! follows the new terms.
 
@@ -341,6 +341,60 @@ async fn a_bid_amend_that_changes_the_scale_is_listed_nowhere() {
     assert!(matcher_book(&c).iter().all(|o| o.id() != cov.0));
     assert!(bid_prices(&c).is_empty());
     assert!(c.hs.query::<String>("SELECT reason FROM rejects", []).starts_with("amend:"));
+}
+
+/// A maker's cancel can put any state behind the order's id: of another token, for example. A record that is valid against
+/// that state and a fill from it must not count as the order's.
+#[tokio::test]
+async fn an_order_left_unproven_is_not_proven_by_its_later_spends() {
+    let c = Ctx::new();
+    let b0 = bid(MAKER_B, P250);
+    let create = c.w.create_tx(AnyState::KobBid(b0.clone()), b0.escrow(5 * WHOLE, 2).unwrap() as u64, MAKER_B, 0);
+    c.push(&[&create]).await;
+    let cov = c.w.cov(&create, 0);
+    let before = c.hs.snapshot();
+    let amend = |at: &SignedTx, from: &BidState, to: &BidState| AmendOrder {
+        order: c.w.order(at, 0, AnyState::KobBid(from.clone())),
+        amended: AnyState::KobBid(to.clone()),
+        value: None,
+        funding: vec![],
+        change: None,
+        lock_time: 0,
+        deadline: None,
+        records: vec![],
+        fee: FeeOptions::default(),
+        custody: None,
+    };
+    let b1 = BidState { price: P240, ..b0.clone() };
+    let b2 = BidState { price: P240 / 2, ..b0.clone() };
+    let unproven = |kinds: &[&str]| {
+        let v = view(&c, &cov);
+        assert!(!v.state_known, "{kinds:?}");
+        assert_eq!((v.status.as_str(), v.filled_amount.as_str(), v.price), ("open", "0", Some(P250.to_string())));
+        assert!(matcher_book(&c).iter().all(|o| o.id() != cov.0));
+        assert!(bid_prices(&c).is_empty());
+        assert_eq!(c.hs.event_kinds(&cov), kinds);
+    };
+    let moved = hostile(&c, amend(&create, &b0, &b1), |b| b.tx.payload = vec![]);
+    c.push(&[&moved]).await;
+    unproven(&["create", "cancel"]);
+    let named = c.w.sign(&Action::AmendOrder(amend(&moved, &b1, &b2)));
+    c.push(&[&named]).await;
+    unproven(&["create", "cancel", "cancel"]);
+    let mut b =
+        batch(&c.w, c.daa(), vec![Leg::Bid { order: c.w.order(&named, 0, b2.clone()), amount: 2 * WHOLE, t: None, delivery: None }]);
+    b.taker_tokens = vec![c.w.token(TAKER, 2 * WHOLE)];
+    let fill = c.w.sign(&Action::Batch(b));
+    c.push(&[&fill]).await;
+    unproven(&["create", "cancel", "cancel", "unknown"]);
+    assert_eq!(c.hs.query::<String>("SELECT reason FROM rejects", []), "amend:previous_state_unknown");
+
+    // a reorg of the three blocks gives the order back
+    c.hs.node.reorg(3, vec![vec![], vec![], vec![]]);
+    c.hs.sync().await;
+    assert_eq!(c.hs.tip_state(&cov), Some(AnyState::KobBid(b0)));
+    let rows = |s: &str| s.lines().filter(|l| !l.starts_with("state ")).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(rows(&c.hs.snapshot()), rows(&before));
 }
 
 /// The price rule of the trades (the resting side, the older one, sets the price) reads the age of

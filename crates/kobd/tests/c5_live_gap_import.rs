@@ -99,6 +99,46 @@ async fn an_ask_partially_filled_in_the_gap_can_be_imported_by_its_maker_after_t
 }
 
 #[tokio::test]
+async fn an_import_with_other_terms_than_the_stored_ones_stays_unproven() {
+    // Inside the gap the maker's cancel moved the bid to another state. The store shows the order with the terms it knows, so
+    // it must not take that state for the order's.
+    let c = Ctx::new();
+    let b0 = bid(MAKER_B, P250);
+    let create = c.w.create_tx(AnyState::KobBid(b0.clone()), b0.escrow(5 * WHOLE, 2).unwrap() as u64, MAKER_B, 0);
+    c.push(&[&create]).await;
+    let cov = c.w.cov(&create, 0);
+    let value = create.tx.outputs[0].value;
+    for (state, proven) in [(b0.clone(), true), (BidState { price: P250 / 2, ..b0.clone() }, false)] {
+        let state = AnyState::KobBid(state);
+        c.hs.node.set_utxos(vec![]);
+        let cursor = Cursor { hash: c.hs.node.tip(), daa: c.daa() };
+        let rep = reconcile_open_orders(&c.hs.ingest, c.hs.node.as_ref(), "testnet-10", cursor).await.unwrap();
+        assert_eq!(rep.closed, 1, "{rep:?}");
+        c.hs.node.set_utxos(vec![node_utxo(&spk_bytes(&state.spk()), cov, Hash32([0x70 + u8::from(proven); 32]), 0, value)]);
+        let export = MakerExport {
+            version: 2,
+            network: "testnet-10".into(),
+            orders: vec![ExportedOrder {
+                template_hash: Hash32(template(TemplateId::KobBid).hash),
+                state: HexBytes(state.encode()),
+                extension_commitment: None,
+                prefund_extension_commitment: None,
+                covenant_id: Some(cov),
+                genesis_txid: None,
+                status: None,
+                parent: None,
+            }],
+        };
+        let rep = import_orders(&c.hs.ingest, c.hs.node.as_ref(), "testnet-10", &export).await.unwrap();
+        assert_eq!(rep.imported, 1, "{rep:?}");
+        let v = view(&c, &cov);
+        assert!(v.current.is_some() && v.status == "open");
+        assert_eq!(v.state_known, proven);
+        assert_eq!(c.hs.event_kinds(&cov).last().map(String::as_str), Some(if proven { "update" } else { "cancel" }));
+    }
+}
+
+#[tokio::test]
 async fn an_adopted_ask_keeps_its_custody_and_live_strays_and_takes_the_node_daa() {
     // K-2: a same-script successor is adopted after a gap. Its custody is looked up at the script the state derives, the
     // strays the node still holds stay live, and the stored UTXO DAA is the node's (the refund time counts from it), not the

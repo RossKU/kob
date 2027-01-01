@@ -370,7 +370,8 @@ continuation of a cancel (below), never as another order. Reject the record unle
 
 Any other continuation of a maker's cancel (no record, a record that fails, a second output carrying the id) is
 unproven: its state is unknown, and conforming indexers list it nowhere (not in the matcher's book, the public book,
-depth or counts). A fill racing an amend spends the same order outpoint: consensus accepts one of the two, and a fill
+depth or counts). It stays so whatever spends it later: the script behind the id is then the maker's choice, so a later
+AMEND or SWEEP record or a fill from it proves nothing about the order. A fill racing an amend spends the same order outpoint: consensus accepts one of the two, and a fill
 built on the old state cannot spend the continuation (its redeem script no longer hashes to the order's script).
 
 ### RELEASE record (the update notice)

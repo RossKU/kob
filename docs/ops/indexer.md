@@ -1677,7 +1677,9 @@ restart point yourself. Recovery, in order of preference:
    partial fills inside the gap are not recorded as events: an order that continued under a NEW
    script inside the gap (an ask partially filled, an armed stop, ...) is first closed (status
    `closed`, reason `gap`); importing its current state (7.5) revives it (event `update`, reason
-   `import_revive`: the node-verified output and custody become live again).
+   `import_revive`: the node-verified output and custody become live again). A state with another maker, token, price,
+   minimum fill, tip or expiry than the stored order (an amend inside the gap, whose record the indexer never saw) is unproven: the order is open again but listed nowhere, with a
+   non-closing `cancel` event of that reason. Its maker cancels it and places a new one.
 
 #### 7.5 Maker-side recovery hook (`export-orders` / `import-orders`)
 
@@ -1785,8 +1787,8 @@ format) is kept in the log and skipped; both are counted in the replay's summary
 order whose template this build does not pin cannot be interpreted either: its placement becomes a reject in the rebuilt
 database. So does a token-holding order (an ask, a pair order, a conditional or if-done ask, the pair kinds) on a token program
 the build no longer pins (`placement:payload: unknown token program`); a bid on such a token is kept, but its in-place amends
-become non-closing `cancel` events. The plain `KobBid` retired by `a163fa7` (`3dbfad20`) is the one exception among the
-templates: a replay rebuilds it with its fills, amends, sweeps, claims, cancel and refund, under its retired hash, so it stays
+become non-closing `cancel` events, and the order stays unproven from there (its later fills are `unknown` events). The plain
+`KobBid` retired by `a163fa7` (`3dbfad20`) is the one exception among the templates: a replay rebuilds it with its fills, amends, sweeps, claims, cancel and refund, under its retired hash, so it stays
 cancel-only and out of every book. An import of it is dropped and counted. A log whose store did not track such a bid (one rebuilt by a build
 between that retirement and this exception) has no record of its cancel or refund, so the rebuilt bid stays open. The replay prints how
 many of them are open. To end those that are spent, let the indexer catch up, stop it, and run `kobd db rebase --to <hash>` with the
@@ -1821,7 +1823,8 @@ totals the lean pruning does not take back; schema 12: the KAS of an order's gen
 the proof of a token's program; schema 13: the plain outputs of the recorded transactions, `recorded_outputs`, from which the network fee of
 a record without input values is resolved, 7.6a; schema 14: the transaction ids, programs and roles of the token holdings and the order and
 tokens of a pair fill stored by integer, `txs` and `programs`, below). Two partial indexes came later within schema 13, `order_utxos_live` (the unspent order UTXOs)
-and `order_events_closes` (the closing events), which keep a fill's refresh one seek each however many fills its order had: the first start
+and `order_events_closes` (the closing events), which keep a fill's refresh one seek each however many fills its order had, and one within schema 14,
+`order_events_unproven` (the cancels that left an order unproven): the first start
 of a build that has them builds them (`CREATE INDEX IF NOT EXISTS`), with no migration and no version change. The table `book_quotes` (the top-of-book history, api-reference 3.23) came the same way (`CREATE TABLE IF NOT EXISTS`). A database written before schema 5 (its `orders` table has the old `lot_units` column) is refused untouched by every
 writer and reader: move it aside and replay (above). **A database of schema 5 to 13 is refused untouched as well** (`database ... is of schema N: this build reads
 schema 14 only`): its tables have other columns, so no start-up repair can bring it forward. `kobd db migrate` (7.6a) brings it to schema 14 in one offline run, and
