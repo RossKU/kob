@@ -2423,6 +2423,64 @@ mod tests {
         assert_eq!(historical_bid::open_bids(ing.conn()).unwrap(), 2);
         ing.replay(vec![(4, end)]).unwrap();
         ended(&ing);
+
+        // The maker's amend and sweep are a `cancel` that continues the bid, here under the old script too. Its terms and its
+        // later fills are those of the amended bid.
+        let cheaper = AnyState::KobBid(kob_protocol::state::BidState { price: 240_000_000, ..b.clone() });
+        let to = |i: u8, spent: (Hash32, u32), from: &AnyState, tag: [u8; 4], args: Vec<Vec<u8>>, record: Option<payload::Record>| {
+            let mut tx = fill(i, &[(spent.0, spent.1, a)], 0, 3);
+            tx.inputs[0].reveal = Some(Reveal { template: TemplateId::KobBid, state: from.encode(), tag, args });
+            let spk = crate::script::spk_bytes(&old.spk(&cheaper.encode()).unwrap());
+            tx.outputs[0] = RecOut { value, spk, cov: Some((0, a)) };
+            tx.payload = record.map_or_else(Vec::new, |r| payload::encode(&[r]).unwrap());
+            tx
+        };
+        let cancel = *template(TemplateId::KobBid).contract().entries["cancel"].dispatch_tag.as_bytes();
+        let signed = vec![vec![1; 65]];
+        let amend = to(6, (place_a.txid, 0), &state, cancel, signed.clone(), Some(payload::Record::amend(0, 0, &cheaper, None)));
+        let sweep = to(7, (amend.txid, 0), &cheaper, cancel, signed.clone(), Some(payload::Record::Sweep { output: 0, input: 0 }));
+        let args = vec![WHOLE.to_le_bytes().to_vec(), vec![1], vec![], vec![]];
+        let part = to(8, (sweep.txid, 0), &cheaper, historical_bid::FILL, args, None);
+        // A continuation whose record names another state stays unproven.
+        let unnamed = to(9, (part.txid, 0), &cheaper, cancel, signed.clone(), Some(payload::Record::amend(0, 0, &state, None)));
+        let mut ing = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+        ing.replay(vec![(0, batch_of(0, vec![place_a]))]).unwrap();
+        let kinds = |ing: &Ingest| -> Vec<(String, Option<String>)> {
+            let mut items = reads::order_events(ing.conn(), &ctx, &a, 20, None).unwrap().items;
+            items.sort_by_key(|e| e.daa);
+            items.into_iter().map(|e| (e.kind, e.price)).collect()
+        };
+        for (i, tx) in [(1, amend), (2, sweep), (3, part)] {
+            ing.replay(vec![(i.into(), logged(i, tx))]).unwrap();
+            let v = order(&ing, &a);
+            assert_eq!((v.price.as_deref(), v.state_known, v.cancel_only), (Some("240000000"), true, Some(true)));
+            assert_eq!((v.template_hash, historical_bid::open_bids(ing.conn()).unwrap()), (old.hash_hex(), 1));
+        }
+        assert_eq!(order(&ing, &a).status, "partial");
+        let names: Vec<String> = kinds(&ing).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(names, ["create", "amend", "sweep", "fill"]);
+        assert_eq!(kinds(&ing)[3].1.as_deref(), Some("240000000"));
+        ing.replay(vec![(4, logged(4, unnamed))]).unwrap();
+        assert!(!order(&ing, &a).state_known);
+
+        // A bid of today's template is amended under its own script only. No build fills it under the retired one.
+        for (i, spk, known, price) in
+            [(10, cheaper.spk(), true, "240000000"), (20, old.spk(&cheaper.encode()).unwrap(), false, "245000000")]
+        {
+            let (mut today, _) = place(i);
+            let script = kob_protocol::tx::spk_to_string(&state.spk());
+            let input = &today.inputs[0];
+            let id = Hash32(payload::genesis_covenant_id(input.txid.0, input.index, &[(0, value, script)]).unwrap());
+            today.outputs[0] = RecOut { value, spk: crate::script::spk_bytes(&state.spk()), cov: Some((0, id)) };
+            let mut tx =
+                to(i + 1, (today.txid, 0), &state, cancel, signed.clone(), Some(payload::Record::amend(0, 0, &cheaper, None)));
+            tx.inputs[0].cov = Some(id);
+            tx.outputs[0] = RecOut { value, spk: crate::script::spk_bytes(&spk), cov: Some((0, id)) };
+            let mut ing = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+            ing.replay(vec![(0, batch_of(0, vec![today])), (1, batch_of(1, vec![tx]))]).unwrap();
+            let v = order(&ing, &id);
+            assert_eq!((v.state_known, v.price.as_deref(), v.cancel_only), (known, Some(price), None));
+        }
     }
 
     #[test]

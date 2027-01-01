@@ -1786,9 +1786,8 @@ order whose template this build does not pin cannot be interpreted either: its p
 database. So does a token-holding order (an ask, a pair order, a conditional or if-done ask, the pair kinds) on a token program
 the build no longer pins (`placement:payload: unknown token program`); a bid on such a token is kept, but its in-place amends
 become non-closing `cancel` events. The plain `KobBid` retired by `a163fa7` (`3dbfad20`) is the one exception among the
-templates: a replay rebuilds it with its fills, cancel and refund, under its retired hash, so it stays cancel-only and out of every
-book. Its in-place amends, sweeps and releases of a bought-custody become non-closing `cancel` events, the fee of a later fill uses the
-tip before the amend, and an import of it is dropped and counted. A log whose store did not track such a bid (one rebuilt by a build
+templates: a replay rebuilds it with its fills, amends, sweeps, claims, cancel and refund, under its retired hash, so it stays
+cancel-only and out of every book. An import of it is dropped and counted. A log whose store did not track such a bid (one rebuilt by a build
 between that retirement and this exception) has no record of its cancel or refund, so the rebuilt bid stays open. The replay prints how
 many of them are open. To end those that are spent, let the indexer catch up, stop it, and run `kobd db rebase --to <hash>` with the
 `cursor_hash` of `kobd db info --json`: an order output the node no longer has is closed with the reason `gap`. The replay prints its rejects by reason. Before a build stops pinning a token program, end

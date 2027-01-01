@@ -984,25 +984,32 @@ impl Processor {
             let Some((_, cov)) = out.cov else { continue };
             if let Some(si) = spent.iter().position(|s| s.cov == cov) {
                 let after = match spent[si].act {
-                    Act::Cancel => match self.amend_of(conn, rec, &spent[si], j, &amends, seq, delta)? {
-                        Some((st, deadline)) => {
-                            spent[si].amend = Some(deadline);
-                            Some(st)
-                        }
-                        None => match self.sweep_of(conn, rec, &spent[si], j, &amends, seq, delta)? {
-                            Some(st) => {
-                                spent[si].sweep = true;
+                    Act::Cancel => {
+                        let rec = if super::historical_bid::holds(conn, &cov)? {
+                            super::historical_bid::continued(rec, j, spent[si].input_idx, spent[si].before.as_ref(), &amends)
+                        } else {
+                            std::borrow::Cow::Borrowed(rec)
+                        };
+                        match self.amend_of(conn, &rec, &spent[si], j, &amends, seq, delta)? {
+                            Some((st, deadline)) => {
+                                spent[si].amend = Some(deadline);
                                 Some(st)
                             }
-                            None => match self.claim_of(conn, rec, &spent[si], j)? {
-                                Some((st, released)) => {
-                                    spent[si].claim = Some(released);
+                            None => match self.sweep_of(conn, &rec, &spent[si], j, &amends, seq, delta)? {
+                                Some(st) => {
+                                    spent[si].sweep = true;
                                     Some(st)
                                 }
-                                None => None,
+                                None => match self.claim_of(conn, &rec, &spent[si], j)? {
+                                    Some((st, released)) => {
+                                        spent[si].claim = Some(released);
+                                        Some(st)
+                                    }
+                                    None => None,
+                                },
                             },
-                        },
-                    },
+                        }
+                    }
                     Act::Fill(n)
                         if matches!(source, Source::Replay(original)
                         if super::historical_bid::is_fill(&original.inputs[spent[si].input_idx])) =>

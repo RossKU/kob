@@ -1,8 +1,9 @@
-//! Replay only. Before a163fa7, KobBid.fill had four arguments and a fixed refund slot.
+//! Before a163fa7, KobBid.fill had four arguments and a fixed refund slot. Only a replay reads its placements and fills.
 //! Never add this template to the live extractor, order builders or matcher.
 
 use super::db::DbResult;
 use super::record::{RecIn, TxRecord};
+use crate::hex::Hash32;
 use crate::model;
 use crate::script::spk_bytes;
 use kob_protocol::artifacts::TemplateId::KobBid;
@@ -58,6 +59,42 @@ pub(super) fn continuation(before: Option<&AnyState>, n: i64, output: &[u8]) -> 
     let after =
         if d.mode == kob_protocol::state::MODE_ACCUMULATE { before.with_bought(d.bought.checked_add(n)?)? } else { before.clone() };
     (spk_bytes(&template().spk(&after.encode()).ok()?) == output).then_some(after)
+}
+
+/// Whether the store holds the order `cov` as a bid of this template.
+pub(super) fn holds(conn: &Connection, cov: &Hash32) -> DbResult<bool> {
+    let sql = "SELECT 1 FROM orders WHERE covenant_id = ?1 AND template_id = (SELECT id FROM ids WHERE h = ?2)";
+    Ok(conn.prepare_cached(sql)?.exists([&cov.0[..], &template().hash[..]])?)
+}
+
+/// `rec` with output `j` under today's template, where it continues a bid of this one ([`holds`]) by an amend, a sweep or a
+/// claim.
+///
+/// The maker's `cancel` that continues a bid is checked by the script of the new state. That state has one script under each
+/// template, so what today's checks say of the one holds for the other. In memory only: the store keeps the output as it was.
+/// A bid of today's template that its maker moves under this one is not continued: no build fills it there.
+pub(super) fn continued<'a>(
+    rec: &'a TxRecord,
+    j: usize,
+    spent: usize,
+    before: Option<&AnyState>,
+    records: &[Record],
+) -> Cow<'a, TxRecord> {
+    let amended = records.iter().find_map(|r| match r {
+        Record::Amend { output, input, template: KobBid, state, .. } if (usize::from(*output), usize::from(*input)) == (j, spent) => {
+            AnyState::decode(KobBid, state).ok()
+        }
+        _ => None,
+    });
+    let claimed = before.and_then(|b| b.with_bought(0));
+    for state in [amended, before.cloned(), claimed].into_iter().flatten().filter(|s| s.template_id() == KobBid) {
+        if template().spk(&state.encode()).is_ok_and(|spk| spk_bytes(&spk) == rec.outputs[j].spk) {
+            let mut tx = rec.clone();
+            tx.outputs[j].spk = spk_bytes(&state.spk());
+            return Cow::Owned(tx);
+        }
+    }
+    Cow::Borrowed(rec)
 }
 
 /// The bids of this template that the store holds open.
