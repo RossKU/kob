@@ -1,7 +1,9 @@
 //! Ordinary static files, with independent digests for parts of large files.
-//! A retry switches mirrors at the current part. Earlier verified bytes stay in the output.
+//! The parts come from any mirror. What was verified stays in the output.
 
+use super::transfer::Part;
 use super::*;
+use std::io::{Seek, SeekFrom, Write};
 
 pub(super) const SIZE: u64 = 16 << 20;
 
@@ -31,27 +33,32 @@ pub(super) fn publish(path: &Path) -> Result<Entry> {
     Ok(entry)
 }
 
-pub(super) fn fetch(path: &Path, name: &str, f: &Entry, peers: &[String]) -> Result<()> {
-    let mut out = File::create(path)?;
-    let mut buf = Vec::with_capacity(SIZE as usize);
-    let mut total = blake3::Hasher::new();
-    for (i, expected) in f.chunks.iter().enumerate() {
-        let key = part(name, i);
-        let size = (f.bytes - i as u64 * SIZE).min(SIZE);
-        let mut valid = false;
-        for peer in peers.iter().chain(peers.iter()) {
-            buf.clear();
-            let read = source(peer, &key, size).and_then(|r| Ok(r.take(size).read_to_end(&mut buf)?));
-            if read.is_ok() && buf.len() as u64 == size && blake3::hash(&buf).as_bytes() == &expected.0 {
-                valid = true;
-                break;
-            }
-        }
-        ensure!(valid, "no valid copy of {key}");
-        total.update(&buf);
-        out.write_all(&buf)?;
+/// The parts of `f` that are not at `root` yet.
+pub(super) fn missing(root: &Path, f: &Entry) -> io::Result<Vec<Part>> {
+    let path = root.join(f.key());
+    let mut file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+    if file.metadata()?.len() > f.bytes {
+        file.set_len(f.bytes)?;
     }
-    ensure!(total.finalize().as_bytes() == &f.blake3.0, "reassembled file digest mismatch");
-    out.sync_all()?;
-    Ok(())
+    let digests = if f.chunks.is_empty() { std::slice::from_ref(&f.blake3) } else { &f.chunks[..] };
+    let mut buf = Vec::new();
+    let mut parts = Vec::new();
+    for (i, digest) in digests.iter().enumerate() {
+        let at = i as u64 * SIZE;
+        let size = (f.bytes - at).min(SIZE);
+        buf.clear();
+        file.seek(SeekFrom::Start(at))?;
+        Read::by_ref(&mut file).take(size).read_to_end(&mut buf)?;
+        if buf.len() as u64 != size || blake3::hash(&buf).as_bytes() != &digest.0 {
+            let key = if f.chunks.is_empty() { f.key() } else { part(&f.key(), i) };
+            parts.push(Part { key, path: path.clone(), at, size, digest: *digest });
+        }
+    }
+    Ok(parts)
+}
+
+pub(super) fn store(part: &Part, data: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().write(true).open(&part.path)?;
+    file.seek(SeekFrom::Start(part.at))?;
+    file.write_all(data)
 }

@@ -38,6 +38,8 @@ pub struct Tcp {
     /// The most one read or write waits.
     wait: Duration,
     deadline: Option<Instant>,
+    /// Bytes per second that move the deadline on, and the last deadline, see [`connect_paced`].
+    pace: Option<(u64, Instant)>,
 }
 
 impl Tcp {
@@ -57,7 +59,12 @@ impl Read for Tcp {
         if let Some(left) = self.left()? {
             self.socket.set_read_timeout(Some(left))?;
         }
-        self.socket.read(buf)
+        let n = self.socket.read(buf)?;
+        if let (Some(deadline), Some((rate, end))) = (&mut self.deadline, self.pace) {
+            let worth = Duration::from_nanos(n as u64 * 1_000_000_000 / rate);
+            *deadline = (*deadline + worth).min(Instant::now() + self.wait).min(end);
+        }
+        Ok(n)
     }
 }
 
@@ -166,23 +173,37 @@ pub fn target(url: &str) -> Result<Target, String> {
 /// The TLS server name is the host. Every address that the host resolves to is tried in turn
 /// until one takes the connection, all of them within `timeout`.
 pub fn connect(t: &Target, timeout: Duration) -> Result<Stream, String> {
-    connect_until(t, Instant::now() + timeout, timeout, None)
+    connect_until(t, Instant::now() + timeout, timeout, None, None)
 }
 
 /// [`connect`] for one exchange that is over by `deadline`, whatever the peer sends. No single read or write waits longer
 /// than `wait`.
 pub fn connect_by(t: &Target, deadline: Instant, wait: Duration) -> Result<Stream, String> {
-    connect_until(t, deadline, wait, Some(deadline))
+    connect_until(t, deadline, wait, Some(deadline), None)
 }
 
-fn connect_until(t: &Target, by: Instant, wait: Duration, deadline: Option<Instant>) -> Result<Stream, String> {
+/// [`connect`] for a transfer of at most `bytes` from a peer that must send `rate` bytes per second. It fails once the peer
+/// is `wait` behind, whether it stalls or sends a byte now and then. In all it has the time of `bytes` at this rate and
+/// `wait`, also where TLS pads them.
+pub fn connect_paced(t: &Target, bytes: u64, rate: u64, wait: Duration) -> Result<Stream, String> {
+    let (rate, deadline) = (rate.max(1), Instant::now() + wait);
+    connect_until(t, deadline, wait, Some(deadline), Some((rate, deadline + Duration::from_secs(bytes / rate))))
+}
+
+fn connect_until(
+    t: &Target,
+    by: Instant,
+    wait: Duration,
+    deadline: Option<Instant>,
+    pace: Option<(u64, Instant)>,
+) -> Result<Stream, String> {
     let addrs: Vec<SocketAddr> =
         (t.host.as_str(), t.port).to_socket_addrs().map_err(|e| format!("resolve {}: {e}", t.host))?.collect();
     let tcp = connect_any(&addrs, by).map_err(|e| format!("connect {}: {e}", t.host))?;
     tcp.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
     tcp.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
-    let tcp = Tcp { socket: tcp, wait, deadline };
+    let tcp = Tcp { socket: tcp, wait, deadline, pace };
     if !t.tls {
         return Ok(Stream::Plain(tcp));
     }
@@ -381,6 +402,35 @@ mod tests {
         assert!(!got.is_empty() && started.elapsed() < Duration::from_secs(10));
         drop(s);
         drip.join().unwrap();
+    }
+
+    #[test]
+    fn a_paced_transfer_lasts_as_long_as_its_peer_keeps_up() {
+        // Sends `bytes` every 20 ms, 150 times.
+        let from = |bytes: usize, most: u64, wait: Duration| {
+            let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let t = target(&format!("http://{}", peer.local_addr().unwrap())).unwrap();
+            let sender = std::thread::spawn(move || {
+                let (mut s, _) = peer.accept().unwrap();
+                for _ in 0..150 {
+                    if s.write_all(&vec![b'x'; bytes]).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let mut got = Vec::new();
+            let result = connect_paced(&t, most, 5_000, wait).unwrap().read_to_end(&mut got);
+            sender.join().unwrap();
+            (result.is_ok(), got.len())
+        };
+        // Three seconds in all. Ten times the rate is enough although that is longer than the wait, a hundredth is not.
+        assert_eq!(from(1_000, 150_000, Duration::from_secs(2)), (true, 150_000));
+        let (whole, got) = from(1, 150_000, Duration::from_millis(400));
+        assert!(!whole && got < 150);
+        // Nor does it last when more comes than there should be.
+        let (whole, got) = from(1_000, 5_000, Duration::from_millis(400));
+        assert!(!whole && got < 150_000);
     }
 
     #[test]

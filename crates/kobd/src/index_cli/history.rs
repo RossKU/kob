@@ -2,17 +2,19 @@
 //! The operator trusts a publisher for the historical prefix. Mirrors only supply bytes.
 
 mod chunks;
+mod transfer;
 pub(super) mod verify;
 
 use crate::config::IndexerConfig;
 use crate::hex::Hash32;
 use crate::indexer::{
-    db, ingest, kcc23, load_tokens,
+    archive, db, ingest, kcc23, load_tokens,
     lock::WriterLock,
+    packed, processor,
     recordlog::{self, LogOp},
 };
 use crate::matcher::wallet::{check_permissions, wipe};
-use crate::rpc::{tls, ChainSource};
+use crate::rpc::ChainSource;
 use crate::version;
 use anyhow::{ensure, Context, Result};
 use clap::Args;
@@ -20,16 +22,18 @@ use secp256k1::{schnorr::Signature, Keypair, Message, XOnlyPublicKey, SECP256K1}
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+use transfer::{why, Why};
 
 const FORMAT: &str = "kob-index-history/1";
 const MANIFEST: &str = "manifest.json";
+/// The signed manifest a download belongs to.
+const RECEIPT: &str = "bootstrap.json";
 const DB: &str = "index.sqlite3";
 const MAX_MANIFEST: u64 = 4 << 20;
 const MAX_LIFETIME: u64 = 86400;
-
 #[derive(Args)]
 pub struct Publish {
     /// Rebuild a temporary index from the log and compare indexed facts before signing.
@@ -66,7 +70,7 @@ pub struct BootstrapOpts {
     /// Lowest acceptable release number, obtained independently of the mirror.
     #[arg(long)]
     min_sequence: u64,
-    /// Local limit for the total stored bytes, default 64 GiB.
+    /// Local limit for the stored bytes of a release, default 64 GiB.
     #[arg(long, default_value_t = 64 << 30)]
     max_bytes: u64,
 }
@@ -91,6 +95,17 @@ struct Entry {
     blake3: Hash32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     chunks: Vec<Hash32>,
+}
+
+impl Entry {
+    /// Its path in a release.
+    fn key(&self) -> String {
+        if self.name == DB {
+            DB.to_owned()
+        } else {
+            format!("records/{}", self.name)
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -127,22 +142,33 @@ fn policy(cfg: &IndexerConfig) -> Result<Hash32> {
     Ok(Hash32(*blake3::hash(&serde_json::to_vec(&settings)?).as_bytes()))
 }
 
-fn message(m: &Manifest) -> Result<Message> {
+fn digest(m: &Manifest) -> Result<Hash32> {
     let mut hasher = blake3::Hasher::new_derive_key("KOB indexer history manifest v1");
     hasher.update(&serde_json::to_vec(m)?);
-    Ok(Message::from_digest(*hasher.finalize().as_bytes()))
+    Ok(Hash32(*hasher.finalize().as_bytes()))
 }
 
-fn sign(m: Manifest, key: &Path) -> Result<(Signed, XOnlyPublicKey)> {
+fn message(m: &Manifest) -> Result<Message> {
+    Ok(Message::from_digest(digest(m)?.0))
+}
+
+fn archive_key(key: &Path) -> Result<Keypair> {
     check_permissions(key)?;
     let mut file = File::open(key)?;
     ensure!(file.metadata()?.len() == 32, "expected a dedicated 32-byte archive key");
     let mut secret = [0u8; 32];
     let result = file.read_exact(&mut secret).map(|()| Keypair::from_seckey_slice(SECP256K1, &secret));
     wipe(&mut secret);
-    let pair = result??;
-    let signature = SECP256K1.sign_schnorr_no_aux_rand(&message(&m)?, &pair).to_string();
-    Ok((Signed { manifest: m, signature }, pair.x_only_public_key().0))
+    Ok(result??)
+}
+
+fn sign(m: Manifest, key: &Path) -> Result<(Signed, XOnlyPublicKey)> {
+    let digest = message(&m)?;
+    let mut pair = archive_key(key)?;
+    let signature = SECP256K1.sign_schnorr_no_aux_rand(&digest, &pair).to_string();
+    let public = pair.x_only_public_key().0;
+    pair.non_secure_erase();
+    Ok((Signed { manifest: m, signature }, public))
 }
 
 fn check_time(m: &Manifest, time: u64) -> Result<()> {
@@ -167,9 +193,9 @@ fn validate_files(files: &[Entry], limit: u64) -> Result<()> {
     for (i, f) in files.iter().enumerate() {
         ensure!(i == 0 || segment(&f.name), "invalid archive filename");
         ensure!(seen.insert(f.name.split('.').next()), "duplicate archive entry");
-        if !f.chunks.is_empty() {
-            ensure!(f.bytes > chunks::SIZE && f.chunks.len() as u64 == f.bytes.div_ceil(chunks::SIZE), "invalid chunk count");
-        }
+        // A part is held in memory until its digest is checked.
+        let parts = if f.bytes > chunks::SIZE { f.bytes.div_ceil(chunks::SIZE) } else { 0 };
+        ensure!(f.chunks.len() as u64 == parts, "invalid chunk count");
         total = total.checked_add(f.bytes).context("archive size overflow")?;
         ensure!(total <= limit, "archive exceeds local byte limit");
     }
@@ -182,10 +208,62 @@ fn stage(dest: &Path) -> Result<tempfile::TempDir> {
     Ok(tempfile::Builder::new().prefix(".kob-stage-").tempdir_in(parent.parent().context("destination needs a parent")?)?)
 }
 
-fn install(dir: tempfile::TempDir, dest: &Path) -> Result<()> {
+fn install(dir: &Path, dest: &Path) -> Result<()> {
     ensure!(!dest.try_exists()?, "destination already exists");
-    fs::rename(dir.path(), dest)?;
+    fs::rename(dir, dest).with_context(|| format!("move {} to {}", dir.display(), dest.display()))
+}
+
+/// The directory downloads go to, `<destination>.partial`. Each release has its own in there, so an older one does not take
+/// the place of a newer one that is not complete. It stays after a failure. The next run checks what is in it against the
+/// signed digests, as if a peer had sent it, and asks for the rest only.
+fn partial(dest: &Path) -> Result<PathBuf> {
+    let full = std::path::absolute(dest)?;
+    let mut name = full.file_name().context("destination needs a name")?.to_owned();
+    name.push(".partial");
+    ensure!(full.parent().is_some_and(Path::is_dir), "the parent of {} does not exist", full.display());
+    Ok(full.with_file_name(name))
+}
+
+/// The name of the directory of `m` in there.
+fn folder(m: &Manifest) -> Result<String> {
+    Ok(format!("{}-{}", m.sequence, &digest(m)?.to_hex()[..16]))
+}
+
+fn private_dir(dir: &Path) -> Result<()> {
+    let mut new = fs::DirBuilder::new();
+    new.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    Ok(new.create(dir)?)
+}
+
+fn keep_only(dir: &Path, keep: impl Fn(&str) -> bool) -> Result<()> {
+    for file in fs::read_dir(dir)? {
+        let file = file?;
+        if !keep(&file.file_name().to_string_lossy()) {
+            let path = file.path();
+            if file.file_type()?.is_dir() {
+                fs::remove_dir_all(path)?
+            } else {
+                fs::remove_file(path)?
+            }
+        }
+    }
     Ok(())
+}
+
+/// Makes `root` the directory of this release, with what an earlier run left of its files. Another file would be read as part
+/// of the log.
+fn prepare(root: &Path, signed: &Signed) -> Result<()> {
+    private_dir(&root.join("records"))?;
+    let named = |name: &str| signed.manifest.files.iter().any(|f| f.name == name);
+    keep_only(root, |name| named(name) || name == "records" || name == RECEIPT)?;
+    keep_only(&root.join("records"), named)?;
+    // Never half a receipt. Without one, and without a peer that offers the release, the next run would delete the files.
+    let new = root.join("receipt.new");
+    fs::write(&new, serde_json::to_vec_pretty(signed)?)?;
+    fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
+    Ok(fs::rename(new, root.join(RECEIPT))?)
 }
 
 // This inventory includes supported holdings which never had an order. A declaration
@@ -201,8 +279,9 @@ struct Coverage {
     digest: Hash32,
 }
 
-// Only the staged copy receives these proofs. They are never chain events or token registrations.
-fn add_metadata(root: &Path, network: &str, dir: &Path) -> Result<()> {
+// Only the staged copy receives these proofs. They are never chain events or token registrations. The declared decimals
+// count in the listing of open orders as those of `kobd db fetch-declarations` do.
+fn add_metadata(root: &Path, cfg: &IndexerConfig, dir: &Path) -> Result<()> {
     #[derive(Deserialize)]
     struct Inventory {
         network: String,
@@ -223,8 +302,10 @@ fn add_metadata(root: &Path, network: &str, dir: &Path) -> Result<()> {
         Ok(bytes)
     }
     let inventory: Inventory = serde_json::from_slice(&read(&dir.join("inventory.json"), MAX_MANIFEST)?)?;
-    ensure!(inventory.network == network && !inventory.proofs.is_empty(), "wrong network or empty metadata inventory");
+    ensure!(inventory.network == cfg.network && !inventory.proofs.is_empty(), "wrong network or empty metadata inventory");
+    let processor = processor(cfg, load_tokens(cfg)?);
     let mut c = rusqlite::Connection::open(root.join(DB))?;
+    packed::register(&c)?;
     let tx = c.transaction()?;
     let mut seen = std::collections::HashSet::new();
     let mut remaining = 64 << 20;
@@ -245,6 +326,7 @@ fn add_metadata(root: &Path, network: &str, dir: &Path) -> Result<()> {
             ensure!(old == json, "conflicting declaration for {id}");
         } else {
             db::meta_set(&tx, &kcc23::metadata_key(&id), &json)?;
+            processor.relist_declared(&tx, &id)?;
         }
     }
     tx.commit()?;
@@ -303,6 +385,8 @@ fn inspect(root: &Path, network: &str) -> Result<Checkpoint> {
     let check: String = c.query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))?;
     ensure!(check == "ok", "database integrity check failed");
     ensure!(c.query_row("PRAGMA auto_vacuum", [], |r| r.get::<_, i64>(0))? != 2, "lean store");
+    // Pruning may be off now. The rows it deleted are missing all the same.
+    ensure!(db::meta_get(&c, archive::MARK_KEY)?.is_none(), "pruned store: rebuild it from its record log first");
     for name in ["logo_reports", "logo_blocklist", "logo_votes", "logo_vote_totals"] {
         if c.table_exists(None, name)? {
             let any: bool = c.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {name})"), [], |r| r.get(0))?;
@@ -353,6 +437,8 @@ pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash3
         "need a stopped full index with records"
     );
     ensure!((1..=MAX_LIFETIME).contains(&args.lifetime) && args.sequence > 0, "invalid lifetime or sequence");
+    // A key that cannot sign is refused now, not after the copy and the rebuild.
+    archive_key(&args.signing_key)?.non_secure_erase();
     let stage = stage(&args.out)?;
     let root = stage.path();
     let records = root.join("records");
@@ -370,7 +456,7 @@ pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash3
         }
     }
     if let Some(dir) = &args.metadata_dir {
-        add_metadata(root, &cfg.network, dir)?;
+        add_metadata(root, cfg, dir)?;
     }
     let checkpoint = inspect(root, &cfg.network)?;
     ensure!(checked.is_none_or(|hash| hash == checkpoint.cursor), "cursor changed after settlement check");
@@ -397,62 +483,36 @@ pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash3
     let data = serde_json::to_vec_pretty(&signed)?;
     ensure!(data.len() as u64 <= MAX_MANIFEST, "manifest too large");
     fs::write(root.join(MANIFEST), data)?;
-    install(stage, &args.out)?;
+    install(root, &args.out)?;
     println!("Trusted key {public}\nFirst start {}\nSequence {}", signed.manifest.checkpoint.first_start, args.sequence);
     Ok(())
 }
 
-// Static peers serve ordinary files with Content-Length. No directory discovery,
-// redirects, credentials, content decoding or peer-provided URLs.
-fn source(peer: &str, name: &str, cap: u64) -> Result<Box<dyn Read>> {
-    if !peer.contains("://") {
-        let path = Path::new(peer).join(name);
-        let meta = path.symlink_metadata()?;
-        ensure!(meta.is_file() && meta.len() <= cap, "invalid local archive file");
-        return Ok(Box::new(File::open(path)?));
-    }
-    ensure!(!peer.contains(['@', '#', '?', '\\']) && peer.bytes().all(|c| c.is_ascii_graphic()), "invalid peer URL");
-    let url = format!("{}/{name}", peer.trim_end_matches('/'));
-    let t = tls::target(&url).map_err(anyhow::Error::msg)?;
-    ensure!(url.starts_with("https://") || (url.starts_with("http://") && t.host == "127.0.0.1"), "use HTTPS or loopback HTTP");
-    let mut s = tls::connect(&t, Duration::from_secs(30)).map_err(anyhow::Error::msg)?;
-    let host = if t.host.contains(':') { format!("[{}]", t.host) } else { t.host };
-    write!(s, "GET {} HTTP/1.1\r\nHost: {host}:{}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n", t.path, t.port)?;
-    let mut reader = BufReader::new(s);
-    let mut headers = reader.by_ref().take(16384);
-    let mut line = String::new();
-    headers.read_line(&mut line)?;
-    ensure!(line.split_whitespace().nth(1) == Some("200"), "peer did not return HTTP 200");
-    let mut size = None;
-    loop {
-        line.clear();
-        ensure!(headers.read_line(&mut line)? > 0, "missing or oversized peer headers");
-        if line == "\r\n" {
-            break;
-        }
-        let (field, value) = line.split_once(':').context("invalid response header")?;
-        ensure!(!field.eq_ignore_ascii_case("transfer-encoding"), "expected static file");
-        if field.eq_ignore_ascii_case("content-length") {
-            ensure!(size.is_none(), "ambiguous peer length");
-            size = Some(value.trim().parse::<u64>()?);
-        }
-    }
-    let bytes = size.context("peer must send Content-Length")?;
-    ensure!(bytes <= cap, "peer file too large");
-    Ok(Box::new(reader.take(bytes)))
-}
-
-fn choose(cfg: &IndexerConfig, args: &BootstrapOpts) -> Result<Signed> {
+/// The acceptable releases of all peers and of earlier runs, the newest first. A mirror can be behind, or hold files that do
+/// not match, and one of an older release can then still be whole.
+fn choose(cfg: &IndexerConfig, args: &BootstrapOpts) -> Result<Vec<Signed>> {
     let key = args.trusted_key.parse::<XOnlyPublicKey>()?;
     let start = Hash32::parse(&args.expected_start)?;
     let local = policy(cfg)?;
-    let mut best: Option<Signed> = None;
-    for peer in &args.peer {
+    let mut found: Vec<Signed> = Vec::new();
+    let mut refused = Vec::new();
+    let mut offers: Vec<(String, &str)> = args.peer.iter().map(|p| (p.clone(), MANIFEST)).collect();
+    let partial = partial(&cfg.data_dir)?;
+    if partial.is_dir() {
+        for dir in fs::read_dir(partial)? {
+            let dir = dir?.path();
+            if let Some(dir) = dir.to_str().filter(|_| dir.join(RECEIPT).is_file()) {
+                offers.push((dir.to_owned(), RECEIPT));
+            }
+        }
+    }
+    for ((peer, name), answer) in offers.iter().zip(transfer::from_each(&offers, MAX_MANIFEST)) {
+        if let (Err(e), true) = (&answer, *name == RECEIPT) {
+            // To go on without it would remove what is here of its release.
+            return Err(anyhow::Error::msg(format!("cannot read {RECEIPT} in {peer}: {e:#}")));
+        }
         let result = (|| -> Result<Signed> {
-            let mut bytes = Vec::new();
-            source(peer, MANIFEST, MAX_MANIFEST)?.take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
-            ensure!(bytes.len() as u64 <= MAX_MANIFEST, "manifest too large");
-            let Signed { manifest: m, signature } = serde_json::from_slice(&bytes)?;
+            let Signed { manifest: m, signature } = serde_json::from_slice(&answer?)?;
             SECP256K1.verify_schnorr(&signature.parse::<Signature>()?, &message(&m)?, &key).context("untrusted signature")?;
             ensure!(
                 m.format == FORMAT
@@ -471,58 +531,56 @@ fn choose(cfg: &IndexerConfig, args: &BootstrapOpts) -> Result<Signed> {
             Ok(Signed { manifest: m, signature })
         })();
         match result {
-            Err(e) => tracing::warn!("skipping archive manifest: {e}"),
-            Ok(m) => match &best {
-                Some(old) if m.manifest.sequence == old.manifest.sequence => {
-                    ensure!(m.manifest == old.manifest, "conflicting signed archives at the same sequence")
+            // The error can quote what the peer sent.
+            Err(e) => refused.push(format!("{peer}: {e:#}").chars().filter(|c| !c.is_control()).take(400).collect::<String>()),
+            Ok(m) => {
+                if found.iter().all(|old| old.manifest != m.manifest) {
+                    found.push(m);
                 }
-                Some(old) if m.manifest.sequence < old.manifest.sequence => (),
-                _ => best = Some(m),
-            },
-        }
-    }
-    best.context("no acceptable signed history manifest")
-}
-
-fn fetch_files(root: &Path, m: &Manifest, peers: &[String]) -> Result<()> {
-    fs::create_dir(root.join("records"))?;
-    for f in &m.files {
-        let name = if f.name == DB { DB.to_owned() } else { format!("records/{}", f.name) };
-        let path = root.join(&name);
-        if !f.chunks.is_empty() {
-            chunks::fetch(&path, &name, f, peers)?;
-            continue;
-        }
-        let mut error = None;
-        for peer in peers {
-            let transfer = (|| -> Result<()> {
-                let mut input = source(peer, &name, f.bytes)?;
-                let mut out = File::create(&path)?;
-                let bytes = io::copy(&mut input.by_ref().take(f.bytes), &mut out)?;
-                ensure!(bytes == f.bytes && entry(&path, f.name.clone())? == *f, "length or digest mismatch");
-                out.sync_all()?;
-                Ok(())
-            })();
-            error = transfer.err();
-            if error.is_none() {
-                break;
             }
         }
-        if let Some(e) = error {
-            return Err(e.context(format!("no valid copy of {name}")));
-        }
+    }
+    ensure!(!found.is_empty(), "no acceptable signed history manifest ({})", refused.join("; "));
+    for why in refused {
+        tracing::warn!("no release from {why}");
+    }
+    // Two releases under one number are the publisher's mistake. The later one goes first.
+    found.sort_by_key(|s| std::cmp::Reverse((s.manifest.sequence, s.manifest.issued)));
+    Ok(found)
+}
+
+/// What is missing of `m` at `root`. What an earlier run left is checked as if a peer had sent it.
+fn missing(root: &Path, m: &Manifest) -> Result<transfer::Release> {
+    let mut parts = Vec::new();
+    for f in &m.files {
+        parts.extend(chunks::missing(root, f)?);
+    }
+    Ok(transfer::Release { root: root.to_owned(), expires: m.expires, parts })
+}
+
+/// Syncs the files of `m` at `root` and checks them as a whole.
+fn check_files(root: &Path, m: &Manifest) -> Result<()> {
+    for f in &m.files {
+        let path = root.join(f.key());
+        // Windows syncs a file that is open for writing only.
+        fs::OpenOptions::new().write(true).open(&path)?.sync_all()?;
+        let here = entry(&path, f.name.clone())?;
+        ensure!(here.bytes == f.bytes && here.blake3 == f.blake3, "reassembled file digest mismatch: {}", f.name);
     }
     Ok(())
 }
 
 async fn check_cursor(node: &impl ChainSource, network: &str, cursor: Hash32, cursor_daa: u64) -> Result<u64> {
-    let info = node.server_info().await?;
-    ensure!(info.is_synced && info.network_id == network, "node unsynced or on another network");
-    let floor = node.dag_info().await?.pruning_point_hash;
-    let daa = node.block_daa_score(floor).await?.context("missing pruning point")?;
+    let info = node.server_info().await.context(Why::Node)?;
+    if !info.is_synced || info.network_id != network {
+        return Err(anyhow::Error::msg("node unsynced or on another network").context(Why::Node));
+    }
+    let floor = node.dag_info().await.context(Why::Node)?.pruning_point_hash;
+    let daa = node.block_daa_score(floor).await.context(Why::Node)?.context("missing pruning point")?;
     ensure!(cursor_daa > daa, "no overlap with retained history, obtain a newer archive");
-    ensure!(node.block_daa_score(cursor).await? == Some(cursor_daa), "node cannot confirm cursor");
-    ensure!(node.chain_hashes(cursor).await?.removed_chain_block_hashes.is_empty(), "cursor left the selected chain");
+    ensure!(node.block_daa_score(cursor).await.context(Why::Node)? == Some(cursor_daa), "node cannot confirm cursor");
+    let chain = node.chain_hashes(cursor).await.context(Why::Node)?;
+    ensure!(chain.removed_chain_block_hashes.is_empty(), "cursor left the selected chain");
     Ok(info.virtual_daa_score)
 }
 
@@ -532,21 +590,84 @@ pub(super) async fn bootstrap(cfg: &IndexerConfig, args: &BootstrapOpts, node: &
         "need full storage with default records directory"
     );
     ensure!(!args.peer.is_empty() && args.peer.len() <= 16, "provide one to sixteen peers");
-    let dir = stage(&cfg.data_dir)?;
-    let signed = choose(cfg, args)?;
-    let m = &signed.manifest;
-    check_cursor(node, &m.network, m.checkpoint.cursor, m.checkpoint.daa).await?;
-    fetch_files(dir.path(), m, &args.peer)?;
-    ensure!(inspect(dir.path(), &cfg.network)? == m.checkpoint, "checkpoint mismatch");
-    // The pruning point can move during a multi-gigabyte transfer.
-    check_cursor(node, &m.network, m.checkpoint.cursor, m.checkpoint.daa).await?;
-    check_time(m, now()?)?;
-    fs::write(dir.path().join("bootstrap.json"), serde_json::to_vec_pretty(&signed)?)?;
-    install(dir, &cfg.data_dir)?;
-    println!(
-        "Installed signed history {} at {} (DAA {}). Start kobd --indexer with the same configuration.",
-        m.sequence, m.checkpoint.cursor, m.checkpoint.daa
-    );
+    ensure!(!cfg.data_dir.try_exists()?, "destination already exists: {}", cfg.data_dir.display());
+    let offers = choose(cfg, args)?;
+    let folders = offers.iter().map(|s| folder(&s.manifest)).collect::<Result<Vec<_>>>()?;
+    let dir = partial(&cfg.data_dir)?;
+    private_dir(&dir)?;
+    let lock = WriterLock::acquire(&IndexerConfig { data_dir: dir.clone(), ..cfg.clone() })?;
+    // The lock is in `dir` and in its `records`.
+    keep_only(&dir, |name| name.starts_with("kob-writer.") || name == "records" || folders.iter().any(|f| f == name))?;
+    println!("Downloading to {}. After a failure the next run goes on from there.", dir.display());
+    let mut releases = Vec::new();
+    // Releases that are not used. They are removed when the space is needed.
+    let mut spare = Vec::new();
+    let mut failed = None;
+    for (signed, folder) in offers.into_iter().zip(folders) {
+        let root = dir.join(folder);
+        match check_release(node, &signed.manifest).await {
+            Ok(()) => releases.push((signed, root)),
+            Err(e) => {
+                refuse(&signed.manifest, e, &mut failed)?;
+                spare.push(root);
+            }
+        }
+    }
+    while !releases.is_empty() {
+        let mut wanted = Vec::new();
+        for (signed, root) in &releases {
+            prepare(root, signed)?;
+            wanted.push(missing(root, &signed.manifest)?);
+        }
+        let n = match transfer::fetch(&wanted, &args.peer, spare.clone(), chunks::store) {
+            Ok(n) => n,
+            Err(e) => {
+                return Err(match failed {
+                    Some(first) => anyhow::Error::msg(format!("{first:#}. Of the other releases: {e:#}")),
+                    None => e,
+                })
+            }
+        };
+        let (signed, root) = releases.remove(n);
+        let m = &signed.manifest;
+        // The pruning point can move during a multi-gigabyte transfer. A release that expired since it arrived is as good as
+        // one installed before, as long as the node still has its cursor.
+        let checked = match check_files(&root, m).and_then(|()| inspect(&root, &cfg.network)) {
+            Ok(here) if here == m.checkpoint => check_release(node, m).await,
+            Ok(_) => Err(anyhow::Error::msg("checkpoint mismatch")),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = checked {
+            refuse(m, e, &mut failed)?;
+            spare.push(root);
+            continue;
+        }
+        install(&root, &cfg.data_dir)?;
+        drop(lock);
+        if let Err(e) = fs::remove_dir_all(&dir) {
+            tracing::warn!("{} can be deleted: {e}", dir.display());
+        }
+        println!(
+            "Installed signed history {} at {} (DAA {}). Start kobd --indexer with the same configuration.",
+            m.sequence, m.checkpoint.cursor, m.checkpoint.daa
+        );
+        return Ok(());
+    }
+    Err(failed.context("no release")?)
+}
+
+async fn check_release(node: &impl ChainSource, m: &Manifest) -> Result<()> {
+    check_cursor(node, &m.network, m.checkpoint.cursor, m.checkpoint.daa).await.map(|_| ())
+}
+
+/// Notes why `m` is not used. `failed` keeps the first reason, which is about the newest release. An error of the node or of
+/// this machine says nothing about it and is returned: what is here stays for the next run.
+fn refuse(m: &Manifest, e: anyhow::Error, failed: &mut Option<anyhow::Error>) -> Result<()> {
+    if why(&e) == Some(&Why::Node) || e.chain().any(|c| c.is::<io::Error>() || c.is::<rusqlite::Error>()) {
+        return Err(e);
+    }
+    tracing::warn!("release {}: {e:#}", m.sequence);
+    failed.get_or_insert(e);
     Ok(())
 }
 

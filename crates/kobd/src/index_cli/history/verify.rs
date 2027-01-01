@@ -17,8 +17,12 @@ pub(in crate::index_cli) async fn settled(cfg: &IndexerConfig, node: &impl Chain
 }
 
 // Compare indexed facts, not SQLite row IDs, reorg windows or the distribution of rows across pages.
-// Each SELECT has a deterministic order and streams through both readers one row at a time.
+// Each SELECT has a deterministic order and streams through both readers one row at a time. Its first column is the id that
+// an error names.
 fn compare(source: &Connection, replay: &Connection, table: &str, sql: &str) -> Result<()> {
+    fn id(row: &rusqlite::Row) -> Result<String> {
+        Ok(crate::hex::encode(row.get_ref(0)?.as_blob()?))
+    }
     let mut left = source.prepare(sql)?;
     let mut right = replay.prepare(sql)?;
     let mut a = left.query([])?;
@@ -28,16 +32,25 @@ fn compare(source: &Connection, replay: &Connection, table: &str, sql: &str) -> 
             (None, None) => return Ok(()),
             (Some(x), Some(y)) => {
                 for i in 0..x.as_ref().column_count() {
-                    ensure!(x.get_ref(i)? == y.get_ref(i)?, "log replay differs in {table}");
+                    ensure!(
+                        x.get_ref(i)? == y.get_ref(i)?,
+                        "log replay differs in {table} at {}, column {}",
+                        id(x)?,
+                        x.as_ref().column_name(i)?
+                    );
                 }
             }
-            _ => anyhow::bail!("log replay row count differs in {table}"),
+            (Some(x), None) => anyhow::bail!("log replay lacks {} in {table}", id(x)?),
+            (None, Some(y)) => anyhow::bail!("only the log replay has {} in {table}", id(y)?),
         }
     }
 }
 
 pub(super) fn replay(cfg: &IndexerConfig, root: &Path) -> Result<()> {
-    let scratch = tempfile::tempdir_in(root)?;
+    // Next to the release, not in it. Nothing of it can be published, and the hard links stay on one file system.
+    let beside = std::path::absolute(root)?;
+    let scratch =
+        tempfile::Builder::new().prefix(".kob-replay-").tempdir_in(beside.parent().context("the release needs a parent")?)?;
     let mut copy = cfg.clone();
     copy.data_dir = scratch.path().to_owned();
     copy.records.dir = None;
@@ -50,14 +63,21 @@ pub(super) fn replay(cfg: &IndexerConfig, root: &Path) -> Result<()> {
     ensure!(report.skipped.is_empty() && report.dropped.dropped() == 0, "incomplete log replay");
     let src = db::open_reader(&root.join(DB), &cfg.network)?;
     let dst = db::open_reader(&copy.db_path(), &cfg.network)?;
+    for c in [&src, &dst] {
+        // The sorts below are of whole tables. They go to disk, not to memory.
+        c.pragma_update(None, "temp_store", "FILE")?;
+    }
+    // Without `listed` and its reason: they follow the rules, the registry and the fetched declarations of the time.
     compare(
         &src,
         &dst,
         "orders",
-        "SELECT o.covenant_id, t.h, o.contract, o.genesis_state, o.genesis_txid, o.genesis_out, o.genesis_daa,
-                o.price, o.scale, o.initial_amount, o.min_fill, o.tip, o.tif, o.expiry_daa, o.in_book, m.h, k.h
+        "SELECT o.covenant_id, t.h template_hash, o.contract, o.genesis_state, o.genesis_txid, o.genesis_out, o.genesis_daa,
+                o.price, o.scale, o.initial_amount, o.min_fill, o.tip, o.tif, o.expiry_daa, o.in_book, m.h maker, k.h token,
+                o.family, o.side, p.h token_template, x.h ext, q.h quote, o.active_from, o.deadline, o.budget_rate, o.reserve, o.parent, o.origin
          FROM orders o LEFT JOIN ids t ON t.id=o.template_id LEFT JOIN ids m ON m.id=o.maker_id
-         LEFT JOIN ids k ON k.id=o.token_id ORDER BY o.covenant_id",
+         LEFT JOIN ids k ON k.id=o.token_id LEFT JOIN ids p ON p.id=o.token_tpl_id LEFT JOIN ids x ON x.id=o.ext_id
+         LEFT JOIN ids q ON q.id=o.quote_id ORDER BY o.covenant_id",
     )?;
     compare(
         &src,
@@ -86,12 +106,34 @@ pub(super) fn replay(cfg: &IndexerConfig, root: &Path) -> Result<()> {
     compare(
         &src,
         &dst,
+        "pair_fills",
+        "SELECT o.covenant_id, f.txid, f.daa, f.ts, a.h base, b.h quote, f.side, f.amount_a, f.amount_b, f.price, f.a_scale, f.tip_kas,
+                f.counterparty
+         FROM pair_fills f JOIN orders o ON o.id=f.order_id LEFT JOIN ids a ON a.id=f.base_id LEFT JOIN ids b ON b.id=f.quote_id
+         ORDER BY 1,2,3,4,5,6,7,8,9,10,11,12,13",
+    )?;
+    compare(
+        &src,
+        &dst,
         "token_holdings",
-        "SELECT t.h, h.idx, i.h, h.amount, h.value, h.state, h.role_code, h.created_daa, h.spent_block IS NULL,
-                p.h, h.family, o.h, h.owner_kind, s.h
+        "SELECT t.h txid, h.idx, i.h token, h.amount, h.value, h.state, h.role_code, h.created_daa, h.spent_block IS NULL,
+                p.name program, h.family, o.h owner, h.owner_kind, s.h spent_txid
          FROM token_holdings h JOIN txs t ON t.id=h.tx_id JOIN ids i ON i.id=h.token_id
-         LEFT JOIN ids p ON p.id=h.program_id LEFT JOIN ids o ON o.id=h.owner_id
+         LEFT JOIN programs p ON p.id=h.program_id LEFT JOIN ids o ON o.id=h.owner_id
          LEFT JOIN txs s ON s.id=h.spent_tx_id ORDER BY t.h,h.idx",
+    )?;
+    compare(
+        &src,
+        &dst,
+        "token_utxos",
+        "SELECT u.txid, u.idx, o.covenant_id, i.h token, u.amount, u.value, u.role, u.created_daa, u.spent_block IS NULL, u.spent_txid
+         FROM token_utxos u JOIN orders o ON o.id=u.order_id LEFT JOIN ids i ON i.id=u.token_id ORDER BY u.txid,u.idx",
+    )?;
+    compare(
+        &src,
+        &dst,
+        "token_events",
+        "SELECT token_cov_id, tpl_hash, ext_commit, kind, txid, daa FROM token_events ORDER BY 1,2,3,4,5,6",
     )?;
     compare(
         &src,
