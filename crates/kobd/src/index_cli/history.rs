@@ -1,6 +1,7 @@
 //! Explicit archive handoff only. Neither the follower nor the executor fetches an archive.
 //! The operator trusts a publisher for the historical prefix. Mirrors only supply bytes.
 
+mod chunks;
 pub(super) mod verify;
 
 use crate::config::IndexerConfig;
@@ -88,6 +89,8 @@ struct Entry {
     name: String,
     bytes: u64,
     blake3: Hash32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chunks: Vec<Hash32>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -164,6 +167,9 @@ fn validate_files(files: &[Entry], limit: u64) -> Result<()> {
     for (i, f) in files.iter().enumerate() {
         ensure!(i == 0 || segment(&f.name), "invalid archive filename");
         ensure!(seen.insert(f.name.split('.').next()), "duplicate archive entry");
+        if !f.chunks.is_empty() {
+            ensure!(f.bytes > chunks::SIZE && f.chunks.len() as u64 == f.bytes.div_ceil(chunks::SIZE), "invalid chunk count");
+        }
         total = total.checked_add(f.bytes).context("archive size overflow")?;
         ensure!(total <= limit, "archive exceeds local byte limit");
     }
@@ -338,7 +344,7 @@ fn inspect(root: &Path, network: &str) -> Result<Checkpoint> {
 fn entry(path: &Path, name: String) -> Result<Entry> {
     let mut h = blake3::Hasher::new();
     let bytes = io::copy(&mut File::open(path)?, &mut h)?;
-    Ok(Entry { name, bytes, blake3: Hash32(*h.finalize().as_bytes()) })
+    Ok(Entry { name, bytes, chunks: Vec::new(), blake3: Hash32(*h.finalize().as_bytes()) })
 }
 
 pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash32>) -> Result<()> {
@@ -371,7 +377,7 @@ pub(super) fn publish(cfg: &IndexerConfig, args: &Publish, checked: Option<Hash3
     if args.verify_replay {
         verify::replay(cfg, root)?;
     }
-    let files = paths.iter().map(|p| entry(p, p.file_name().unwrap().to_string_lossy().into_owned())).collect::<Result<Vec<_>>>()?;
+    let files = paths.iter().map(|p| chunks::publish(p)).collect::<Result<Vec<_>>>()?;
     validate_files(&files, u64::MAX)?;
     let issued = now()?;
     let m = Manifest {
@@ -483,6 +489,10 @@ fn fetch_files(root: &Path, m: &Manifest, peers: &[String]) -> Result<()> {
     for f in &m.files {
         let name = if f.name == DB { DB.to_owned() } else { format!("records/{}", f.name) };
         let path = root.join(&name);
+        if !f.chunks.is_empty() {
+            chunks::fetch(&path, &name, f, peers)?;
+            continue;
+        }
         let mut error = None;
         for peer in peers {
             let transfer = (|| -> Result<()> {

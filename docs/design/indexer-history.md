@@ -43,6 +43,15 @@ declaration identities in stable order. It excludes local row numbers, the block
 window, pending preparations and supplemental proofs. A match does not establish
 that all historical blocks were captured.
 
+Files larger than 16 MiB are served as numbered parts, such as
+`index.sqlite3.part-00000000`. The signed manifest commits to the BLAKE3 digest of
+each part in order and to the digest and size of the reassembled file. Keep the
+names and directory structure. Allow temporary space for the largest file to be
+split. A reader retries a short or corrupt part across the configured mirrors,
+up to two passes, without downloading earlier parts again. The partial download is
+discarded if the command exits. Existing single-file releases are still readable.
+Older readers reject a manifest with parts.
+
 Publish only the resulting directory. Serve it as static files over HTTPS with Content-Length,
 no redirects or transfer encoding. Peers can copy and serve those files independently. No
 service starts automatically. Distribute the printed public key, first log start hash and
