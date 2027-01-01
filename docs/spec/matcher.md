@@ -82,7 +82,7 @@ its reserve, carrier and escrow, from which its buying power follows), the listi
 `amend` event records the replaced terms (`order_amends` keeps them for a reorg).
 Its exposure and age restart from the continuation's UTXO DAA, as for any new UTXO (the touch rule §4.1 reads the UTXO
 DAA as well as the custody's). Any other continuation of a cancel (no record, a failing record, a second output with
-the id) is unproven: listed nowhere, in no book, depth or count.
+the id) is unproven: listed nowhere, in no book, depth or count, and no later amend, sweep or fill from it changes that.
 
 If-done exits are derived from the entry: the exit's state is the committed `exitState` with
 `amountLeft := n` (a pair exit also `custody :=` its custody: n of A for a buy-first entry, the proceeds plus the
