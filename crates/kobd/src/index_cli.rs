@@ -216,7 +216,8 @@ fn migrate_about() -> &'static str {
 /// The tools of `kobd db`.
 #[derive(Subcommand)]
 pub enum DbSub {
-    /// Fetch missing KCC-23 launch proofs for known tokens on a stopped indexer.
+    /// Fetch missing KCC-23 launch proofs for known tokens on a stopped indexer, and list their open orders by the
+    /// declared decimals.
     FetchDeclarations {
         /// HTTPS origin of an indexer. No publisher key is needed.
         #[arg(long)]
@@ -224,6 +225,10 @@ pub enum DbSub {
         /// A locally observed covenant ID. Repeat for more tokens.
         #[arg(long, required = true, value_parser = crate::hex::Hash32::parse)]
         token: Vec<crate::hex::Hash32>,
+        /// Fetch the proofs an earlier run stored again, for example from another peer. A proof captured from the
+        /// chain is never replaced.
+        #[arg(long)]
+        replace: bool,
     },
     /// Rebuild a NEW database from the record log (the log is not modified), then follow the node
     /// from its cursor.
@@ -651,7 +656,7 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
     let cfg = build_config(&opts)?;
     match a.sub {
         DbSub::Info { .. } => unreachable!("answered above"),
-        DbSub::FetchDeclarations { peer, token } => declarations::run(&cfg, &peer, token)?,
+        DbSub::FetchDeclarations { peer, token, replace } => declarations::run(&cfg, &peer, token, replace)?,
 
         DbSub::Replay { onto_database: true } => {
             let f = indexer::replay_onto_database(&cfg)?;

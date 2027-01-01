@@ -1032,7 +1032,7 @@ fn token_events_and_a_declaration_do_not_grow_with_other_tokens() {
         vec![
             ("token events of a token", steps(&conn, || token_events(&conn, Some(&t), 50).unwrap()).1),
             ("token events", steps(&conn, || token_events(&conn, None, 50).unwrap()).1),
-            ("declaration", steps(&conn, || crate::indexer::kcc23::proof_json(&conn, &t).unwrap()).1),
+            ("declaration", steps(&conn, || crate::indexer::kcc23::metadata_proof(&conn, &t).unwrap()).1),
         ]
     };
     grow(0, 20_000);

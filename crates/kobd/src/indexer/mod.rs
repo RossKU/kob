@@ -154,7 +154,7 @@ fn ingest_config(cfg: &IndexerConfig) -> IngestConfig {
     }
 }
 
-fn processor(cfg: &IndexerConfig, tokens: Arc<TokenAllowlist>) -> Processor {
+pub(crate) fn processor(cfg: &IndexerConfig, tokens: Arc<TokenAllowlist>) -> Processor {
     Processor { tokens, rules: cfg.rules.clone() }
 }
 

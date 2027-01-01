@@ -190,7 +190,7 @@ pub fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream,
     Err(errors.join("; "))
 }
 
-/// The most a GET answer may be, in bytes. The answers of the resolver are small.
+/// The most a GET answer of [`http_get`] may be, in bytes. The answers of the resolver are small.
 const MAX_BODY: usize = 64 * 1024;
 
 /// Makes a `GET url` over HTTP/1.1 with `Connection: close`.
@@ -199,6 +199,11 @@ const MAX_BODY: usize = 64 * 1024;
 /// most `timeout`, with every address of the host tried and the answer read. A server that
 /// answers a byte at a time does not hold it longer.
 pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
+    http_get_up_to(url, timeout, MAX_BODY)
+}
+
+/// [`http_get`] of an answer of at most `max` bytes, its headers included.
+pub fn http_get_up_to(url: &str, timeout: Duration, max: usize) -> Result<(u16, String), String> {
     let t = target(url)?;
     let deadline = Instant::now() + timeout;
     let mut s = connect_until(&t, deadline, timeout)?;
@@ -221,8 +226,8 @@ pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
             Ok(0) => break,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);
-                if raw.len() > MAX_BODY {
-                    return Err(format!("GET {url}: answer larger than {MAX_BODY} bytes"));
+                if raw.len() > max {
+                    return Err(format!("GET {url}: answer larger than {max} bytes"));
                 }
             }
             // A TLS peer that closes without close_notify. What was read is the answer, because of

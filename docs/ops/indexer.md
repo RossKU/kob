@@ -909,7 +909,7 @@ own programs connect and one shared set of limits is right; with a proxy in fron
 Flags of note: `--reorg-window-hours` (default 12, consensus finality), `--no-record-log` (disables
 the permanent record log: then a lost or outdated database can only be rebuilt from what the node
 still retains; not recommended). `kobd --indexer` follows and serves (the indexer alone); the database tools are `kobd db replay`, `export-orders`,
-`export-book` (the matcher's `--book-file` snapshot), `import-orders`, `rebase`, `migrate`; the logo reports are `kobd logo-reports`.
+`export-book` (the matcher's `--book-file` snapshot), `import-orders`, `rebase`, `migrate`, `fetch-declarations` (7.9); the logo reports are `kobd logo-reports`.
 `kobd --executor` (Part A) embeds this indexer together with the matcher and the keepers and takes
 the same options.
 
@@ -2046,7 +2046,7 @@ rebase plus import. Delete the database, replay from the log, and compare `expor
 with the live instance (7.6). Restore a backup on a clean machine and compare against the live
 instance.
 
-#### Fetching missing declarations
+#### 7.9 Fetching missing declarations
 
 On a stopped indexer, name a peer and the locally known tokens whose KCC-23 launch
 proofs you want. Repeat `--token` for more IDs. No publisher key is needed.
@@ -2056,12 +2056,31 @@ kobd db fetch-declarations --network testnet-10 --data-dir ./index \
   --peer https://peer.example --token "$COVENANT_ID"
 ```
 
-Only missing proofs are requested. A 404 leaves the token unchanged. An invalid reply
-or a proof for another covenant aborts the batch. The client accepts up to 64 KiB per
-HTTP response. It recomputes both transaction IDs and the covenant ID. A proof binds
-metadata to a token but does not establish network acceptance. Locally captured proofs
-take precedence. Supplemental proofs affect display metadata only. They survive a
-database backup. Fetch them again after rebuilding from the record log.
+Only missing proofs are requested, and each is stored on its own. A 404 leaves the token
+unchanged. An invalid reply or a proof for another covenant is refused and named, the
+other tokens go on, and the command ends with an error. A busy peer (429) is asked again
+for about 15 seconds. When the peer stops answering, what is stored stays and a second
+run asks for the rest. A reply may be up to 1 MiB. Locally captured proofs take
+precedence and are never replaced.
+
+**What the peer can say.** The client recomputes both transaction IDs and the covenant ID.
+The covenant ID commits to the preparation with its declaration and to the token's genesis
+outputs, so the peer cannot change a name, a symbol or the decimals. It does not commit to
+the rest of the genesis: its payload, version, lock time and other outputs, and so its
+transaction ID. A genesis that does not show a lock the declaration names is refused. To ask
+another peer for a proof that an earlier run stored, add `--replace`. A proof binds metadata
+to a token but does not establish network acceptance.
+
+**What it changes.** The decimals count as those of a captured declaration: in the token
+views, in the price basis of trades, candles, statistics and depth, and in the listing. An
+order at another scale is not listed (`non_standard_scale`), and the command lists the
+token's open orders anew by this rule. The next start rebuilds the token's candles when
+their basis changed. Creator locks are the exception: `GET /v1/creator-locks` and the
+release of automatic locks use captured declarations only.
+
+These proofs are in the database and in its backups, not in the record log. Fetch them again
+after a rebuild from the log. Until then the index lists the token's orders as if it were not
+declared.
 
 ### 8. Backups
 
@@ -2074,7 +2093,8 @@ database backup. Fetch them again after rebuilding from the record log.
   is consistent while the indexer runs (WAL). It is a convenience (it saves a replay); it is
   rebuildable from the log, except for the token preparations still waiting for their genesis: those are in the database
   only (`docs/spec/token-metadata.md`, section 4). A store rebuilt or brought forward from the log lacks the ones of the frames it
-  replayed, and a token whose genesis comes after that shows no declaration there. So back the database up often.
+  replayed, and a token whose genesis comes after that shows no declaration there. The launch proofs fetched from a peer (7.9) are in
+  the database only too. So back the database up often.
 * The node database is rebuildable and needs no backup.
 
 **Restoring.** Never restore the record log from a backup over a newer live log (the newer frames are the history the

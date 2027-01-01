@@ -20,7 +20,7 @@ indexed, listed, matched and kept like their KCC-20 twins; a book is one family'
 | `kobd --executor --indexer` | the same over a full store with the record log | operator hot key | the indexer's own store (in process) |
 | `kobd --indexer` | indexer + read API | none | the node |
 | `kobd config check` | the configuration read offline: what a start would use, and `PROBLEM:` lines (exit 1) for what it would refuse; no node is contacted, nothing is written | none (the key file's access and funding address are reported, never the secret) | `kobd.toml` |
-| `kobd db <tool>` | the database tools of a data directory (`info`, `migrate`, `replay`, `export-orders`, `export-book`, `import-orders`, `rebase`); `kobd db info [--json]` is read-only and offline and works next to a running executor | none | the data directory |
+| `kobd db <tool>` | the database tools of a data directory (`info`, `migrate`, `replay`, `export-orders`, `export-book`, `import-orders`, `rebase`, `fetch-declarations`); `kobd db info [--json]` is read-only and offline and works next to a running executor | none | the data directory |
 | `kobd logo-reports` | the token-logo reports of a data directory (`list`, `restore`, `hide`, `export`, `import`) | none | the data directory |
 | `match`, `keep` | matcher, keepers | operator hot key | a book snapshot file (`--book-file`) |
 | `x402` | x402 facilitator (verify, settle) | none | no book; finality from the node's UTXO set |
