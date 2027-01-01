@@ -95,7 +95,7 @@ fn fetch(
     ids.sort_unstable();
     ids.dedup();
     for id in &ids {
-        ensure!(reads::token_known(conn, id)?, "token {id} is unknown locally");
+        ensure!(observed(conn, id)?, "token {id} is unknown locally");
     }
     let mut r = Report::default();
     let mut failures = 0;
@@ -133,6 +133,15 @@ fn fetch(
         }
     }
     Ok(r)
+}
+
+/// Whether the store holds an order, an event or a holding of the token. One that was never traded is in no token view, but
+/// its holders see it in their wallets and look up its name.
+fn observed(conn: &Connection, id: &Hash32) -> Result<bool> {
+    Ok(reads::token_known(conn, id)?
+        || conn
+            .prepare_cached("SELECT 1 FROM holding_programs WHERE token_id = (SELECT id FROM ids WHERE h = ?1)")?
+            .exists([&id.0[..]])?)
 }
 
 /// The proof to store for `id` from a peer's answer.
@@ -192,6 +201,13 @@ mod tests {
         assert_eq!(fetch(&mut c, &p, &[id], false, &[], |_| panic!()).unwrap(), Report { held: 1, ..Report::default() });
         // An unknown id ends the run before the peer is asked for any.
         assert!(fetch(&mut c, &p, &[other, Hash32::ZERO], false, &[], |_| panic!()).is_err());
+        // A holding alone makes a token known.
+        let (held, proof) = fixture(&c, 3);
+        c.execute("DELETE FROM token_events WHERE token_cov_id = ?1", [&held.0[..]]).unwrap();
+        assert!(fetch(&mut c, &p, &[held], false, &[], |_| panic!()).is_err());
+        c.execute("INSERT INTO ids (h) VALUES (?1)", [&held.0[..]]).unwrap();
+        c.execute("INSERT INTO holding_programs SELECT id, 'KCC20', 1 FROM ids WHERE h = ?1", [&held.0[..]]).unwrap();
+        assert_eq!(fetch(&mut c, &p, &[held], false, &[], |_| Ok(Some(proof.clone()))).unwrap().stored, 1);
         // `--replace` asks again for a fetched proof.
         let again = fetch(&mut c, &p, &[id], true, &[], |_| Ok(Some(body.clone()))).unwrap();
         assert_eq!(again, Report { stored: 1, ..Report::default() });

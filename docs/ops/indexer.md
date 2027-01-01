@@ -2048,8 +2048,8 @@ instance.
 
 #### 7.9 Fetching missing declarations
 
-On a stopped indexer, name a peer and the locally known tokens whose KCC-23 launch
-proofs you want. Repeat `--token` for more IDs. No publisher key is needed. Give the
+On a stopped indexer, name a peer and the tokens whose KCC-23 launch proofs you want. The
+index must have seen an order, an event or a holding of each. Repeat `--token` for more IDs. No publisher key is needed. Give the
 configuration the indexer runs with, because the token's orders are listed again by its
 rules and token list.
 
