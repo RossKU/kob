@@ -272,7 +272,21 @@ fn both_commands_parse() {
         "ws://127.0.0.1",
     ])
     .unwrap();
-    Db::try_parse_from(["db", "publish-history", "--out", "public", "--signing-key", "key", "--sequence", "1"]).unwrap();
+    Db::try_parse_from([
+        "db",
+        "publish-history",
+        "--out",
+        "public",
+        "--signing-key",
+        "key",
+        "--sequence",
+        "1",
+        "--check-settled",
+        "--verify-replay",
+        "--rpc-url",
+        "ws://127.0.0.1",
+    ])
+    .unwrap();
 }
 
 #[tokio::test]
@@ -350,4 +364,37 @@ async fn matching_cursor_and_frame_count_do_not_hide_bad_holdings() {
     let e = publish(&src, &f.publish, None).unwrap_err().to_string();
     assert!(e.contains("token_holdings"), "{e}");
     assert!(!f.publish.out.exists());
+}
+
+#[tokio::test]
+async fn chunk_retry_uses_only_the_missing_part_and_checks_the_whole_file() {
+    let f = fixture().await;
+    let mut m = choose(&f.config, &f.join).unwrap().manifest;
+    let dir = f.dir.path();
+    let a = dir.join("a");
+    let b = dir.join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    let src = a.join(DB);
+    let file = File::create(&src).unwrap();
+    file.set_len(chunks::SIZE + 11).unwrap();
+    drop(file);
+    let parts = chunks::publish(&src).unwrap();
+    assert_eq!(parts.chunks.len(), 2);
+    let last = format!("{DB}.part-00000001");
+    // The first peer has a good first part and a short last part. The second has only the last.
+    fs::rename(a.join(&last), b.join(&last)).unwrap();
+    fs::write(a.join(&last), [0; 4]).unwrap();
+    let peers = [a.display().to_string(), b.display().to_string()];
+    let dst = dir.join("assembled");
+    chunks::fetch(&dst, DB, &parts, &peers).unwrap();
+    assert_eq!(entry(&dst, DB.to_owned()).unwrap().blake3, parts.blake3);
+    m.files[0] = parts;
+    validate_files(&m.files, 64 << 20).unwrap();
+    m.files[0].blake3 = Hash32::ZERO;
+    assert!(chunks::fetch(&dst, DB, &m.files[0], &peers).is_err());
+    fs::write(b.join(last), [1; 11]).unwrap();
+    assert!(chunks::fetch(&dst, DB, &m.files[0], &peers).unwrap_err().to_string().contains("no valid copy"));
+    m.files[0].chunks.pop();
+    assert!(validate_files(&m.files, 64 << 20).is_err());
 }
