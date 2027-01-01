@@ -161,11 +161,7 @@ async fn an_amend_is_listed_by_the_rules_like_a_new_order() {
     // Listed again by a declaration that was fetched later, it is judged as amended. As placed it would pass.
     {
         let g = c.hs.ingest.lock().unwrap();
-        let prep = kcc23_prep(1, kob_protocol::kcc23::encode(r#"{"name":"Three","symbol":"THR","decimals":3}"#).unwrap());
-        let (genesis, id) = kcc23_genesis(&prep, 0, 1);
-        let proof = kob_protocol::kcc23::LaunchProof::of(&prep, &genesis, kaspa_consensus_core::Hash::from_bytes(id.0));
-        let key = format!("kcc23:{}", Hash32(TOKEN_COV));
-        kobd::indexer::db::meta_set(g.conn(), &key, &serde_json::to_string(&proof).unwrap()).unwrap();
+        fetch_declaration(g.conn(), 3);
         g.conn().execute("UPDATE orders SET unlisted_reason = 'non_standard_scale'", []).unwrap();
         let rules = kobd::tokens::ListingRules { require_allowlist: false, ..rules };
         let open = kobd::indexer::processor::Processor { tokens: Default::default(), rules };

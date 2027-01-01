@@ -1343,7 +1343,8 @@ impl Processor {
     ///
     /// A launch proof fetched from a peer can come after orders that were listed without it. An index that captured the
     /// declaration refused those at another scale (`non_standard_scale`), and listed those at the declared scale even
-    /// where the program of the token has another default. So does this one from here on.
+    /// where the program of the token has another default. So does this one from here on. The exits of an if-done entry come
+    /// back with it, also when the entry itself is complete.
     ///
     /// It is an offline tool's step, not a block's, so it leaves no `order_amends` row. A reorg that takes back an amend from
     /// before it brings back the listing of that time too.
@@ -1361,34 +1362,44 @@ impl Processor {
         )?;
         // As of the latest amend, which was judged when it came, else as of the placement.
         // A lean store drops the output of an amend once a fill has spent it. Such an order is judged as it was placed.
-        type Row = (Vec<u8>, String, Vec<u8>, i64, i64);
+        type Row = (Vec<u8>, String, Vec<u8>, i64, i64, bool);
         let rows: Vec<Row> = conn
             .prepare(concat!(
                 "SELECT o.covenant_id, o.contract, COALESCE(",
                 sql_ustate!("a", "o"),
                 ", ",
                 sql_genesis!("o"),
-                "), COALESCE(a.created_daa, o.genesis_daa), COALESCE(a.value, o.genesis_value, u.value) FROM orders o \
+                "), COALESCE(a.created_daa, o.genesis_daa), COALESCE(a.value, o.genesis_value, u.value), \
+                 o.id IN (SELECT order_id FROM order_state WHERE status IN ('open', 'partial')) AS live FROM orders o \
                  LEFT JOIN order_utxos u ON u.txid = o.genesis_txid AND u.idx = o.genesis_out \
                  LEFT JOIN order_utxos a ON a.order_id = o.id AND a.txid = (SELECT e.txid FROM order_events e \
                  WHERE e.order_id = o.id AND e.kind = 'amend' ORDER BY e.id DESC LIMIT 1)",
                 sql_order_ids!("o"),
                 " WHERE o.token_id = (SELECT id FROM ids WHERE h = ?1) AND o.quote_id IS NULL AND o.listed = 0 \
                  AND o.unlisted_reason = 'non_standard_scale' AND o.scale = ?2 AND COALESCE(o.genesis_value, u.value) IS NOT NULL \
-                 AND o.id IN (SELECT order_id FROM order_state WHERE status IN ('open', 'partial')) \
+                 AND (live OR EXISTS (SELECT 1 FROM orders x JOIN order_state s ON s.order_id = x.id WHERE x.parent = o.covenant_id \
+                 AND x.unlisted_reason = 'parent_unlisted' AND s.status IN ('open', 'partial'))) \
                  ORDER BY o.genesis_block, o.covenant_id"
             ))?
-            .query_map(params![&token.0[..], scale], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .query_map(params![&token.0[..], scale], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let mut came = 0;
-        for (cov, contract, span, daa, value) in rows {
+        for (cov, contract, span, daa, value, live) in rows {
             let Some(cov) = Hash32::from_slice(&cov) else { continue };
             let Some((listed, reason)) = self.listing_of_stored(conn, &cov, &contract, &span, daa, value)? else { continue };
             conn.execute(
                 "UPDATE orders SET listed = ?2, unlisted_reason = ?3 WHERE covenant_id = ?1",
                 params![&cov.0[..], listed as i64, reason],
             )?;
-            came += usize::from(listed);
+            if listed {
+                came += usize::from(live);
+                came += conn
+                    .prepare_cached(
+                        "UPDATE orders SET listed = 1, unlisted_reason = NULL WHERE parent = ?1 AND unlisted_reason = 'parent_unlisted' \
+                         AND EXISTS (SELECT 1 FROM order_state s WHERE s.order_id = orders.id AND s.status IN ('open', 'partial'))",
+                    )?
+                    .execute([&cov.0[..]])?;
+            }
         }
         Ok((came, left))
     }
