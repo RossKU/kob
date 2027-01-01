@@ -1,13 +1,15 @@
 //! Replay only. Before a163fa7, KobBid.fill had four arguments and a fixed refund slot.
 //! Never add this template to the live extractor, order builders or matcher.
 
+use super::db::DbResult;
 use super::record::{RecIn, TxRecord};
 use crate::model;
-use crate::script::{script_int, spk_bytes};
+use crate::script::spk_bytes;
 use kob_protocol::artifacts::TemplateId::KobBid;
 use kob_protocol::payload::{self, Record, RecoveredOrder};
 use kob_protocol::retired::{self, RetiredTemplate, Retirement};
 use kob_protocol::state::AnyState;
+use rusqlite::Connection;
 use std::borrow::Cow;
 
 /// Dispatch tag of fill(nb, tokIn, t, form) in the RefundSlot retirement.
@@ -38,12 +40,10 @@ pub(super) fn recover(rec: &TxRecord, record: &Record) -> Option<RecoveredOrder>
 
 /// Whether a reveal under the retired hash calls one of its entries.
 ///
-/// `cancel` and `refund` have today's tags and arguments. Only `fill` differs.
+/// `cancel` and `refund` have today's tags and arguments. Only `fill` differs. The covenant reads `t` and `form` only in
+/// some modes, so what a fill pushed there is no reason to drop it.
 pub(super) fn is_call(state: &[u8], tag: [u8; 4], args: &[Vec<u8>]) -> bool {
-    let fill = tag == FILL
-        && args.len() == 4
-        && matches!(model::nb(&args[0]), Some(model::Nb::Fill(_)))
-        && args[1..].iter().all(|a| script_int(a).is_some());
+    let fill = tag == FILL && args.len() == 4 && matches!(model::nb(&args[0]), Some(model::Nb::Fill(_)));
     (fill || matches!(model::entry_name(KobBid, tag), Some("cancel" | "refund"))) && AnyState::decode(KobBid, state).is_ok()
 }
 
@@ -58,6 +58,19 @@ pub(super) fn continuation(before: Option<&AnyState>, n: i64, output: &[u8]) -> 
     let after =
         if d.mode == kob_protocol::state::MODE_ACCUMULATE { before.with_bought(d.bought.checked_add(n)?)? } else { before.clone() };
     (spk_bytes(&template().spk(&after.encode()).ok()?) == output).then_some(after)
+}
+
+/// The bids of this template that the store holds open.
+///
+/// A log holds no cancel or refund of a bid its store did not track, so a replay that rebuilds such a bid cannot end it.
+pub(super) fn open_bids(conn: &Connection) -> DbResult<u64> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM order_state s CROSS JOIN orders o ON o.id = s.order_id \
+         WHERE s.status IN ('open', 'partial') AND o.template_id = (SELECT id FROM ids WHERE h = ?1)",
+        [&template().hash[..]],
+        |r| r.get(0),
+    )?;
+    Ok(n as u64)
 }
 
 /// Project the old fill onto the processor's argument positions in memory only.

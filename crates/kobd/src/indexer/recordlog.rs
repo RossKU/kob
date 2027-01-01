@@ -2316,6 +2316,115 @@ mod tests {
         assert!(historical_bid::recover(&place, record).is_none());
     }
 
+    /// A replayed fill of the retired bid reads as the store of its time read it: the filled amount, what is left, and the
+    /// refund at the fixed slot `outputs - 1 - input`, also with two bids in one transaction and across a reorg.
+    #[test]
+    fn a_replayed_retired_bid_keeps_its_partial_fills_and_refunds() {
+        use crate::indexer::{db, historical_bid, ingest::Ingest, reads};
+        use crate::testkit::{bid, processor, MAKER_A, WHOLE};
+        use kob_protocol::{payload, state::AnyState};
+        let old = historical_bid::template();
+        let state = AnyState::KobBid(bid(MAKER_A, 245_000_000));
+        let AnyState::KobBid(b) = &state else { unreachable!() };
+        let value = b.escrow(10 * WHOLE, 3).unwrap() as u64;
+        let spk = old.spk(&state.encode()).unwrap();
+        let spk_raw = crate::script::spk_bytes(&spk);
+        let place = |i: u8| {
+            let mut tx = cross_tx(i, 0, [0; 4], vec![]);
+            tx.inputs.remove(0);
+            tx.inputs[0].index = u32::from(i);
+            let script = kob_protocol::tx::spk_to_string(&spk);
+            let cov = Hash32(payload::genesis_covenant_id(tx.inputs[0].txid.0, u32::from(i), &[(0, value, script)]).unwrap());
+            tx.payload = payload::encode(&[payload::Record::order(0, &state, None, None)]).unwrap();
+            tx.outputs[0] = RecOut { value, spk: spk_raw.clone(), cov: Some((0, cov)) };
+            (tx, cov)
+        };
+        // A fill of `n` base units of each `(txid, index, covenant id)`, with `outputs` outputs of the values 1000, 1001, ...
+        let fill = |i: u8, spent: &[(Hash32, u32, Hash32)], n: i64, outputs: u64| {
+            let mut tx = cross_tx(i, 0, [0; 4], vec![]);
+            tx.inputs = spent
+                .iter()
+                .map(|(txid, index, cov)| RecIn {
+                    txid: *txid,
+                    index: *index,
+                    cov: Some(*cov),
+                    daa: 100,
+                    reveal: Some(Reveal {
+                        template: TemplateId::KobBid,
+                        state: state.encode(),
+                        tag: historical_bid::FILL,
+                        args: vec![n.to_le_bytes().to_vec(), vec![1], vec![], vec![]],
+                    }),
+                })
+                .collect();
+            tx.outputs = (0..outputs).map(|k| RecOut { value: 1_000 + k, spk: vec![], cov: None }).collect();
+            tx
+        };
+        // The frame as the older build wrote it: this build's, under the retired hash.
+        let logged = |i: u8, tx: TxRecord| {
+            let mut body = batch_of(i, vec![tx]).encode(0);
+            assert_eq!(&body[5..37], &template(TemplateId::KobBid).hash);
+            body[5..37].copy_from_slice(&old.hash);
+            let decoded = LogBatch::decode(&body).unwrap();
+            assert_eq!(decoded.stats.dropped(), 0);
+            decoded.batch
+        };
+        let ctx = reads::ReadCtx { node_daa: Some(110), settle_depth_daa: 0, now_unix: None };
+        let order = |db: &Ingest, cov: &Hash32| reads::order(db.conn(), &ctx, cov).unwrap().unwrap();
+        let refunds = |db: &Ingest, cov: &Hash32| -> Vec<Option<String>> {
+            let events = reads::order_events(db.conn(), &ctx, cov, 20, None).unwrap().items;
+            let of = |e: &reads::EventView| e.detail.as_ref()?.get("refund_value")?.as_str().map(str::to_string);
+            events.iter().filter(|e| e.kind == "fill").map(of).collect()
+        };
+        let (place_a, a) = place(1);
+        let (place_b, b_id) = place(2);
+        // The covenant reads no `t` at a fixed price, so a push that is no number there does not drop the fill.
+        let mut odd = fill(5, &[(place_b.txid, 0, b_id)], WHOLE, 3);
+        odd.inputs[0].reveal.as_mut().unwrap().args[2] = vec![0x11; 12];
+        logged(1, odd);
+
+        // Two placements. Each is open until its end is in the log.
+        let mut ing = Ingest::new(db::open_memory("mainnet").unwrap(), processor(), None);
+        ing.replay(vec![(0, batch_of(0, vec![place_a.clone(), place_b.clone()]))]).unwrap();
+        assert_eq!(historical_bid::open_bids(ing.conn()).unwrap(), 2);
+
+        // A partial fill of the first: output 1 continues the bid under the old script.
+        let mut part = fill(3, &[(place_a.txid, 0, a)], 4 * WHOLE, 3);
+        part.outputs[1] = RecOut { value: value / 2, spk: spk_raw.clone(), cov: Some((0, a)) };
+        ing.replay(vec![(1, logged(1, part.clone()))]).unwrap();
+        let v = order(&ing, &a);
+        assert_eq!((v.status.as_str(), v.filled_amount.as_str()), ("partial", (4 * WHOLE).to_string().as_str()));
+        assert!(v.state_known && v.cancel_only == Some(true));
+        assert_eq!(v.current.as_ref().map(|c| c.index), Some(1));
+        assert_eq!(refunds(&ing, &a), vec![None]);
+
+        // The last fill of both bids in one transaction of five outputs. The slots are 4 and 3.
+        let both = fill(4, &[(part.txid, 1, a), (place_b.txid, 0, b_id)], 6 * WHOLE, 5);
+        let end = logged(2, both);
+        ing.replay(vec![(2, end.clone())]).unwrap();
+        let ended = |ing: &Ingest| {
+            assert_eq!((order(ing, &a).status.as_str(), order(ing, &a).filled_amount), ("filled", (10 * WHOLE).to_string()));
+            assert_eq!(order(ing, &b_id).filled_amount, (6 * WHOLE).to_string());
+            assert_eq!(refunds(ing, &a), vec![None, Some("1004".into())]);
+            assert_eq!(refunds(ing, &b_id), vec![Some("1003".into())]);
+            assert_eq!(historical_bid::open_bids(ing.conn()).unwrap(), 0);
+        };
+        ended(&ing);
+
+        // The block of that fill is reorged out, then the same transaction is accepted again.
+        let mut reorg = batch_of(3, vec![]);
+        reorg.start = end.cursor.hash;
+        reorg.removed = vec![end.blocks[0].hash];
+        reorg.blocks.clear();
+        reorg.cursor = LogCursor { hash: end.start, daa: 101 };
+        ing.replay(vec![(3, reorg)]).unwrap();
+        assert_eq!(order(&ing, &a).status, "partial");
+        assert_eq!(order(&ing, &b_id).status, "open");
+        assert_eq!(historical_bid::open_bids(ing.conn()).unwrap(), 2);
+        ing.replay(vec![(4, end)]).unwrap();
+        ended(&ing);
+    }
+
     #[test]
     fn frames_this_build_cannot_decode_are_kept_and_skipped() {
         let d = tempfile::tempdir().unwrap();

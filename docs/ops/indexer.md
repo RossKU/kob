@@ -1787,7 +1787,11 @@ database. So does a token-holding order (an ask, a pair order, a conditional or 
 the build no longer pins (`placement:payload: unknown token program`); a bid on such a token is kept, but its in-place amends
 become non-closing `cancel` events. The plain `KobBid` retired by `a163fa7` (`3dbfad20`) is the one exception among the
 templates: a replay rebuilds it with its fills, cancel and refund, under its retired hash, so it stays cancel-only and out of every
-book (its in-place amends become non-closing `cancel` events). The replay prints its rejects by reason. Before a build stops pinning a token program, end
+book. Its in-place amends, sweeps and releases of a bought-custody become non-closing `cancel` events, the fee of a later fill uses the
+tip before the amend, and an import of it is dropped and counted. A log whose store did not track such a bid (one rebuilt by a build
+between that retirement and this exception) has no record of its cancel or refund, so the rebuilt bid stays open. The replay prints how
+many of them are open. To end those that are spent, let the indexer catch up, stop it, and run `kobd db rebase --to <hash>` with the
+`cursor_hash` of `kobd db info --json`: an order output the node no longer has is closed with the reason `gap`. The replay prints its rejects by reason. Before a build stops pinning a token program, end
 every order on it with the old build and keep a `VACUUM INTO` snapshot taken before the switch: a replay cannot rebuild that
 history (in the TN10 soak, the 26,348 orders of 2026-10-07 to 10-10 on the retired 8x8 program `40fef59a`, all ended before
 the switch, are such a case: drill of 2026-10-20, `docs/reports/TN10-TEST-2026-10.md`). A frame that carries a KCC-23 declaration section (a candidate preparation, or a genesis with the preparations it
