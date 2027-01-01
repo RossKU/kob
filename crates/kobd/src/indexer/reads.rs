@@ -741,12 +741,12 @@ fn open_view(
     })
 }
 
-/// The KCC-23 declarations the indexer holds (one primary-key lookup per view), and so the decimals of each token: its
+/// The KCC-23 declarations the indexer holds (up to two primary-key lookups per view), and so the decimals of each token: its
 /// declaration, else its registry entry, else its program's default ([`resolve_decimals`]).
 fn decorate_decimals(conn: &Connection, out: &mut [TokenView]) -> DbResult<()> {
     for v in out {
         if let Ok(id) = crate::hex::Hash32::parse(&v.covenant_id) {
-            let declared = super::kcc23::declaration_decimals(conn, &id)?;
+            let declared = super::kcc23::display_decimals(conn, &id)?;
             if declared.is_some() {
                 v.declaration = Some(true);
             }
@@ -824,7 +824,7 @@ fn program_default_of(hash: Option<&Hash32>, registry_id: Option<&str>) -> Optio
 /// the template hashes its order placements recorded. Two programs for one covenant id name
 /// none. `None` falls back to the scale of the first order.
 pub fn token_decimals(conn: &Connection, tokens: &TokenAllowlist, token: &Hash32) -> DbResult<Option<u32>> {
-    let declared = super::kcc23::declaration_decimals(conn, token)?.flatten();
+    let declared = super::kcc23::display_decimals(conn, token)?.flatten();
     let entry = tokens.get(token);
     let registry = entry.and_then(|t| t.decimals);
     if declared.is_some() || registry.is_some() {

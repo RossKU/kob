@@ -6,6 +6,8 @@
 //!   import-orders, rebase.
 //! - The token-logo reports, `kobd logo-reports <command>`.
 
+mod declarations;
+
 use crate::config::NodeConfig;
 use crate::config::{IndexerConfig, StartMode};
 use crate::indexer::{self, Indexer};
@@ -214,6 +216,15 @@ fn migrate_about() -> &'static str {
 /// The tools of `kobd db`.
 #[derive(Subcommand)]
 pub enum DbSub {
+    /// Fetch missing KCC-23 launch proofs for known tokens on a stopped indexer.
+    FetchDeclarations {
+        /// HTTPS origin of an indexer. No publisher key is needed.
+        #[arg(long)]
+        peer: String,
+        /// A locally observed covenant ID. Repeat for more tokens.
+        #[arg(long, required = true, value_parser = crate::hex::Hash32::parse)]
+        token: Vec<crate::hex::Hash32>,
+    },
     /// Rebuild a NEW database from the record log (the log is not modified), then follow the node
     /// from its cursor.
     Replay {
@@ -640,6 +651,8 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
     let cfg = build_config(&opts)?;
     match a.sub {
         DbSub::Info { .. } => unreachable!("answered above"),
+        DbSub::FetchDeclarations { peer, token } => declarations::run(&cfg, &peer, token)?,
+
         DbSub::Replay { onto_database: true } => {
             let f = indexer::replay_onto_database(&cfg)?;
             let r = &f.replay;
