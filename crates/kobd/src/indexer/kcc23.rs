@@ -641,6 +641,18 @@ pub fn proof_json(conn: &Connection, covenant_id: &Hash32) -> DbResult<Option<St
     Ok(Some(serde_json::to_string(&proof).map_err(|e| DbError::Invalid(format!("launch proof: {e}")))?))
 }
 
+pub(crate) fn metadata_key(id: &Hash32) -> String {
+    format!("kcc23:{id}")
+}
+
+/// Only for public metadata and market views. A captured declaration always wins.
+pub(crate) fn metadata_proof(conn: &Connection, id: &Hash32) -> DbResult<Option<String>> {
+    match proof_json(conn, id)? {
+        Some(json) => Ok(Some(json)),
+        None => Ok(super::db::meta_get(conn, &metadata_key(id))?),
+    }
+}
+
 /// Moves declarations stored with a whole proof to the shared form, `limit` at most.
 ///
 /// Such a row holds the whole proof once per covenant id. The preparation and genesis go to
@@ -919,13 +931,20 @@ pub fn declared(conn: &Connection, covenant_id: &Hash32) -> DbResult<bool> {
 /// `None` means no declaration, and `Some(None)` a declaration that names no usable `decimals`. The
 /// stored proof was verified when it was kept, so only the declaration's own payload is read again.
 pub fn declaration_decimals(conn: &Connection, covenant_id: &Hash32) -> DbResult<Option<Option<u32>>> {
-    let Some(json) = proof_json(conn, covenant_id)? else { return Ok(None) };
-    let decimals = serde_json::from_str::<LaunchProof>(&json)
+    Ok(proof_json(conn, covenant_id)?.as_deref().map(decimals))
+}
+
+/// Historical proofs can supply a display scale without changing the processor's listing rules.
+pub(crate) fn display_decimals(conn: &Connection, id: &Hash32) -> DbResult<Option<Option<u32>>> {
+    Ok(metadata_proof(conn, id)?.as_deref().map(decimals))
+}
+
+fn decimals(json: &str) -> Option<u32> {
+    serde_json::from_str::<LaunchProof>(json)
         .ok()
         .and_then(|p| kcc23::TokenDeclaration::from_payload(&p.preparation.payload).ok())
         .and_then(|d| d.decimals)
-        .map(u32::from);
-    Ok(Some(decimals))
+        .map(u32::from)
 }
 
 #[cfg(test)]
