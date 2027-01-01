@@ -2049,34 +2049,38 @@ instance.
 #### 7.9 Fetching missing declarations
 
 On a stopped indexer, name a peer and the locally known tokens whose KCC-23 launch
-proofs you want. Repeat `--token` for more IDs. No publisher key is needed.
+proofs you want. Repeat `--token` for more IDs. No publisher key is needed. Give the
+configuration the indexer runs with, because the token's orders are listed again by its
+rules and token list.
 
 ```sh
-kobd db fetch-declarations --network testnet-10 --data-dir ./index \
+kobd db fetch-declarations --config ./kobd.toml \
   --peer https://peer.example --token "$COVENANT_ID"
 ```
 
 Only missing proofs are requested, and each is stored on its own. A 404 leaves the token
 unchanged. An invalid reply or a proof for another covenant is refused and named, the
 other tokens go on, and the command ends with an error. A busy peer (429) is asked again
-for about 15 seconds. When the peer stops answering, what is stored stays and a second
-run asks for the rest. A reply may be up to 1 MiB. Locally captured proofs take
-precedence and are never replaced.
+for about 15 seconds. After three failures in a row the command stops. What is stored stays
+and a second run asks for the rest. A reply may be up to 256 KiB. Locally captured proofs
+take precedence and are never replaced.
 
 **What the peer can say.** The client recomputes both transaction IDs and the covenant ID.
 The covenant ID commits to the preparation with its declaration and to the token's genesis
 outputs, so the peer cannot change a name, a symbol or the decimals. It does not commit to
 the rest of the genesis: its payload, version, lock time and other outputs, and so its
-transaction ID. A genesis that does not show a lock the declaration names is refused. To ask
-another peer for a proof that an earlier run stored, add `--replace`. A proof binds metadata
-to a token but does not establish network acceptance.
+transaction ID. A creator lock depends on those. A proof that declares one is therefore refused
+with the ID of its genesis transaction. Confirm on an explorer or a node that this transaction
+created the token, then run the command again with `--genesis <id>`. To ask another peer for a
+proof that an earlier run stored, add `--replace`. A proof binds metadata to a token but does not
+establish network acceptance.
 
 **What it changes.** The decimals count as those of a captured declaration: in the token
 views, in the price basis of trades, candles, statistics and depth, and in the listing. An
 order at another scale is not listed (`non_standard_scale`), and the command lists the
 token's open orders anew by this rule. The next start rebuilds the token's candles when
-their basis changed. Creator locks are the exception: `GET /v1/creator-locks` and the
-release of automatic locks use captured declarations only.
+their basis changed. `GET /v1/creator-locks`, the release of automatic locks and the age of a
+token in the logo votes use captured declarations only.
 
 These proofs are in the database and in its backups, not in the record log. Fetch them again
 after a rebuild from the log. Until then the index lists the token's orders as if it were not

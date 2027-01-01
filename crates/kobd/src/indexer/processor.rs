@@ -1302,7 +1302,7 @@ impl Processor {
             .collect::<rusqlite::Result<_>>()?;
         for (cov, contract, span, daa, value) in rows {
             let Some(cov) = Hash32::from_slice(&cov) else { continue };
-            let Some((listed, reason)) = self.listing_at_placement(conn, &cov, &contract, &span, daa, value)? else { continue };
+            let Some((listed, reason)) = self.listing_of_stored(conn, &cov, &contract, &span, daa, value)? else { continue };
             if !listed && reason.as_deref() == Some("token_program_conflict") {
                 continue;
             }
@@ -1319,9 +1319,9 @@ impl Processor {
         Ok(())
     }
 
-    /// The listing rules on a stored order, as of its placement: its genesis state, DAA score and KAS. `None` when its
-    /// state does not decode.
-    fn listing_at_placement(
+    /// The listing rules on a stored state of an order, with the DAA score and the KAS of its output. `None` when the state
+    /// does not decode.
+    fn listing_of_stored(
         &self,
         conn: &Connection,
         cov: &Hash32,
@@ -1338,32 +1338,40 @@ impl Processor {
         }))
     }
 
-    /// Lists the open orders of `token` again by the scale its declaration fixes, and returns how many changed.
+    /// Lists the open orders of `token` again by the scale its declaration fixes. Returns how many came into the books and how
+    /// many left them.
     ///
     /// A launch proof fetched from a peer can come after orders that were listed without it. An index that captured the
     /// declaration refused those at another scale (`non_standard_scale`), and listed those at the declared scale even
     /// where the program of the token has another default. So does this one from here on.
     ///
-    /// It is an offline tool's step, not a block's, so it leaves no `order_amends` row: no reorg takes it back.
-    pub fn relist_declared(&self, conn: &Connection, token: &Hash32) -> DbResult<usize> {
+    /// It is an offline tool's step, not a block's, so it leaves no `order_amends` row. A reorg that takes back an amend from
+    /// before it brings back the listing of that time too.
+    pub fn relist_declared(&self, conn: &Connection, token: &Hash32) -> DbResult<(usize, usize)> {
         // A registry entry fixes the scale of its token, whatever is declared.
         if self.tokens.get(token).is_some() {
-            return Ok(0);
+            return Ok((0, 0));
         }
-        let Some(scale) = super::reads::open_standard_scale(conn, token, None)? else { return Ok(0) };
-        let mut changed = conn.execute(
+        let Some(scale) = super::reads::open_standard_scale(conn, token, None)? else { return Ok((0, 0)) };
+        let left = conn.execute(
             "UPDATE orders SET listed = 0, unlisted_reason = 'non_standard_scale' \
              WHERE token_id = (SELECT id FROM ids WHERE h = ?1) AND quote_id IS NULL AND listed = 1 AND scale > 0 AND scale != ?2 \
              AND id IN (SELECT order_id FROM order_state WHERE status IN ('open', 'partial'))",
             params![&token.0[..], scale],
         )?;
+        // As of the latest amend, which was judged when it came, else as of the placement.
+        // A lean store drops the output of an amend once a fill has spent it. Such an order is judged as it was placed.
         type Row = (Vec<u8>, String, Vec<u8>, i64, i64);
         let rows: Vec<Row> = conn
             .prepare(concat!(
-                "SELECT o.covenant_id, o.contract, ",
+                "SELECT o.covenant_id, o.contract, COALESCE(",
+                sql_ustate!("a", "o"),
+                ", ",
                 sql_genesis!("o"),
-                ", o.genesis_daa, COALESCE(o.genesis_value, u.value) FROM orders o \
-                 LEFT JOIN order_utxos u ON u.txid = o.genesis_txid AND u.idx = o.genesis_out",
+                "), COALESCE(a.created_daa, o.genesis_daa), COALESCE(a.value, o.genesis_value, u.value) FROM orders o \
+                 LEFT JOIN order_utxos u ON u.txid = o.genesis_txid AND u.idx = o.genesis_out \
+                 LEFT JOIN order_utxos a ON a.order_id = o.id AND a.txid = (SELECT e.txid FROM order_events e \
+                 WHERE e.order_id = o.id AND e.kind = 'amend' ORDER BY e.id DESC LIMIT 1)",
                 sql_order_ids!("o"),
                 " WHERE o.token_id = (SELECT id FROM ids WHERE h = ?1) AND o.quote_id IS NULL AND o.listed = 0 \
                  AND o.unlisted_reason = 'non_standard_scale' AND o.scale = ?2 AND COALESCE(o.genesis_value, u.value) IS NOT NULL \
@@ -1372,15 +1380,17 @@ impl Processor {
             ))?
             .query_map(params![&token.0[..], scale], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let mut came = 0;
         for (cov, contract, span, daa, value) in rows {
             let Some(cov) = Hash32::from_slice(&cov) else { continue };
-            let Some((listed, reason)) = self.listing_at_placement(conn, &cov, &contract, &span, daa, value)? else { continue };
-            changed += conn.execute(
+            let Some((listed, reason)) = self.listing_of_stored(conn, &cov, &contract, &span, daa, value)? else { continue };
+            conn.execute(
                 "UPDATE orders SET listed = ?2, unlisted_reason = ?3 WHERE covenant_id = ?1",
                 params![&cov.0[..], listed as i64, reason],
             )?;
+            came += usize::from(listed);
         }
-        Ok(changed)
+        Ok((came, left))
     }
 
     /// Unlists the orders of `token` that pin a program its holdings do not prove.

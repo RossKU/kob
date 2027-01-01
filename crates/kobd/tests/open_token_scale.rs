@@ -151,17 +151,19 @@ async fn a_fetched_declaration_lists_the_open_orders_by_its_scale() {
             let g = c.hs.ingest.lock().unwrap();
             proc(&tokens).relist_declared(g.conn(), &kobd::hex::Hash32(TOKEN_COV)).unwrap()
         };
-        assert_eq!(relist(), 0, "no declaration is held");
+        assert_eq!(relist(), (0, 0), "no declaration is held");
         let prep = kcc23_prep(1, kob_protocol::kcc23::encode(KCC23_EXAMPLE).unwrap());
         let (genesis, cov) = kcc23_genesis(&prep, 0, 1);
         let proof = kob_protocol::kcc23::LaunchProof::of(&prep, &genesis, kaspa_consensus_core::Hash::from_bytes(cov.0));
         let json = serde_json::to_string(&proof).unwrap();
         kobd::indexer::db::meta_set(c.hs.ingest.lock().unwrap().conn(), &format!("kcc23:{}", hex(&TOKEN_COV)), &json).unwrap();
 
-        assert_eq!(relist(), if id == PM { 1 } else { 2 });
+        let registered = processor().relist_declared(c.hs.ingest.lock().unwrap().conn(), &kobd::hex::Hash32(TOKEN_COV)).unwrap();
+        assert_eq!(registered, (0, 0), "a registry entry fixes the scale of its token");
+        assert_eq!(relist(), (usize::from(id == KR), 1));
         assert_eq!(view(&c, &wrong).unlisted_reason.as_deref(), Some("non_standard_scale"));
         assert!(view(&c, &right).listed);
-        assert_eq!(relist(), 0, "nothing is left to change");
+        assert_eq!(relist(), (0, 0), "nothing is left to change");
         let rows = token_row(&c, &tokens);
         assert_eq!((rows[0].decimals, rows[0].decimals_source, rows[0].market_scale), (Some(8), Some("declaration"), None));
         // The next order is held to the declared scale.

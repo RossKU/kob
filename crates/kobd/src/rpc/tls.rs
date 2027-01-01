@@ -29,22 +29,56 @@ fn config() -> Arc<rustls::ClientConfig> {
     .clone()
 }
 
+/// The TCP connection under a [`Stream`].
+///
+/// With a deadline, no read and no write waits past it. It is checked here, under TLS: one read of a TLS stream takes as
+/// many reads of the socket as its record needs, each with a timeout of its own.
+pub struct Tcp {
+    socket: TcpStream,
+    /// The most one read or write waits.
+    wait: Duration,
+    deadline: Option<Instant>,
+}
+
+impl Tcp {
+    /// The most the next read or write may wait. `None` without a deadline, when the timeouts of the socket hold.
+    fn left(&self) -> std::io::Result<Option<Duration>> {
+        let Some(deadline) = self.deadline else { return Ok(None) };
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the deadline passed"));
+        }
+        Ok(Some(left.min(self.wait)))
+    }
+}
+
+impl Read for Tcp {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(left) = self.left()? {
+            self.socket.set_read_timeout(Some(left))?;
+        }
+        self.socket.read(buf)
+    }
+}
+
+impl Write for Tcp {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(left) = self.left()? {
+            self.socket.set_write_timeout(Some(left))?;
+        }
+        self.socket.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.socket.flush()
+    }
+}
+
 /// A plain or TLS stream over TCP.
 pub enum Stream {
     /// A TCP stream.
-    Plain(TcpStream),
+    Plain(Tcp),
     /// A TCP stream under TLS.
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
-}
-
-impl Stream {
-    /// The TCP connection under it.
-    fn tcp(&self) -> &TcpStream {
-        match self {
-            Stream::Plain(s) => s,
-            Stream::Tls(s) => s.get_ref(),
-        }
-    }
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, Tcp>>),
 }
 
 impl Read for Stream {
@@ -132,17 +166,23 @@ pub fn target(url: &str) -> Result<Target, String> {
 /// The TLS server name is the host. Every address that the host resolves to is tried in turn
 /// until one takes the connection, all of them within `timeout`.
 pub fn connect(t: &Target, timeout: Duration) -> Result<Stream, String> {
-    connect_until(t, Instant::now() + timeout, timeout)
+    connect_until(t, Instant::now() + timeout, timeout, None)
 }
 
-/// [`connect`] by `deadline`, with read and write timeouts of `io_timeout`.
-fn connect_until(t: &Target, deadline: Instant, io_timeout: Duration) -> Result<Stream, String> {
+/// [`connect`] for one exchange that is over by `deadline`, whatever the peer sends. No single read or write waits longer
+/// than `wait`.
+pub fn connect_by(t: &Target, deadline: Instant, wait: Duration) -> Result<Stream, String> {
+    connect_until(t, deadline, wait, Some(deadline))
+}
+
+fn connect_until(t: &Target, by: Instant, wait: Duration, deadline: Option<Instant>) -> Result<Stream, String> {
     let addrs: Vec<SocketAddr> =
         (t.host.as_str(), t.port).to_socket_addrs().map_err(|e| format!("resolve {}: {e}", t.host))?.collect();
-    let tcp = connect_any(&addrs, deadline).map_err(|e| format!("connect {}: {e}", t.host))?;
-    tcp.set_read_timeout(Some(io_timeout)).map_err(|e| e.to_string())?;
-    tcp.set_write_timeout(Some(io_timeout)).map_err(|e| e.to_string())?;
+    let tcp = connect_any(&addrs, by).map_err(|e| format!("connect {}: {e}", t.host))?;
+    tcp.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
+    let tcp = Tcp { socket: tcp, wait, deadline };
     if !t.tls {
         return Ok(Stream::Plain(tcp));
     }
@@ -206,7 +246,7 @@ pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
 pub fn http_get_up_to(url: &str, timeout: Duration, max: usize) -> Result<(u16, String), String> {
     let t = target(url)?;
     let deadline = Instant::now() + timeout;
-    let mut s = connect_until(&t, deadline, timeout)?;
+    let mut s = connect_by(&t, deadline, timeout)?;
     let host = if (t.tls && t.port == 443) || (!t.tls && t.port == 80) { t.host.clone() } else { format!("{}:{}", t.host, t.port) };
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: kobd/{}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
@@ -217,11 +257,9 @@ pub fn http_get_up_to(url: &str, timeout: Duration, max: usize) -> Result<(u16, 
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= deadline {
             return Err(format!("GET {url}: no complete answer within {timeout:?}"));
         }
-        let _ = s.tcp().set_read_timeout(Some(left));
         match s.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
@@ -323,6 +361,26 @@ mod tests {
             let e = target(bad).unwrap_err();
             assert!(!e.contains("hunter2"), "{e}");
         }
+    }
+
+    /// A peer that sends a byte now and then keeps every single read short of its timeout.
+    #[test]
+    fn an_exchange_ends_at_its_deadline() {
+        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let t = target(&format!("http://{}", peer.local_addr().unwrap())).unwrap();
+        let drip = std::thread::spawn(move || {
+            let (mut s, _) = peer.accept().unwrap();
+            while s.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let started = Instant::now();
+        let mut s = connect_by(&t, started + Duration::from_millis(400), Duration::from_secs(30)).unwrap();
+        let mut got = Vec::new();
+        assert!(s.read_to_end(&mut got).is_err());
+        assert!(!got.is_empty() && started.elapsed() < Duration::from_secs(10));
+        drop(s);
+        drip.join().unwrap();
     }
 
     #[test]

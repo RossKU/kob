@@ -229,6 +229,10 @@ pub enum DbSub {
         /// chain is never replaced.
         #[arg(long)]
         replace: bool,
+        /// The genesis transaction id of a token that declares a creator lock, confirmed on an explorer or a node (repeat
+        /// for more). The covenant id does not commit to the transaction, and the lock depends on it.
+        #[arg(long, value_parser = crate::hex::Hash32::parse)]
+        genesis: Vec<crate::hex::Hash32>,
     },
     /// Rebuild a NEW database from the record log (the log is not modified), then follow the node
     /// from its cursor.
@@ -656,7 +660,7 @@ pub async fn run_db(a: DbArgs) -> Result<()> {
     let cfg = build_config(&opts)?;
     match a.sub {
         DbSub::Info { .. } => unreachable!("answered above"),
-        DbSub::FetchDeclarations { peer, token, replace } => declarations::run(&cfg, &peer, token, replace)?,
+        DbSub::FetchDeclarations { peer, token, replace, genesis } => declarations::run(&cfg, &peer, token, replace, &genesis)?,
 
         DbSub::Replay { onto_database: true } => {
             let f = indexer::replay_onto_database(&cfg)?;
