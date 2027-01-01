@@ -19,6 +19,7 @@ pub mod db;
 pub mod delivery;
 pub mod flags;
 pub mod follower;
+pub(crate) mod historical_bid;
 pub mod ids;
 pub mod income;
 pub mod ingest;

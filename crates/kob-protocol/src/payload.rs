@@ -989,7 +989,7 @@ pub struct RecoveredCustody {
 /// The output must be a genesis whose covenant id is recomputed from the authorising input's
 /// outpoint, and the genesis group must be that output alone. Returns the covenant id and the
 /// output's value.
-fn verify_genesis(tx: &TxJson, o: usize, spk: &str) -> Result<([u8; 32], u64)> {
+pub fn verify_genesis(tx: &TxJson, o: usize, spk: &str) -> Result<([u8; 32], u64)> {
     let bad = |m: &str| Err(Error::Payload(format!("order record for output {o}: {m}")));
     let Some(txo) = tx.outputs.get(o) else { return bad("no such output") };
     if spk != txo.script_public_key {
