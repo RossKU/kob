@@ -596,7 +596,7 @@ fn parse_start(roles: AppRole, program: &OsString, args: &[OsString]) -> anyhow:
             // and from options alone too. --no-fast-start or a `fast_start` key in the
             // configuration says otherwise. It does nothing on a data directory that has a
             // store already.
-            if !o.fast_start && !o.no_fast_start && !config_sets_fast_start(o.config()) {
+            if !o.fast_start && !o.no_fast_start && !crate::index_cli::config_sets(o.config(), "fast_start") {
                 o.fast_start = true;
             }
             if roles == AppRole::Executor {
@@ -617,15 +617,6 @@ fn parse_start(roles: AppRole, program: &OsString, args: &[OsString]) -> anyhow:
             Ok((Start::Run(Box::new(c.run)), c.log))
         }
     }
-}
-
-/// Whether the configuration file at `path` has a `fast_start` key (either value): then the file
-/// decides (`build_config` reads it), not the role. A file that cannot be read says nothing here
-/// (the start reports it).
-fn config_sets_fast_start(path: Option<&Path>) -> bool {
-    path.and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| t.parse::<toml::Table>().ok())
-        .is_some_and(|t| t.contains_key("fast_start"))
 }
 
 /// Runs a start that is not a launch configuration's.
@@ -1097,6 +1088,18 @@ fast_start = false
         .unwrap();
         let with = |f: &std::path::Path| run(AppRole::Executor, &["--config", f.to_str().unwrap()]).map(|r| r.3);
         assert_eq!((with(&off), with(&plain)), (Ok(false), Ok(true)));
+        // The Executor's lean store holds little ahead of the cursor, unless the configuration says so.
+        let net = kob_protocol::artifacts::deployment_network().unwrap_or("testnet-10");
+        let (big, small) = (d.path().join("big.toml"), d.path().join("small.toml"));
+        std::fs::write(&big, format!("network = \"{net}\"\nfetch_parallel = 6\nprefetch_max_mb = 256\n")).unwrap();
+        std::fs::write(&small, format!("network = \"{net}\"\n")).unwrap();
+        let fetch = |role, f: &std::path::Path| match parse_start(role, &p, &words(&["--config", f.to_str().unwrap()])) {
+            Ok((Start::Run(a), _)) => crate::index_cli::build_config(&a.index).map(|c| (c.fetch_parallel, c.prefetch_max_mb)).unwrap(),
+            _ => panic!("not an executor start"),
+        };
+        assert_eq!(fetch(AppRole::Executor, &small), (2, 16));
+        assert_eq!(fetch(AppRole::Executor, &big), (6, 256));
+        assert_eq!(fetch(AppRole::ExecutorIndexer, &small), (4, 128));
         assert!(run(AppRole::ExecutorIndexer, &["--lean"]).unwrap_err().contains("lean storage is the Executor alone"));
         // A later option wins, so the command line overrides the [launch] options.
         let Ok((Start::Run(a), _)) =

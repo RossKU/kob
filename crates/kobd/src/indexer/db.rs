@@ -132,6 +132,10 @@ pub fn open_writer_with(path: &Path, network: &str, lean: bool) -> DbResult<Conn
     }
     let conn = Connection::open(path)?;
     pragmas(&conn, true)?;
+    if lean {
+        // A lean store is small (500 MB at most by default) and its host often is too: 16 MiB.
+        conn.pragma_update(None, "cache_size", -16_384)?;
+    }
     // Before anything is created or altered, an older database is refused as it is.
     refuse_pre_v3(&conn, path)?;
     refuse_old_layout(&conn, path)?;

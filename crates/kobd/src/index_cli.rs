@@ -18,7 +18,7 @@ use crate::rpc::multi::{MultiNode, NodeSpec};
 use crate::rpc::{redact_url, ChainSource, WrpcClient, WrpcConfig};
 use anyhow::{anyhow, Context, Result};
 use clap::{Args, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// `kobd db <tool>`.
@@ -372,6 +372,18 @@ fn relative_to_config(cfg: &mut IndexerConfig, file: &std::path::Path) {
     }
 }
 
+/// `fetch_parallel` of a lean store whose configuration file does not set it.
+const LEAN_FETCH_PARALLEL: usize = 2;
+/// `prefetch_max_mb` of a lean store whose configuration file does not set it.
+const LEAN_PREFETCH_MAX_MB: u64 = 16;
+
+/// Whether the configuration file at `path` has the top-level key `key`, with any value.
+///
+/// A file that cannot be read says nothing here (the start reports it).
+pub(crate) fn config_sets(path: Option<&Path>, key: &str) -> bool {
+    path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| t.parse::<toml::Table>().ok()).is_some_and(|t| t.contains_key(key))
+}
+
 /// The indexer configuration of a start: the configuration file, then the options over it.
 ///
 /// It refuses the retired `--node` option and resolves the network and the node.
@@ -429,6 +441,16 @@ pub fn build_config(a: &IndexOpts) -> Result<IndexerConfig> {
     }
     if a.no_lean {
         cfg.lean = false;
+    }
+    // Lean storage is for a small host: the windows held ahead of the cursor are most of the memory
+    // while the history is indexed. A key in the configuration file says otherwise.
+    if cfg.lean {
+        if !config_sets(s.config.as_deref(), "fetch_parallel") {
+            cfg.fetch_parallel = LEAN_FETCH_PARALLEL;
+        }
+        if !config_sets(s.config.as_deref(), "prefetch_max_mb") {
+            cfg.prefetch_max_mb = LEAN_PREFETCH_MAX_MB;
+        }
     }
     if let Some(v) = a.lean_retention_days {
         cfg.lean_retention_days = v;

@@ -616,7 +616,7 @@ at about **4 MB/s** together [F]. So while it is far behind, the follower fetche
   a chain growing 66 blocks a second, a 200 ms window round trip) trailed by about 140 chain blocks with 31 windows
   queued before, and follows within one round trip in single steps now.
 
-Config: `fetch_parallel` (default **4**, 1 turns it off), `prefetch_max_mb` (default 128; 256 until the hard bound),
+Config (the Executor's lean store defaults to 2 and 16 MiB): `fetch_parallel` (default **4**, 1 turns it off), `prefetch_max_mb` (default 128; 256 until the hard bound),
 `prefetch_min_lag_blue` (default 1,200),
 `borsh` (the windows over Borsh wRPC, *Borsh windows* above). Health: `prefetch_windows`,
 `prefetch_in_flight`, `prefetch_bytes`, `prefetch_bytes_peak`, `prefetch_window_blocks`, `prefetch_discards_total`,

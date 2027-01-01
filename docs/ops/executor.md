@@ -285,6 +285,11 @@ indexer. Default off; `kobd setup` and the Android app write it for the Executor
   `kob_indexer_lean`, `kob_indexer_lean_orders_pruned_total`, `kob_indexer_lean_rows_pruned_total`. Use an archive indexer
   (`lean = false`, record log on) for history, charts and recovery (`kobd db replay` needs the log).
 
+**Memory.** With lean storage `fetch_parallel` is 2 and `prefetch_max_mb` is 16 unless the configuration file sets them (4 and
+128 for a full store), and the page cache of the writer is 16 MiB. Measured on testnet-10 with an idle book, over the first 4
+minutes of a fast start: a peak of 72 MB with these two values and 164 MB with those of a full store. The history then takes longer
+to index (an estimated 44 minutes instead of 32). A busy chain or a large book needs more.
+
 Measured on testnet-10 (`kobd --executor --dry-run` over the public pair with a fast start, 5 minutes, which indexes about 1.7 h of
 the 30 h history): 28.3 MB database plus a 9.1 MB record log without lean; 26.7 MB database and no record log with lean. Nothing
 is pruned yet at that age: a closed order is final only once it is older than the reorg window at the cursor, so the first 12 h of
