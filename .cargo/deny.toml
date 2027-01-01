@@ -13,8 +13,8 @@ yanked = "deny"
 ignore = [
   # risc0 3.0.4 / risc0-groth16 3.0.4 / risc0-circuit-recursion 4.0.4 were yanked on crates.io on 2026-11-19. rusty-kaspa
   # v2.1.0 pins them exactly (kaspa-txscript, kaspa-txscript-zk-sdk), so no update is possible; the locked versions still
-  # build and check out by checksum. Removed when rusty-kaspa moves to non-yanked releases. The yank carries no message and
-  # no RustSec advisory names these crates (checked 2026-11-23); a later advisory id is not covered by these entries.
+  # build and check out by checksum. Removed when rusty-kaspa moves to non-yanked releases. The yank carries no message. An
+  # advisory is not covered by these entries: the four of 2026-12-31 have their own below.
   # KOB is not exposed for funds: no KOB template uses a ZK opcode, and KOB runs the script engine only to pre-check its own
   # transactions; consensus is the node's (a wrong verifier result could only fail a submit).
   { crate = "risc0-zkvm@3.0.4", reason = "yanked; pinned exactly by rusty-kaspa v2.1.0 (kaspa-txscript)" },
@@ -36,6 +36,15 @@ ignore = [
   # kaspa-txscript (rusty-kaspa v2.1.0). KOB sets no custom global allocator.
   { id = "RUSTSEC-2021-0145", reason = "transitive via hexplay <- kaspa-txscript (rusty-kaspa v2.1.0); no custom global allocator" },
   { id = "RUSTSEC-2024-0375", reason = "atty unmaintained; transitive via hexplay <- kaspa-txscript (rusty-kaspa v2.1.0)" },
+  # risc0 (GHSA-2hwm-f3w3-mqh4, published 2026-12-31): the zkVM circuits and the Groth16 wrapper before risc0-zkvm 3.2.0 let a
+  # prover make a receipt that verifies for a false statement. rusty-kaspa v2.1.0 pins the affected versions exactly
+  # (kaspa-txscript, kaspa-txscript-zk-sdk), so no update is possible. KOB is not exposed: no KOB template uses a ZK opcode, KOB
+  # makes and accepts no receipt, and it runs the script engine only to pre-check its own transactions. Removed when KOB moves
+  # to rusty-kaspa >= v2.3.0, whose kaspa-txscript no longer depends on these four crates.
+  { id = "RUSTSEC-2026-0743", reason = "risc0-zkvm 3.0.4, pinned exactly by rusty-kaspa v2.1.0; no KOB template uses a ZK opcode" },
+  { id = "RUSTSEC-2026-0744", reason = "risc0-groth16 3.0.4, pinned exactly by rusty-kaspa v2.1.0; no KOB template uses a ZK opcode" },
+  { id = "RUSTSEC-2026-0745", reason = "risc0-circuit-recursion 4.0.4, pinned exactly by rusty-kaspa v2.1.0; no KOB template uses a ZK opcode" },
+  { id = "RUSTSEC-2026-0746", reason = "risc0-circuit-rv32im 4.0.4, pinned by risc0-zkvm 3.0.4 <- rusty-kaspa v2.1.0; no KOB template uses a ZK opcode" },
   # Unmaintained crates without a known defect, all transitive.
   { id = "RUSTSEC-2025-0052", reason = "async-std unmaintained; transitive via workflow-core <- rusty-kaspa v2.1.0" },
   { id = "RUSTSEC-2026-0441", reason = "pin-utils unmaintained; transitive via async-std <- workflow-core <- rusty-kaspa v2.1.0" },
